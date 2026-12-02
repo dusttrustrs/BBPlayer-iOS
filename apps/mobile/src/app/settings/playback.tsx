@@ -1,7 +1,17 @@
-import { Orpheus, useEqualizerEnabled } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	useEqualizerEnabled,
+	useSpectrumVisualizerEnabled,
+} from '@bbplayer/orpheus'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import {
+	PermissionsAndroid,
+	Platform,
+	ScrollView,
+	StyleSheet,
+	View,
+} from 'react-native'
 import { Appbar, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -9,6 +19,7 @@ import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
+import { alert } from '@/components/modals/AlertModal'
 import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
@@ -25,12 +36,27 @@ export default function PlaybackSettingsPage() {
 	const openModal = useModalStore((state) => state.open)
 	const audioQualityLabel = formatAudioQualityLabel(usePreferredAudioQuality())
 	const equalizerEnabled = useEqualizerEnabled()
+	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 
+	const enableSystemMediaControl = useAppStore(
+		(state) =>
+			state.settings.enableSystemMediaControl ??
+			!state.settings.allowSimultaneousPlayback,
+	)
 	const allowSimultaneousPlayback = useAppStore(
 		(state) => state.settings.allowSimultaneousPlayback,
 	)
 	const defaultPlayerMode = useAppStore(
 		(state) => state.settings.defaultPlayerMode,
+	)
+	const playerBackgroundStyle = useAppStore((state) =>
+		state.settings.playerBackgroundStyle === 'fluid' ? 'fluid' : 'gradient',
+	)
+	const nowPlayingBarStyle = useAppStore(
+		(state) => state.settings.nowPlayingBarStyle,
+	)
+	const enableSplitPlayerLayout = useAppStore(
+		(state) => state.settings.enableSplitPlayerLayout ?? false,
 	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
@@ -39,6 +65,18 @@ export default function PlaybackSettingsPage() {
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
 	)
 	const setSettings = useAppStore((state) => state.setSettings)
+	const openPlayerOnTrackPress = useAppStore(
+		(state) => state.settings.openPlayerOnTrackPress ?? true,
+	)
+	const clearQueueKeepPlaying = useAppStore(
+		(state) => state.settings.clearQueueKeepPlaying ?? false,
+	)
+	const rotatePlayerCover = useAppStore(
+		(state) => state.settings.rotatePlayerCover ?? false,
+	)
+	const enableWavyProgressBar = useAppStore(
+		(state) => state.settings.enableWavyProgressBar ?? true,
+	)
 
 	const [enablePersistCurrentPosition, setEnablePersistCurrentPosition] =
 		useState(Orpheus.restorePlaybackPositionEnabled)
@@ -64,6 +102,72 @@ export default function PlaybackSettingsPage() {
 			onPress: () => setDefaultPlayerMode('podcast'),
 		},
 	])
+
+	const nowPlayingBarStyleMenu = useMenuActions([
+		{
+			title: '悬浮（默认）',
+			state: nowPlayingBarStyle === 'float' ? 'on' : 'off',
+			onPress: () => setSettings({ nowPlayingBarStyle: 'float' }),
+		},
+		{
+			title: '沉浸',
+			state: nowPlayingBarStyle === 'bottom' ? 'on' : 'off',
+			onPress: () => setSettings({ nowPlayingBarStyle: 'bottom' }),
+		},
+	])
+
+	const playerBackgroundStyleMenu = useMenuActions([
+		{
+			title: '流体效果（默认）',
+			state: playerBackgroundStyle === 'fluid' ? 'on' : 'off',
+			onPress: () => setSettings({ playerBackgroundStyle: 'fluid' }),
+		},
+		{
+			title: '普通渐变',
+			state: playerBackgroundStyle === 'gradient' ? 'on' : 'off',
+			onPress: () => setSettings({ playerBackgroundStyle: 'gradient' }),
+		},
+	])
+
+	const handleSpectrumToggle = () => {
+		if (enableSpectrumVisualizer) {
+			Orpheus.isSpectrumVisualizerEnabled = false
+			return
+		}
+
+		if (Platform.OS === 'android') {
+			void PermissionsAndroid.check(
+				PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+			).then((hasPermission) => {
+				if (hasPermission) {
+					Orpheus.isSpectrumVisualizerEnabled = true
+				} else {
+					alert(
+						'需要麦克风权限',
+						'音频频谱功能需要访问麦克风以分析音频数据。这不会录制任何声音。',
+						[
+							{ text: '取消' },
+							{
+								text: '确认',
+								onPress: () => {
+									void PermissionsAndroid.request(
+										PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+									).then((granted) => {
+										if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+											Orpheus.isSpectrumVisualizerEnabled = true
+										}
+									})
+								},
+							},
+						],
+						{ cancelable: true },
+					)
+				}
+			})
+		} else {
+			Orpheus.isSpectrumVisualizerEnabled = true
+		}
+	}
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -159,11 +263,154 @@ export default function PlaybackSettingsPage() {
 					/>
 				</View>
 				<View style={styles.settingRow}>
-					<Text>允许与其他软件同时播放</Text>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>点击单曲时直接进入播放界面</Text>
+						<Text variant='bodySmall'>
+							开启后在列表中点击单曲将直接跳转到全屏播放界面，关闭则留在当前列表。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={openPlayerOnTrackPress}
+						onValueChange={(value) => {
+							setSettings({ openPlayerOnTrackPress: value })
+						}}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>系统控制中心与灵动岛联动</Text>
+						<Text variant='bodySmall'>
+							开启后在系统控制中心显示并支持灵动岛动画，与其他音乐软件互斥独占播放（推荐）；关闭后恢复原始模式，可与其他应用同时发声且不占用系统控制中心。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableSystemMediaControl}
+						onValueChange={(value) => {
+							setSettings({
+								enableSystemMediaControl: value,
+								allowSimultaneousPlayback: !value,
+							})
+							void Orpheus.setAllowSimultaneousPlayback(!value)
+						}}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>允许与其他软件同时播放</Text>
+						<Text variant='bodySmall'>
+							关闭时启用独占控制中心与灵动岛；开启时可与其他软件同时播放。
+						</Text>
+					</View>
 					<UniversalSwitch
 						value={allowSimultaneousPlayback}
 						onValueChange={(value) => {
-							setSettings({ allowSimultaneousPlayback: value })
+							setSettings({
+								allowSimultaneousPlayback: value,
+								enableSystemMediaControl: !value,
+							})
+							void Orpheus.setAllowSimultaneousPlayback(value)
+						}}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>旋转歌曲封面</Text>
+						<Text variant='bodySmall'>
+							开启后，播放界面的圆形歌曲封面将随音乐播放匀速顺时针旋转；关闭则保持静止。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={rotatePlayerCover}
+						onValueChange={(value) => {
+							setSettings({ rotatePlayerCover: value })
+						}}
+					/>
+				</View>
+
+				<SettingsSectionTitle title='播放器' />
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>显示音频频谱</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							在播放器封面周围显示实时音频频谱
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableSpectrumVisualizer}
+						onValueChange={handleSpectrumToggle}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>分栏歌词播放器布局</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							开启后切换为左控右词布局：左上角为圆形封面，左下角集成播放控制与独立音量条，右侧常驻歌词并支持快捷切换歌词源
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableSplitPlayerLayout}
+						onValueChange={(value) =>
+							setSettings({ enableSplitPlayerLayout: value })
+						}
+						testID='split-player-layout-switch'
+					/>
+				</View>
+				{Platform.OS === 'android' && (
+					<View style={styles.settingRow}>
+						<Text>选择底部播放条样式</Text>
+						<MenuView {...nowPlayingBarStyleMenu}>
+							<IconButton
+								icon='palette'
+								size={20}
+							/>
+						</MenuView>
+					</View>
+				)}
+				<View style={styles.settingRow}>
+					<Text>选择播放器背景样式</Text>
+					<MenuView {...playerBackgroundStyleMenu}>
+						<IconButton
+							icon='palette'
+							size={20}
+						/>
+					</MenuView>
+				</View>
+
+				<SettingsSectionTitle title='进度条' />
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>Google 波浪进度条</Text>
+						<Text variant='bodySmall'>
+							开启后播放界面的进度条将采用 Google
+							原生波浪样式，关闭则恢复为普通平直进度条。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableWavyProgressBar}
+						onValueChange={(value) => {
+							setSettings({ enableWavyProgressBar: value })
+						}}
+					/>
+				</View>
+
+				<SettingsSectionTitle title='播放列表' />
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>清空时保留当前播放</Text>
+						<Text variant='bodySmall'>
+							开启后清空播放列表不会中断正在播放的歌曲。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={clearQueueKeepPlaying}
+						onValueChange={(value) => {
+							setSettings({ clearQueueKeepPlaying: value })
 						}}
 					/>
 				</View>
@@ -250,6 +497,10 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		marginTop: 16,
+	},
+	settingTextContainer: {
+		flex: 1,
+		marginRight: 16,
 	},
 	touchableRow: {
 		marginTop: 12,

@@ -26,6 +26,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { alert } from '@/components/modals/AlertModal'
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
+import TabCustomBackground from '@/components/navigation/TabCustomBackground'
+import TabThemeProvider from '@/components/navigation/TabThemeProvider'
 import SearchHistory, {
 	type SearchHistoryItem,
 } from '@/features/search/SearchHistory'
@@ -47,6 +49,14 @@ const SEARCH_HISTORY_KEY = 'bilibili_search_history'
 const MAX_SEARCH_HISTORY = 10
 
 export default function SearchPage() {
+	return (
+		<TabThemeProvider tab='search'>
+			<SearchPageContent />
+		</TabThemeProvider>
+	)
+}
+
+function SearchPageContent() {
 	useNowPlayingBar()
 	const { colors } = useTheme()
 	const insets = useSafeAreaInsets()
@@ -253,6 +263,10 @@ export default function SearchPage() {
 			style={[styles.container, { backgroundColor: colors.background }]}
 			behavior={Platform.OS === 'ios' ? 'padding' : undefined}
 		>
+			<TabCustomBackground
+				tab='search'
+				headHeight={insets.top + 116}
+			/>
 			<SkinAppbarBackground height={insets.top + 100} />
 			{searchFocused && (
 				<Pressable

@@ -39,7 +39,7 @@ export default function SettingsPage() {
 					/>
 					<List.Item
 						title='外观与主题'
-						description='播放器样式、动态主题、启动动画'
+						description='显示、主题色、背景图片、主题装扮'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -57,7 +57,7 @@ export default function SettingsPage() {
 					<Divider style={styles.divider} />
 					<List.Item
 						title='播放'
-						description='播放行为、启动行为、音效'
+						description='音质、均衡器、播放器与播放行为'
 						left={(props) => (
 							<List.Icon
 								{...props}

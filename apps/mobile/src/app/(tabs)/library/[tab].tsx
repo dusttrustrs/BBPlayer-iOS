@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SceneMap, TabBar, TabView } from 'react-native-tab-view'
 
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
+import TabCustomBackground from '@/components/navigation/TabCustomBackground'
+import TabThemeProvider from '@/components/navigation/TabThemeProvider'
 import CollectionListComponent from '@/features/library/collection/CollectionList'
 import FavoriteFolderListComponent from '@/features/library/favorite/FavoriteFolderList'
 import LocalPlaylistListComponent from '@/features/library/local/LocalPlaylistList'
@@ -39,6 +41,14 @@ export enum Tabs {
 }
 
 export default function Library() {
+	return (
+		<TabThemeProvider tab='library'>
+			<LibraryContent />
+		</TabThemeProvider>
+	)
+}
+
+function LibraryContent() {
 	useNowPlayingBar()
 	const [index, setIndex] = useState(Tabs.Local)
 	const [_, startTransition] = useTransition()
@@ -66,6 +76,10 @@ export default function Library() {
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
+			<TabCustomBackground
+				tab='library'
+				headHeight={insets.top + 116}
+			/>
 			<SkinAppbarBackground height={insets.top + 100} />
 			<View
 				style={{

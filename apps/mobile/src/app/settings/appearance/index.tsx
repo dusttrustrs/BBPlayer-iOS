@@ -1,38 +1,28 @@
-import { Orpheus, useSpectrumVisualizerEnabled } from '@bbplayer/orpheus'
 import { useRouter } from 'expo-router'
-import {
-	PermissionsAndroid,
-	Platform,
-	ScrollView,
-	StyleSheet,
-	View,
-} from 'react-native'
+import { useState } from 'react'
+import { ScrollView, StyleSheet, View } from 'react-native'
 import { Appbar, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { MenuView } from '@/components/common/FunctionalMenu'
-import IconButton from '@/components/common/IconButton'
+import Button from '@/components/common/Button'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
 import { alert } from '@/components/modals/AlertModal'
+import CustomBackgroundModal from '@/features/theme/CustomBackgroundModal'
+import ThemeColorSection from '@/features/theme/ThemeColorSection'
 import ThemeSection from '@/features/theme/ThemeSection'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useAppStore from '@/hooks/stores/useAppStore'
-import { useMenuActions } from '@/hooks/ui/useMenuActions'
+import { cleanupUnusedCustomBackgroundFiles } from '@/lib/theme/customBackground'
+import toast from '@/utils/toast'
 
 export default function AppearanceSettingsPage() {
 	const router = useRouter()
 	const colors = useTheme().colors
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
+	const [customBgModalVisible, setCustomBgModalVisible] = useState(false)
 
-	const playerBackgroundStyle = useAppStore((state) =>
-		state.settings.playerBackgroundStyle === 'fluid' ? 'fluid' : 'gradient',
-	)
-	const nowPlayingBarStyle = useAppStore(
-		(state) => state.settings.nowPlayingBarStyle,
-	)
-	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 	const setSettings = useAppStore((state) => state.setSettings)
 	const enableIPadMode = useAppStore(
 		(state) => state.settings.enableIPadMode ?? false,
@@ -43,80 +33,47 @@ export default function AppearanceSettingsPage() {
 	const transparentBBPlayerCard = useAppStore(
 		(state) => state.settings.transparentBBPlayerCard ?? false,
 	)
-	const enableSplitPlayerLayout = useAppStore(
-		(state) => state.settings.enableSplitPlayerLayout ?? false,
-	)
 	const enableFloatingTabBar = useAppStore(
 		(state) => state.settings.enableFloatingTabBar ?? false,
+	)
+	const adaptiveBackground = useAppStore(
+		(state) => state.settings.adaptiveBackground ?? false,
 	)
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
+	const customBgSearch = useAppStore(
+		(state) => state.settings.customBackgroundSearch,
+	)
+	const customBgLibrary = useAppStore(
+		(state) => state.settings.customBackgroundLibrary,
+	)
+	const customBgMy = useAppStore((state) => state.settings.customBackgroundMy)
+	const hasCustomBackground = Boolean(
+		customBgSearch || customBgLibrary || customBgMy,
+	)
 
-	const nowPlayingBarStyleMenu = useMenuActions([
-		{
-			title: '悬浮（默认）',
-			state: nowPlayingBarStyle === 'float' ? 'on' : 'off',
-			onPress: () => setSettings({ nowPlayingBarStyle: 'float' }),
-		},
-		{
-			title: '沉浸',
-			state: nowPlayingBarStyle === 'bottom' ? 'on' : 'off',
-			onPress: () => setSettings({ nowPlayingBarStyle: 'bottom' }),
-		},
-	])
-
-	const playerBackgroundStyleMenu = useMenuActions([
-		{
-			title: '流体效果（默认）',
-			state: playerBackgroundStyle === 'fluid' ? 'on' : 'off',
-			onPress: () => setSettings({ playerBackgroundStyle: 'fluid' }),
-		},
-		{
-			title: '普通渐变',
-			state: playerBackgroundStyle === 'gradient' ? 'on' : 'off',
-			onPress: () => setSettings({ playerBackgroundStyle: 'gradient' }),
-		},
-	])
-
-	const handleSpectrumToggle = () => {
-		if (enableSpectrumVisualizer) {
-			Orpheus.isSpectrumVisualizerEnabled = false
-			return
-		}
-
-		if (Platform.OS === 'android') {
-			void PermissionsAndroid.check(
-				PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-			).then((hasPermission) => {
-				if (hasPermission) {
-					Orpheus.isSpectrumVisualizerEnabled = true
-				} else {
-					alert(
-						'需要麦克风权限',
-						'音频频谱功能需要访问麦克风以分析音频数据。这不会录制任何声音。',
-						[
-							{ text: '取消' },
-							{
-								text: '确认',
-								onPress: () => {
-									void PermissionsAndroid.request(
-										PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-									).then((granted) => {
-										if (granted === PermissionsAndroid.RESULTS.GRANTED) {
-											Orpheus.isSpectrumVisualizerEnabled = true
-										}
-									})
-								},
-							},
-						],
-						{ cancelable: true },
-					)
-				}
-			})
-		} else {
-			Orpheus.isSpectrumVisualizerEnabled = true
-		}
+	const handleResetCustomBackground = () => {
+		alert(
+			'恢复默认背景',
+			'确定要清除当前已设置的自定义主页背景图片吗？',
+			[
+				{ text: '取消' },
+				{
+					text: '确定',
+					onPress: () => {
+						setSettings({
+							customBackgroundSearch: null,
+							customBackgroundLibrary: null,
+							customBackgroundMy: null,
+						})
+						cleanupUnusedCustomBackgroundFiles([])
+						toast.success('已恢复默认背景')
+					},
+				},
+			],
+			{ cancelable: true },
+		)
 	}
 
 	return (
@@ -229,64 +186,76 @@ export default function AppearanceSettingsPage() {
 						testID='floating-tab-bar-switch'
 					/>
 				</View>
-				<SettingsSectionTitle title='播放器' />
+
+				<SettingsSectionTitle title='主题色' />
+				<ThemeColorSection />
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>显示音频频谱</Text>
+						<Text
+							style={
+								pureWhiteBackground
+									? { color: colors.onSurfaceDisabled }
+									: undefined
+							}
+						>
+							背景色自适应
+						</Text>
 						<Text
 							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
+							style={{
+								color: pureWhiteBackground
+									? colors.onSurfaceDisabled
+									: colors.onSurfaceVariant,
+							}}
 						>
-							在播放器封面周围显示实时音频频谱
+							{pureWhiteBackground
+								? '墨水屏模式下已禁用'
+								: '全局背景色随主题色自适应加深浸润'}
 						</Text>
 					</View>
 					<UniversalSwitch
-						value={enableSpectrumVisualizer}
-						onValueChange={handleSpectrumToggle}
-					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<Text>分栏歌词播放器布局</Text>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							开启后切换为左控右词布局：左上角为圆形封面，左下角集成播放控制与独立音量条，右侧常驻歌词并支持快捷切换歌词源
-						</Text>
-					</View>
-					<UniversalSwitch
-						value={enableSplitPlayerLayout}
+						value={adaptiveBackground}
+						disabled={pureWhiteBackground}
 						onValueChange={(value) =>
-							setSettings({ enableSplitPlayerLayout: value })
+							setSettings({ adaptiveBackground: value })
 						}
-						testID='split-player-layout-switch'
+						testID='adaptive-background-switch'
 					/>
-				</View>
-				{Platform.OS === 'android' && (
-					<View style={styles.settingRow}>
-						<Text>选择底部播放条样式</Text>
-						<MenuView {...nowPlayingBarStyleMenu}>
-							<IconButton
-								icon='palette'
-								size={20}
-							/>
-						</MenuView>
-					</View>
-				)}
-				<View style={styles.settingRow}>
-					<Text>选择播放器背景样式</Text>
-					<MenuView {...playerBackgroundStyleMenu}>
-						<IconButton
-							icon='palette'
-							size={20}
-						/>
-					</MenuView>
 				</View>
 
-				<SettingsSectionTitle title='主题' />
+				<SettingsSectionTitle title='背景图片' />
+				<View style={styles.buttonGroup}>
+					<Button
+						mode='outlined'
+						disabled={pureWhiteBackground}
+						onPress={() => setCustomBgModalVisible(true)}
+						testID='custom-background-button'
+					>
+						自定义图片
+					</Button>
+					<Button
+						mode='outlined'
+						disabled={pureWhiteBackground || !hasCustomBackground}
+						textColor={
+							pureWhiteBackground || !hasCustomBackground
+								? undefined
+								: colors.error
+						}
+						onPress={handleResetCustomBackground}
+						testID='reset-background-button'
+					>
+						恢复默认背景
+					</Button>
+				</View>
+
+				<SettingsSectionTitle title='主题装扮' />
 				<ThemeSection disabled={pureWhiteBackground} />
 			</ScrollView>
+
+			<CustomBackgroundModal
+				visible={!pureWhiteBackground && customBgModalVisible}
+				onDismiss={() => setCustomBgModalVisible(false)}
+			/>
 		</View>
 	)
 }
@@ -310,5 +279,9 @@ const styles = StyleSheet.create({
 	settingTextContainer: {
 		flex: 1,
 		marginRight: 16,
+	},
+	buttonGroup: {
+		marginTop: 16,
+		gap: 12,
 	},
 })

@@ -37,6 +37,8 @@ export interface AppStorageSchema {
 	podcast_subtitles_hint_shown: boolean
 	/** 已经关掉或看过年度报告横幅的年份 */
 	year_in_review_banner_seen: number
+	/** 主页自定义背景图片提取的主题色缓存 JSON */
+	tab_bg_extracted_colors: string
 }
 
 export type StorageKey = keyof AppStorageSchema
