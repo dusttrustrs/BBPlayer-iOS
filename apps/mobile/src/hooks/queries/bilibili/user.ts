@@ -1,6 +1,10 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Image } from 'expo-image'
 
+import {
+	type BilibiliAccountTier,
+	resolveBilibiliAccountTier,
+} from '@/constants/audioQuality'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { returnOrThrowAsync } from '@/utils/neverthrow-utils'
@@ -14,6 +18,7 @@ export const userQueryKeys = {
 		[...userQueryKeys.all, 'uploadedVideos', mid, keyword ?? ''] as const,
 	otherUserInfo: (mid: number) =>
 		[...userQueryKeys.all, 'otherUserInfo', mid] as const,
+	navInfo: (uid: string) => [...userQueryKeys.all, 'navInfo', uid] as const,
 }
 
 export const usePersonalInformation = () => {
@@ -57,6 +62,32 @@ export const usePersonalInformation = () => {
 		},
 		staleTime: 24 * 60 * 1000, // 不需要刷新太频繁
 	})
+}
+
+export const useBilibiliAccountAccess = () => {
+	const hasCookie = useAppStore((s) => s.hasBilibiliCookie())
+	const uid = useAppStore((s) => s.bilibiliCookie?.DedeUserID ?? '')
+
+	const query = useQuery({
+		queryKey: userQueryKeys.navInfo(uid),
+		queryFn: ({ signal }) =>
+			returnOrThrowAsync(bilibiliApi.getNavInfo({ signal })),
+		enabled: hasCookie,
+		staleTime: 10 * 60 * 1000,
+		refetchOnMount: 'always',
+		retry: 1,
+	})
+
+	const tier: BilibiliAccountTier = resolveBilibiliAccountTier({
+		hasCookie,
+		navInfo: query.data,
+	})
+
+	return {
+		tier,
+		isLoading: hasCookie && query.isPending,
+		isError: hasCookie && query.isError,
+	}
 }
 
 export const useRecentlyPlayed = () => {

@@ -15,10 +15,12 @@ type TrackListItemProps = ComponentProps<typeof TrackListItem>
 
 interface FlashingTrackListItemProps extends TrackListItemProps {
 	shouldFlash?: boolean
+	flashKey?: number
 }
 
 export function FlashingTrackListItem({
 	shouldFlash,
+	flashKey,
 	...props
 }: FlashingTrackListItemProps) {
 	const theme = useTheme()
@@ -42,7 +44,7 @@ export function FlashingTrackListItem({
 				),
 			)
 		}
-	}, [shouldFlash, opacity])
+	}, [shouldFlash, flashKey, opacity])
 
 	return (
 		<Animated.View style={[styles.container]}>

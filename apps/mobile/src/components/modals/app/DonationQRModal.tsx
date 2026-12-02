@@ -29,7 +29,7 @@ export default function DonationQRModal({
 	const [permissionResponse, requestPermission] = MediaLibrary.usePermissions()
 
 	const handleLongPress = async () => {
-		const needsPermission = permissionResponse?.granted
+		const needsPermission = !permissionResponse?.granted
 
 		try {
 			if (needsPermission) {

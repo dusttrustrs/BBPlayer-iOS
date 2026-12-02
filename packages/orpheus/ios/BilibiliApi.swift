@@ -281,4 +281,85 @@ class BilibiliApi {
             }
         }.resume()
     }
+
+    func getPlayUrlWithQuality(bvid: String, cid: String, trackId: String?, completion: @escaping (Result<AudioQualityManager.ResolvedStream, Error>) -> Void) {
+        guard let imgKey = imgKey, let subKey = subKey else {
+            refreshNavInfo { result in
+                switch result {
+                case .success:
+                    self.getPlayUrlWithQuality(bvid: bvid, cid: cid, trackId: trackId, completion: completion)
+                case .failure(let error):
+                    completion(.failure(error))
+                }
+            }
+            return
+        }
+
+        let params: [String: Any] = [
+            "bvid": bvid,
+            "cid": cid,
+            "qn": BiliQualityHigh,
+            "fnval": 4048,
+            "fnver": FnverDefault,
+            "fourk": FourKEnabled
+        ]
+
+        let signedParams = WbiUtil.sign(params: params, imgKey: imgKey, subKey: subKey)
+        guard var components = URLComponents(string: "https://api.bilibili.com/x/player/wbi/playurl") else {
+            completion(.failure(BilibiliError.invalidUrl))
+            return
+        }
+        components.queryItems = signedParams.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components.url else {
+            completion(.failure(BilibiliError.invalidUrl))
+            return
+        }
+
+        var request = URLRequest(url: url)
+        if let cookie = cookie {
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+
+        session.dataTask(with: request) { data, _, error in
+            if let error = error {
+                completion(.failure(error))
+                return
+            }
+            guard let data = data else {
+                completion(.failure(BilibiliError.requestFailed))
+                return
+            }
+            if let resolved = AudioQualityManager.shared.selectStreamFromPlayUrlData(data, trackId: trackId) {
+                completion(.success(resolved))
+            } else {
+                self.getPlayUrl(bvid: bvid, cid: cid) { fallbackResult in
+                    switch fallbackResult {
+                    case .success(let mp4Url):
+                        let info: [String: Any] = [
+                            "preferredQuality": AudioQualityManager.shared.preferredQuality,
+                            "actualKind": "durl",
+                            "actualStreamId": NSNull(),
+                            "codecs": "mp4a.40.2",
+                            "bandwidth": NSNull(),
+                            "isFallback": true,
+                            "isFromDownloadCache": false,
+                            "availableQualities": [],
+                            "qualityBandwidths": [:]
+                        ]
+                        completion(.success(AudioQualityManager.ResolvedStream(
+                            url: mp4Url,
+                            fallbackUrl: nil,
+                            qualityInfo: info,
+                            host: URL(string: mp4Url)?.host ?? "bilivideo.com",
+                            mimeType: "audio/mp4a-latm"
+                        )))
+                    case .failure(let fallbackErr):
+                        completion(.failure(fallbackErr))
+                    }
+                }
+            }
+        }.resume()
+    }
 }

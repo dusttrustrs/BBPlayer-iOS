@@ -267,6 +267,25 @@ export function ShareSongAction({
 	)
 }
 
+export function PlaybackStatusAction({ onAction }: PlayerMenuContentProps) {
+	const router = useRouter()
+
+	return (
+		<List.Item
+			testID='player-menu-playback-status'
+			title='播放状态'
+			description='音质、解码和输出链路'
+			left={(props) => (
+				<List.Icon
+					{...props}
+					icon='waveform'
+				/>
+			)}
+			onPress={() => onAction(() => router.navigate('/playback-status'))}
+		/>
+	)
+}
+
 export function PlayerModeSwitch({ onAction }: PlayerMenuContentProps) {
 	return (
 		<List.Item

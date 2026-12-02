@@ -649,6 +649,51 @@ class OrpheusPlayerManager: NSObject {
     func getAppVolume() -> Float {
         return appVolume
     }
+
+    func refreshAudioTapForCurrentItem() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self,
+                  let item = self.player.currentItem,
+                  item.audioMix == nil,
+                  GeneralStorage.shared.isSpectrumVisualizerEnabled || EqualizerDsp.shared.isEnabled else { return }
+            let asset = item.asset
+            asset.loadValuesAsynchronously(forKeys: ["tracks"]) { [weak self, weak item, weak asset] in
+                guard let self = self, let item = item, let asset = asset else { return }
+                var err: NSError?
+                guard asset.statusOfValue(forKey: "tracks", error: &err) == .loaded,
+                      let audioTrack = asset.tracks(withMediaType: .audio).first,
+                      let tap = AudioSpectrumAnalyzer.shared.createTap() else { return }
+                let audioMix = AVMutableAudioMix()
+                let inputParams = AVMutableAudioMixInputParameters(track: audioTrack)
+                inputParams.audioTapProcessor = tap
+                audioMix.inputParameters = [inputParams]
+                DispatchQueue.main.async { [weak self, weak item] in
+                    guard let self = self, let item = item, self.player.currentItem === item else { return }
+                    item.audioMix = audioMix
+                }
+            }
+        }
+    }
+
+    func reloadCurrentTrackForQualityChange() -> [String: Any] {
+        guard let currentTrack = queueManager.getCurrentTrack() else {
+            return ["reloaded": false, "reason": "no_track"]
+        }
+        if OrpheusDownloadManager.shared.getDownloadedFileUrl(id: currentTrack.id) != nil {
+            return ["reloaded": false, "reason": "downloaded"]
+        }
+        guard currentTrack.url.starts(with: "orpheus://bilibili") else {
+            return ["reloaded": false, "reason": "not_bilibili"]
+        }
+        let currentIndex = queueManager.getCurrentIndex()
+        guard currentIndex >= 0 else {
+            return ["reloaded": false, "reason": "no_track"]
+        }
+        let currentPos = player.currentTime().seconds
+        let startPos = (currentPos.isFinite && currentPos > 0) ? currentPos : nil
+        playTrack(at: currentIndex, reason: .seek, startPosition: startPos)
+        return ["reloaded": true, "reason": "reloaded"]
+    }
     
     // MARK: - Getters
     

@@ -2370,13 +2370,118 @@ jobs:
               console.log("✅ 已为 OrpheusPlayerManager.swift 注入独立应用音量控制");
             }
 
-            // 3. 校验 ExpoOrpheusModule.swift 已暴露 setAppVolume / getAppVolume
+            // 3. 校验 ExpoOrpheusModule.swift 已暴露 setAppVolume / getAppVolume 及 v2.9.0 音质/均衡器接口
             const modPath = "packages/orpheus/ios/ExpoOrpheusModule.swift";
             let mod = fs.readFileSync(modPath, "utf8");
             if (!mod.includes("Function(\"setAppVolume\")")) {
               throw new Error("ExpoOrpheusModule.swift 缺少 setAppVolume 接口");
             }
-            console.log("✅ 已校验 ExpoOrpheusModule.swift 包含 setAppVolume / getAppVolume");
+            if (!mod.includes("AsyncFunction(\"setEqualizerEnabled\")") || !mod.includes("AsyncFunction(\"getAudioDebugInfo\")")) {
+              throw new Error("ExpoOrpheusModule.swift 缺少 v2.9.0 均衡器/音质接口");
+            }
+            console.log("✅ 已校验 ExpoOrpheusModule.swift 包含 setAppVolume / getAppVolume 与 v2.9.0 音质/均衡器接口");
+
+            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + 热切换方法
+            pm = fs.readFileSync(pmPath, "utf8");
+            const tapAnchor = "        if GeneralStorage.shared.isSpectrumVisualizerEnabled {";
+            if (!pm.includes("EqualizerDsp.shared.isEnabled")) {
+              if (!pm.includes(tapAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 isSpectrumVisualizerEnabled 锚点");
+              }
+              pm = pm.replace(
+                tapAnchor,
+                "        if GeneralStorage.shared.isSpectrumVisualizerEnabled || EqualizerDsp.shared.isEnabled {"
+              );
+            }
+            const biliPlayAnchor = [
+              "        BilibiliApi.shared.getPlayUrl(bvid: bvid, cid: cid) { [weak self] result in",
+              "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+              "            switch result {",
+              "            case .success(let realUrl):",
+              "                let headers: [String: String] = [",
+              "                    \"Referer\": \"https://www.bilibili.com/\",",
+              "                    \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
+              "                ]",
+              "                self.loadAvPlayerItem(url: realUrl, headers: headers, startPosition: startPosition, loadId: loadId)",
+            ].join("\n");
+            if (!pm.includes("getPlayUrlWithQuality(")) {
+              if (!pm.includes(biliPlayAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 getPlayUrl 锚点");
+              }
+              pm = pm.replace(
+                biliPlayAnchor,
+                [
+                  "        let currentTrackId = getCurrentTrack()?.id",
+                  "        BilibiliApi.shared.getPlayUrlWithQuality(bvid: bvid, cid: cid, trackId: currentTrackId) { [weak self] result in",
+                  "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+                  "            switch result {",
+                  "            case .success(let resolved):",
+                  "                let headers: [String: String] = [",
+                  "                    \"Referer\": \"https://www.bilibili.com/\",",
+                  "                    \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
+                  "                ]",
+                  "                self.loadAvPlayerItem(url: resolved.url, headers: headers, startPosition: startPosition, loadId: loadId)",
+                ].join("\n")
+              );
+            }
+            if (!pm.includes("func refreshAudioTapForCurrentItem()")) {
+              const appVolGetterAnchor = [
+                "    func getAppVolume() -> Float {",
+                "        stateLock.lock()",
+                "        defer { stateLock.unlock() }",
+                "        return desiredAppVolume",
+                "    }",
+              ].join("\n");
+              if (!pm.includes(appVolGetterAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 getAppVolume 锚点");
+              }
+              pm = pm.replace(
+                appVolGetterAnchor,
+                appVolGetterAnchor + "\n\n" + [
+                  "    func refreshAudioTapForCurrentItem() {",
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self, let item = self.player.currentItem else { return }",
+                  "            let needsTap = GeneralStorage.shared.isSpectrumVisualizerEnabled || EqualizerDsp.shared.isEnabled",
+                  "            guard needsTap else {",
+                  "                item.audioMix = nil",
+                  "                return",
+                  "            }",
+                  "            guard item.audioMix == nil, let asset = item.asset as? AVURLAsset else { return }",
+                  "            asset.loadValuesAsynchronously(forKeys: [\"tracks\"]) { [weak self, weak asset, weak item] in",
+                  "                guard let self = self, let asset = asset, let item = item else { return }",
+                  "                var trackError: NSError?",
+                  "                guard asset.statusOfValue(forKey: \"tracks\", error: &trackError) == .loaded,",
+                  "                      let audioTrack = asset.tracks(withMediaType: .audio).first,",
+                  "                      let tap = AudioSpectrumAnalyzer.shared.createTap() else { return }",
+                  "                let audioMix = AVMutableAudioMix()",
+                  "                let inputParams = AVMutableAudioMixInputParameters(track: audioTrack)",
+                  "                inputParams.audioTapProcessor = tap",
+                  "                audioMix.inputParameters = [inputParams]",
+                  "                DispatchQueue.main.async { [weak self, weak item] in",
+                  "                    guard let self = self, let item = item, self.player.currentItem === item else { return }",
+                  "                    item.audioMix = audioMix",
+                  "                }",
+                  "            }",
+                  "        }",
+                  "    }",
+                  "",
+                  "    func reloadCurrentTrackForQualityChange() -> [String: Any] {",
+                  "        let index = getCurrentIndex()",
+                  "        guard index >= 0, let track = getCurrentTrack() else {",
+                  "            return [\"status\": \"no_track\"]",
+                  "        }",
+                  "        if track.url.hasPrefix(\"file://\") || track.url.hasPrefix(\"/\") {",
+                  "            return [\"status\": \"downloaded\"]",
+                  "        }",
+                  "        let pos = max(0.0, getPosition())",
+                  "        playTrack(at: index, reason: .seek, startPosition: pos > 0.5 ? pos : nil)",
+                  "        return [\"status\": \"reloaded\"]",
+                  "    }",
+                ].join("\n")
+              );
+            }
+            fs.writeFileSync(pmPath, pm, "utf8");
+            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap、5 档音质选择与热切换支持");
           '
           node -e '
             const fs = require("fs");
@@ -2395,8 +2500,22 @@ jobs:
                 "{ paddingBottom: haveTrack ? 150 : 90 },",
                 "{ paddingBottom: haveTrack ? 150 : 90, paddingLeft: insets.left + 16, paddingRight: insets.right + 16 },"
               );
+              if (!code.includes("useYearInReviewAvailability")) {
+                code = code.replace(
+                  "import { markPerfInteractive } from \x27@/lib/performance\x27",
+                  "import { markPerfInteractive } from \x27@/lib/performance\x27\nimport { useYearInReviewAvailability } from \x27@/lib/yearInReview/availability\x27"
+                );
+                code = code.replace(
+                  "const openModal = useModalStore((state) => state.open)",
+                  "const openModal = useModalStore((state) => state.open)\n\tconst yearInReview = useYearInReviewAvailability()"
+                );
+                code = code.replace(
+                  "\t\t\t\t\t<List.Item\n\t\t\t\t\t\ttitle=\x27那月今日\x27",
+                  "\t\t\t\t\t{yearInReview.open && (\n\t\t\t\t\t\t<List.Item\n\t\t\t\t\t\t\ttestID=\x27my-year-in-review\x27\n\t\t\t\t\t\t\ttitle={`${yearInReview.year} 年度听歌报告`}\n\t\t\t\t\t\t\tleft={(props) => (\n\t\t\t\t\t\t\t\t<List.Icon\n\t\t\t\t\t\t\t\t\t{...props}\n\t\t\t\t\t\t\t\t\ticon=\x27party-popper\x27\n\t\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t\t)}\n\t\t\t\t\t\t\tright={chevron}\n\t\t\t\t\t\t\tonPress={() => router.navigate(\x27/year-in-review\x27)}\n\t\t\t\t\t\t/>\n\t\t\t\t\t)}\n\t\t\t\t\t<List.Item\n\t\t\t\t\t\ttitle=\x27那月今日\x27"
+                );
+              }
               fs.writeFileSync(myPath, code, "utf8");
-              console.log("✅ 已为 (tabs)/my.tsx 补齐横屏左右安全区边距");
+              console.log("✅ 已为 (tabs)/my.tsx 补齐横屏左右安全区边距与年度听歌报告入口");
             }
           '
       - name: 🎵 注册并配置 iOS Now Playing Live Activity

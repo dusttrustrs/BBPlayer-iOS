@@ -29,6 +29,11 @@ import { queryClient } from '@/lib/config/queryClient'
 import lyricService from '@/lib/services/lyricService'
 import { toastAndLogError } from '@/utils/error-handling'
 
+import {
+	AppleMusicInterludeDots,
+	AppleMusicLyricLineItem,
+	computeInterludeGapMs,
+} from './AppleMusicLyricItem'
 import { ModernLyricLineItem, OldSchoolLyricLineItem } from './LyricLineItem'
 import { LyricsControlOverlay } from './LyricsControlOverlay'
 import { LyricsOffsetControl } from './LyricsOffsetControl'
@@ -56,7 +61,8 @@ const Lyrics = memo(function Lyrics({
 	const portraitBottomFadeHeight = 28
 	const portraitBottomScrollPadding =
 		portraitBottomClearance + portraitBottomFadeHeight + 80
-	const colors = useTheme().colors
+	const theme = useTheme()
+	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
 
@@ -90,6 +96,9 @@ const Lyrics = memo(function Lyrics({
 	const track = useCurrentTrack()
 	const enableOldSchoolStyleLyric = useAppStore(
 		(state) => state.settings.enableOldSchoolStyleLyric,
+	)
+	const enableAppleStyleLyrics = useAppStore(
+		(state) => state.settings.enableAppleStyleLyrics ?? true,
 	)
 	const enableVerbatimLyrics = useAppStore(
 		(state) => state.settings.enableVerbatimLyrics,
@@ -332,6 +341,20 @@ const Lyrics = memo(function Lyrics({
 				</Animated.ScrollView>
 			)
 		}
+		const useAppleStyle = enableAppleStyleLyrics && !enableOldSchoolStyleLyric
+		const lyricLines = finalLyrics as (LyricLine & {
+			isPaddingItem?: boolean
+		})[]
+		const interludeDotColor = theme.dark
+			? 'rgba(255, 255, 255, 0.85)'
+			: 'rgba(17, 17, 17, 0.72)'
+		const introGap = useAppleStyle
+			? computeInterludeGapMs(
+					undefined,
+					lyricLines[0]?.isPaddingItem ? undefined : lyricLines[0],
+				)
+			: null
+
 		return (
 			<Animated.ScrollView
 				nestedScrollEnabled
@@ -346,62 +369,96 @@ const Lyrics = memo(function Lyrics({
 				scrollEventThrottle={30}
 				onScroll={scrollHandler}
 			>
-				{(finalLyrics as (LyricLine & { isPaddingItem?: boolean })[]).map(
-					(item, index) => {
-						if (item.isPaddingItem) {
-							return (
-								<Pressable
-									key='padding_item'
-									style={{
-										height: splitMode
-											? Math.max(windowHeight * 0.36, 160)
-											: isLandscape
-												? 80
-												: Math.max(
-														windowHeight * 0.56,
-														portraitBottomScrollPadding,
-													),
-									}}
-									onPress={onPressBackground}
-								/>
-							)
-						}
-
+				{introGap ? (
+					<AppleMusicInterludeDots
+						gapStartMs={introGap.startMs}
+						gapEndMs={introGap.endMs}
+						currentTime={adjustedCurrentTime}
+						dotColor={interludeDotColor}
+					/>
+				) : null}
+				{lyricLines.map((item, index) => {
+					if (item.isPaddingItem) {
 						return (
-							<View
-								// oxlint-disable-next-line eslint/react/no-array-index-key -- lyrics might have duplicate start times, index is needed for uniqueness
-								key={`${index}_${item.startTime}`}
-								onLayout={(e) => {
-									itemLayoutsRef.current[index] = e.nativeEvent.layout.y
+							<Pressable
+								key='padding_item'
+								style={{
+									height: splitMode
+										? Math.max(windowHeight * 0.36, 160)
+										: isLandscape
+											? 80
+											: Math.max(
+													windowHeight * 0.56,
+													portraitBottomScrollPadding,
+												),
 								}}
-							>
-								{enableOldSchoolStyleLyric ? (
-									<OldSchoolLyricLineItem
-										item={item}
-										currentHighlightIndex={currentLyricIndex}
-										index={index}
-										jumpToThisLyric={handleJumpToLyric}
-										onPressBackground={onPressBackground}
-										currentTime={adjustedCurrentTime}
-										enableVerbatimLyrics={enableVerbatimLyrics}
-										preferredLyricType={preferredLyricType}
-									/>
-								) : (
-									<ModernLyricLineItem
-										item={item}
-										currentHighlightIndex={currentLyricIndex}
-										index={index}
-										jumpToThisLyric={handleJumpToLyric}
-										onPressBackground={onPressBackground}
-										currentTime={adjustedCurrentTime}
-										enableVerbatimLyrics={enableVerbatimLyrics}
-										preferredLyricType={preferredLyricType}
-									/>
-								)}
-							</View>
+								onPress={onPressBackground}
+							/>
 						)
-					},
-				)}
+					}
+
+					const nextItem = lyricLines[index + 1]
+					const interludeGap = useAppleStyle
+						? computeInterludeGapMs(
+								item,
+								nextItem?.isPaddingItem ? undefined : nextItem,
+							)
+						: null
+
+					return (
+						<View
+							// oxlint-disable-next-line eslint/react/no-array-index-key -- lyrics might have duplicate start times, index is needed for uniqueness
+							key={`${index}_${item.startTime}`}
+							onLayout={(e) => {
+								itemLayoutsRef.current[index] = e.nativeEvent.layout.y
+							}}
+						>
+							{enableOldSchoolStyleLyric ? (
+								<OldSchoolLyricLineItem
+									item={item}
+									currentHighlightIndex={currentLyricIndex}
+									index={index}
+									jumpToThisLyric={handleJumpToLyric}
+									onPressBackground={onPressBackground}
+									currentTime={adjustedCurrentTime}
+									enableVerbatimLyrics={enableVerbatimLyrics}
+									preferredLyricType={preferredLyricType}
+								/>
+							) : useAppleStyle ? (
+								<AppleMusicLyricLineItem
+									item={item}
+									currentHighlightIndex={currentLyricIndex}
+									index={index}
+									jumpToThisLyric={handleJumpToLyric}
+									onPressBackground={onPressBackground}
+									currentTime={adjustedCurrentTime}
+									enableVerbatimLyrics={enableVerbatimLyrics}
+									preferredLyricType={preferredLyricType}
+									compact={splitMode || isLandscape}
+								/>
+							) : (
+								<ModernLyricLineItem
+									item={item}
+									currentHighlightIndex={currentLyricIndex}
+									index={index}
+									jumpToThisLyric={handleJumpToLyric}
+									onPressBackground={onPressBackground}
+									currentTime={adjustedCurrentTime}
+									enableVerbatimLyrics={enableVerbatimLyrics}
+									preferredLyricType={preferredLyricType}
+								/>
+							)}
+							{interludeGap ? (
+								<AppleMusicInterludeDots
+									gapStartMs={interludeGap.startMs}
+									gapEndMs={interludeGap.endMs}
+									currentTime={adjustedCurrentTime}
+									dotColor={interludeDotColor}
+								/>
+							) : null}
+						</View>
+					)
+				})}
 			</Animated.ScrollView>
 		)
 	}

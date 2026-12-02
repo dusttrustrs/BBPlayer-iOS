@@ -1,16 +1,19 @@
-import { Orpheus } from '@bbplayer/orpheus'
+import { Orpheus, useEqualizerEnabled } from '@bbplayer/orpheus'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
-import { Appbar, Text, useTheme } from 'react-native-paper'
+import { Appbar, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
+import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { toastAndLogError } from '@/utils/error-handling'
 
@@ -19,6 +22,9 @@ export default function PlaybackSettingsPage() {
 	const colors = useTheme().colors
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
+	const openModal = useModalStore((state) => state.open)
+	const audioQualityLabel = formatAudioQualityLabel(usePreferredAudioQuality())
+	const equalizerEnabled = useEqualizerEnabled()
 
 	const allowSimultaneousPlayback = useAppStore(
 		(state) => state.settings.allowSimultaneousPlayback,
@@ -73,9 +79,55 @@ export default function PlaybackSettingsPage() {
 				]}
 			>
 				<SettingsSectionTitle
-					title='播放行为'
+					title='音质与音效'
 					first
 				/>
+				<TouchableRipple
+					onPress={() => openModal('AudioQuality', undefined)}
+					style={styles.touchableRow}
+					testID='settings-audio-quality'
+				>
+					<View style={styles.settingRowInner}>
+						<View style={{ flexShrink: 1, paddingRight: 12 }}>
+							<Text>默认音质</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								当前：{audioQualityLabel}（不可用时自动降档，下载同步生效）
+							</Text>
+						</View>
+						<IconButton
+							icon='chevron-right'
+							size={20}
+						/>
+					</View>
+				</TouchableRipple>
+				<TouchableRipple
+					onPress={() => router.push('/settings/equalizer')}
+					style={styles.touchableRow}
+					testID='settings-equalizer'
+				>
+					<View style={styles.settingRowInner}>
+						<View style={{ flexShrink: 1, paddingRight: 12 }}>
+							<Text>均衡器（10 段）</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								{equalizerEnabled
+									? '已开启 · 支持 8 套内置预设与自定义调音'
+									: '已关闭 · 内置 8 套预设，支持自定义 10 段调音'}
+							</Text>
+						</View>
+						<IconButton
+							icon='chevron-right'
+							size={20}
+						/>
+					</View>
+				</TouchableRipple>
+
+				<SettingsSectionTitle title='播放行为' />
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1 }}>
 						<Text>默认播放器</Text>
@@ -91,7 +143,7 @@ export default function PlaybackSettingsPage() {
 					</MenuView>
 				</View>
 				<View style={styles.settingRow}>
-					<Text>响度均衡（实验性）</Text>
+					<Text>响度均衡</Text>
 					<UniversalSwitch
 						value={enableLoudnessNormalization}
 						onValueChange={() => {
@@ -198,5 +250,17 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		marginTop: 16,
+	},
+	touchableRow: {
+		marginTop: 12,
+		marginHorizontal: -10,
+		paddingHorizontal: 10,
+		paddingVertical: 6,
+		borderRadius: 12,
+	},
+	settingRowInner: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
 	},
 })

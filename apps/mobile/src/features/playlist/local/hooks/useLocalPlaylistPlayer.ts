@@ -1,6 +1,7 @@
 import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { useCallback } from 'react'
 
+import { type PlaylistSort, sortTracks } from '@/features/playlist/local/sort'
 import { playlistService } from '@/lib/services/playlistService'
 import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -13,6 +14,7 @@ export function useLocalPlaylistPlayer(
 	playlistId: number,
 	isOffline?: boolean,
 	playableOfflineKeys?: Set<string>,
+	sort?: PlaylistSort,
 ) {
 	const playAll = useCallback(
 		async (startFromId?: string) => {
@@ -24,6 +26,8 @@ export function useLocalPlaylistPlayer(
 			let tracks = tracksResult.value.filter((item) =>
 				item.source === 'bilibili' ? item.bilibiliMetadata.videoIsValid : true,
 			)
+
+			if (sort) tracks = sortTracks(tracks, sort)
 
 			if (isOffline) {
 				const originalLength = tracks.length
@@ -85,7 +89,7 @@ export function useLocalPlaylistPlayer(
 				toastAndLogError('播放全部失败', error, SCOPE)
 			}
 		},
-		[playlistId, isOffline],
+		[playlistId, isOffline, sort],
 	)
 
 	const handleTrackPress = useCallback(

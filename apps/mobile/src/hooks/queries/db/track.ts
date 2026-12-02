@@ -27,6 +27,8 @@ export const trackKeys = {
 		] as const,
 	totalPlaybackDuration: (onlyCompleted: boolean) =>
 		[...trackKeys.history(), 'totalPlaybackDuration', onlyCompleted] as const,
+	lastPlayRecordOfVideo: (bvid: string) =>
+		[...trackKeys.history(), 'lastPlayRecordOfVideo', bvid] as const,
 }
 
 export function usePlayCountHistoryPaginated(
@@ -58,6 +60,19 @@ export function usePlayCountHistoryPaginated(
 		},
 		// 每次打开页面都重新获取数据，避免直接加载缓存中的大量数据导致卡顿
 		gcTime: 0,
+	})
+}
+
+/** bvid 为空时不查询（例如本地播放列表还没加载出来） */
+export function useLastPlayRecordOfVideo(bvid: string | undefined) {
+	return useQuery({
+		queryKey: trackKeys.lastPlayRecordOfVideo(bvid ?? ''),
+		queryFn: async () => {
+			const result = await trackService.getLastPlayRecordOfVideo(bvid ?? '')
+			if (result.isErr()) throw result.error
+			return result.value
+		},
+		enabled: !!bvid,
 	})
 }
 

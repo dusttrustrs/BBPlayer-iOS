@@ -1,7 +1,7 @@
 import { Computed } from '@legendapp/state/react'
 import { TrueSheet } from '@lodev09/react-native-true-sheet'
 import { useCallback, useEffect, useRef } from 'react'
-import { ScrollView } from 'react-native'
+import { ScrollView, useWindowDimensions } from 'react-native'
 import { useTheme } from 'react-native-paper'
 
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
@@ -9,6 +9,8 @@ import { useDeferredSheetAction } from '@/hooks/ui/useDeferredSheetAction'
 
 import { MusicFunctionalMenu } from './MusicFunctionalMenu'
 import { PodcastFunctionalMenu } from './PodcastFunctionalMenu'
+
+const MAX_HEIGHT_RATIO = 0.6
 
 export function PlayerFunctionalMenu({
 	menuVisible,
@@ -22,6 +24,7 @@ export function PlayerFunctionalMenu({
 	onOpenLyricsOffset?: () => void
 }) {
 	const { colors } = useTheme()
+	const { height: windowHeight } = useWindowDimensions()
 	const sheetRef = useRef<TrueSheet>(null)
 	const scrollViewRef = useRef<ScrollView>(null)
 	const isPresented = useRef(false)
@@ -68,6 +71,7 @@ export function PlayerFunctionalMenu({
 		<TrueSheet
 			ref={sheetRef}
 			detents={['auto']}
+			maxContentHeight={windowHeight * MAX_HEIGHT_RATIO}
 			cornerRadius={24}
 			backgroundColor={colors.elevation.level1}
 			style={{ flex: 1 }}

@@ -12,6 +12,7 @@ import CollectionListComponent from '@/features/library/collection/CollectionLis
 import FavoriteFolderListComponent from '@/features/library/favorite/FavoriteFolderList'
 import LocalPlaylistListComponent from '@/features/library/local/LocalPlaylistList'
 import RecommendListComponent from '@/features/library/recommend/RecommendList'
+import { YearInReviewBanner } from '@/features/yearInReview/YearInReviewBanner'
 import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import { markPerfInteractive } from '@/lib/performance'
@@ -82,6 +83,9 @@ export default function Library() {
 					>
 						音乐库
 					</Text>
+				</View>
+				<View style={{ marginHorizontal: 16 }}>
+					<YearInReviewBanner screen='library' />
 				</View>
 				<TabView
 					style={[styles.tabView, { backgroundColor: 'transparent' }]}

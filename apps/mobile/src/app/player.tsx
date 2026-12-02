@@ -448,6 +448,7 @@ export default function PlayerPage() {
 					]}
 				>
 					<View
+						collapsable={false}
 						style={[
 							styles.innerContainer,
 							{ pointerEvents: menuVisible ? 'none' : 'auto' },

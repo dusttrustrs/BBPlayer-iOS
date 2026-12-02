@@ -30,6 +30,7 @@ import SearchHistory, {
 	type SearchHistoryItem,
 } from '@/features/search/SearchHistory'
 import SearchSuggestions from '@/features/search/SearchSuggestions'
+import { YearInReviewBanner } from '@/features/yearInReview/YearInReviewBanner'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useBottomTabBarHeight } from '@/hooks/router/useBottomTabBarHeight'
 import useAppStore from '@/hooks/stores/useAppStore'
@@ -317,6 +318,7 @@ export default function SearchPage() {
 						<ActivityIndicator style={styles.resolving} />
 					) : (
 						<>
+							<YearInReviewBanner screen='home' />
 							<SearchHistory
 								searchHistory={searchHistory}
 								onHistoryPress={handleSuggestionPress}

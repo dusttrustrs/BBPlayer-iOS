@@ -1,5 +1,7 @@
 import { requireNativeModule, NativeModule } from 'expo-modules-core'
 
+import type { EqualizerSettings } from './equalizerPresets'
+
 export enum PlaybackState {
 	IDLE = 1,
 	BUFFERING = 2,
@@ -67,6 +69,55 @@ export type BilibiliCdnPreference =
 	| 'huawei'
 	| 'akamai'
 
+export type AudioQualityPreference =
+	| 'low'
+	| 'standard'
+	| 'high'
+	| 'hires'
+	| 'dolby'
+
+export type AudioQuality = AudioQualityPreference
+
+export type AudioQualityActualKind =
+	| 'dolby'
+	| 'hires'
+	| 'normal'
+	| 'durl'
+	| 'local'
+	| 'unknown'
+
+export interface AudioQualityInfo {
+	preferredQuality: AudioQualityPreference
+	actualKind: AudioQualityActualKind
+	actualStreamId: number | null
+	codecs: string | null
+	bandwidth: number | null
+	isFallback: boolean
+	isFromDownloadCache: boolean
+	availableQualities?: AudioQuality[]
+	qualityBandwidths?: Partial<Record<AudioQuality, number>>
+}
+
+export type DolbySupportLevel = 'atmos' | 'dolby' | 'none'
+
+export interface DolbySupportInfo {
+	level: DolbySupportLevel
+	jocDecoders: string[]
+	eac3Decoders: string[]
+	jocPassthrough: boolean
+	eac3Passthrough: boolean
+}
+
+export interface ReloadAudioQualityResult {
+	reloaded: boolean
+	reason: 'reloaded' | 'downloaded' | 'not_bilibili' | 'no_track'
+}
+
+export interface AudioDebugSection {
+	title: string
+	items: { label: string; value: string }[]
+}
+
 export interface AndroidPlaybackErrorEvent {
 	platform: 'android'
 	errorCode: number
@@ -116,6 +167,8 @@ export type OrpheusEvents = {
 		status: 'success' | 'failed'
 	}): void
 	onPlaybackSpeedChanged(event: { speed: number }): void
+	onAudioQualityChanged(event: AudioQualityInfo): void
+	onEqualizerChanged(event: EqualizerSettings): void
 	onExportProgress(event: {
 		progress?: number
 		currentId: string
@@ -126,6 +179,7 @@ export type OrpheusEvents = {
 	}): void
 	onStatusBarLyricsStatusChanged(): void
 	onQueueChanged(): void
+	onControllerConnectFailed(event: { message: string }): void
 }
 export interface OrpheusHeadlessTrackStartedEvent {
 	eventName: 'onTrackStarted'
@@ -164,6 +218,9 @@ export type OrpheusHeadlessEvent =
 declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	/** 优先使用指定服务商的常规节点，再尝试其余常规节点，mcdn 最后兜底。 */
 	preferredBilibiliCdn: BilibiliCdnPreference
+	preferredAudioQuality: AudioQualityPreference
+	isEqualizerEnabled: boolean
+	testForceMediaCodec: boolean
 	/** 原生服务启动时是否恢复上次保存的队列索引和播放位置。 */
 	restorePlaybackPositionEnabled: boolean
 	/** Android 创建播放器时是否应用已保存的响度标准化增益。 */
@@ -431,6 +488,45 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	setAppVolume(volume: number): void
 	/** 获取当前 App 独立播放音量（0.0 ~ 1.0）。 */
 	getAppVolume(): number
+	/** 同步原生 Sentry 遥测上下文。 */
+	syncTelemetry(): void
+	/** 返回当前曲目的音质信息。 */
+	getCurrentAudioQuality(): Promise<AudioQualityInfo | null>
+	/** 切换首选音质后无缝重载当前曲目。 */
+	reloadCurrentTrackForQualityChange(): Promise<ReloadAudioQualityResult>
+	/** 查询设备播放杜比全景声的能力。 */
+	getDolbySupport(): Promise<DolbySupportInfo>
+	/** 当前是否在直通播放（直通时拿不到 PCM 频谱）。 */
+	isSpectrumPassthrough(): boolean
+	/** 获取音频播放的实时状态与调试分组信息。 */
+	getAudioDebugInfo(): Promise<AudioDebugSection[]>
+	/** 返回原生均衡器当前设置。 */
+	getEqualizerSettings(): Promise<EqualizerSettings>
+	/** 开关均衡器。 */
+	setEqualizerEnabled(enabled: boolean): Promise<EqualizerSettings>
+	/** 应用均衡器预设。 */
+	applyEqualizerPreset(
+		presetId: string,
+		preampDb: number,
+		gainsDb: number[],
+	): Promise<EqualizerSettings>
+	/** 清空当前激活预设标记（改为自定义）。 */
+	clearEqualizerActivePreset(presetId: string): Promise<EqualizerSettings>
+	/** 设置单个频段增益（dB）。 */
+	setEqualizerBandGain(
+		bandIndex: number,
+		gainDb: number,
+	): Promise<EqualizerSettings>
+	/** 设置前置增益（dB）。 */
+	setEqualizerPreamp(preampDb: number): Promise<EqualizerSettings>
+	/** 开关软限幅器。 */
+	setEqualizerLimiterEnabled(enabled: boolean): Promise<EqualizerSettings>
+	/** 重置所有频段与前置增益为 0 dB。 */
+	resetEqualizer(): Promise<EqualizerSettings>
+	/** 返回自定义均衡器预设 JSON。 */
+	getCustomEqualizerPresetsJson(): Promise<string>
+	/** 写入自定义均衡器预设 JSON。 */
+	setCustomEqualizerPresetsJson(presetsJson: string): Promise<void>
 	/**
 	 * 触发原生播放错误路径，用于调试错误处理。
 	 *

@@ -7,9 +7,11 @@ import { Appbar, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import DownloadHeader from '@/features/downloads/DownloadHeader'
 import DownloadTaskItem from '@/features/downloads/DownloadTaskItem'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
 import { orpheusQueryKeys, useDownloadTasks } from '@/hooks/queries/orpheus'
 import { queryClient } from '@/lib/config/queryClient'
 
@@ -25,6 +27,9 @@ export default function DownloadPage() {
 	const { colors } = useTheme()
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
+	const downloadQualityLabel = formatAudioQualityLabel(
+		usePreferredAudioQuality(),
+	)
 
 	const { data: tasks, isPending, isError, error } = useDownloadTasks()
 
@@ -98,6 +103,17 @@ export default function DownloadPage() {
 					})
 				}}
 			/>
+
+			<Text
+				variant='bodySmall'
+				style={{
+					color: colors.onSurfaceVariant,
+					paddingHorizontal: 16,
+					paddingBottom: 8,
+				}}
+			>
+				默认下载音质：{downloadQualityLabel}（不可用时自动降档）
+			</Text>
 
 			<View style={styles.listContainer}>
 				<LegendList

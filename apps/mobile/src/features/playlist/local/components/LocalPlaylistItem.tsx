@@ -256,7 +256,7 @@ export const TrackListItem = memo(function TrackListItem({
 					{!disabled && (
 						<View>
 							{selectMode ? (
-								playlist.type === 'local' && !isSearching ? (
+								onDragStart && playlist.type === 'local' && !isSearching ? (
 									<GestureDetector gesture={dragPan}>
 										<View style={styles.menuButton}>
 											<Icon
