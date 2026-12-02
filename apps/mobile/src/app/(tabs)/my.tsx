@@ -1,4 +1,5 @@
 import type { TrueSheet } from '@lodev09/react-native-true-sheet'
+import Color from 'color'
 import dayjs from 'dayjs'
 import { eq } from 'drizzle-orm'
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
@@ -6,14 +7,15 @@ import { Image } from 'expo-image'
 import { useObserve } from 'expo-observe'
 import { useRouter } from 'expo-router'
 import { useEffect, useRef } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Icon, List, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
+import TabCustomBackground from '@/components/navigation/TabCustomBackground'
+import TabThemeProvider from '@/components/navigation/TabThemeProvider'
 import { SyncFailuresSheet } from '@/features/playlist/local/components/SyncFailuresSheet'
 import ListeningRecordSection from '@/features/profile/ListeningRecordSection'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -30,14 +32,39 @@ import { markPerfInteractive } from '@/lib/performance'
 import { useYearInReviewAvailability } from '@/lib/yearInReview/availability'
 
 export default function MyPage() {
+	return (
+		<TabThemeProvider tab='my'>
+			<MyPageContent />
+		</TabThemeProvider>
+	)
+}
+
+function MyPageContent() {
 	useNowPlayingBar()
 	const { colors } = useTheme()
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
 	const haveTrack = useCurrentTrack()
 	const hideStarPrompt = useAppStore((state) => state.settings.hideStarPrompt)
+	const setSettings = useAppStore((state) => state.setSettings)
+	const transparentBilibiliCard = useAppStore(
+		(state) => state.settings.transparentBilibiliCard ?? false,
+	)
 	const transparentBBPlayerCard = useAppStore(
 		(state) => state.settings.transparentBBPlayerCard ?? false,
+	)
+	const hideBilibiliCard = useAppStore(
+		(state) => state.settings.hideBilibiliCard ?? false,
+	)
+	const pureWhiteBackground = useAppStore(
+		(state) => state.settings.pureWhiteBackground,
+	)
+	const hasCustomBg = useAppStore((state) =>
+		Boolean(
+			state.settings.customBackgroundSeparateTabs
+				? state.settings.customBackgroundMy
+				: state.settings.customBackgroundSearch,
+		),
 	)
 	const openModal = useModalStore((state) => state.open)
 	const yearInReview = useYearInReviewAvailability()
@@ -55,16 +82,55 @@ export default function MyPage() {
 	const cachedProfile = useAppStore((state) => state.bilibiliUserInfo)
 	const account = useAppStore((state) => state.bbplayerAccount)
 	const token = useAppStore((state) => state.bbplayerToken)
+	const isBBPlayerLoggedIn = Boolean(token)
 	const { data: personalInfo } = usePersonalInformation()
 	const profile = hasCookie ? (personalInfo ?? cachedProfile) : undefined
 	const activeSkin = useActiveSkin()
+	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const avatarFrameIndex = useSkinStore((state) => state.activeAvatarFrameIndex)
 	const avatarFrame = activeSkin?.avatarFrames[avatarFrameIndex]
+	const skinHead = activeSkin?.skins[activeSkinIndex]?.background.head
 	const { markInteractive } = useObserve()
 	useEffect(() => {
 		markInteractive()
 		void markPerfInteractive()
 	}, [markInteractive])
+
+	const hasTranslucentBackdrop =
+		!pureWhiteBackground && Boolean(skinHead || hasCustomBg)
+
+	const cardSurfaceStyle = pureWhiteBackground
+		? {
+				backgroundColor: '#FFFFFF',
+				borderWidth: 1,
+				borderColor: colors.outlineVariant,
+			}
+		: {
+				backgroundColor: hasTranslucentBackdrop
+					? Color(colors.elevation.level2).alpha(0.86).rgb().string()
+					: colors.elevation.level2,
+				borderWidth: StyleSheet.hairlineWidth,
+				borderColor: Color(colors.outlineVariant).alpha(0.3).rgb().string(),
+			}
+
+	const bilibiliCardSurfaceStyle =
+		hideBilibiliCard || transparentBilibiliCard
+			? {
+					backgroundColor: 'transparent',
+					borderWidth: 0,
+					borderColor: 'transparent',
+				}
+			: cardSurfaceStyle
+
+	const bilibiliContentOpacity = hideBilibiliCard ? 0 : 1
+	const bbplayerCardSurfaceStyle = transparentBBPlayerCard
+		? {
+				backgroundColor: 'transparent',
+				borderWidth: 0,
+				borderColor: 'transparent',
+			}
+		: cardSurfaceStyle
+
 	const chevron = () => (
 		<Icon
 			source='chevron-right'
@@ -75,12 +141,16 @@ export default function MyPage() {
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
-			<SkinAppbarBackground height={insets.top + 100} />
+			<TabCustomBackground
+				tab='my'
+				headHeight={insets.top + 116}
+			/>
+			<SkinAppbarBackground height={insets.top + 116} />
 			<View
 				style={[
 					styles.header,
 					{
-						paddingTop: insets.top + 8,
+						paddingTop: insets.top + 6,
 						paddingLeft: insets.left + 16,
 						paddingRight: insets.right + 16,
 					},
@@ -109,27 +179,34 @@ export default function MyPage() {
 					/>
 				</View>
 			</View>
-			<ScrollView
-				contentContainerStyle={[
-					styles.content,
+			<View
+				style={[
+					styles.profileBarContainer,
 					{
 						paddingLeft: insets.left + 16,
 						paddingRight: insets.right + 16,
-						paddingBottom: haveTrack ? 86 : 24,
 					},
 				]}
-				showsVerticalScrollIndicator={false}
 			>
-				<View style={styles.accounts}>
-					<Touchable
-						accessibilityRole='button'
-						accessibilityLabel={
-							hasCookie ? '管理 Bilibili 账号' : '登录 Bilibili 账号'
-						}
-						style={styles.profile}
-						onPress={() => router.navigate('/settings/bilibili-account')}
-					>
-						<View style={styles.avatarWrapper}>
+				<Pressable
+					accessibilityRole='button'
+					accessibilityLabel={
+						hasCookie ? '管理 Bilibili 账号' : '登录 Bilibili 账号'
+					}
+					style={({ pressed }) => [
+						styles.accountCard,
+						bilibiliCardSurfaceStyle,
+						!hideBilibiliCard && pressed && styles.cardPressed,
+					]}
+					onPress={() => router.navigate('/settings/bilibili-account')}
+				>
+					<View style={styles.cardRow}>
+						<View
+							style={[
+								styles.avatarWrapper,
+								{ opacity: bilibiliContentOpacity },
+							]}
+						>
 							<Image
 								style={styles.avatar}
 								source={
@@ -148,10 +225,15 @@ export default function MyPage() {
 								/>
 							)}
 						</View>
-						<View style={styles.profileText}>
+						<View
+							style={[
+								styles.cardTextColumn,
+								{ opacity: bilibiliContentOpacity },
+							]}
+						>
 							<Text
-								variant='titleLarge'
-								style={styles.bold}
+								variant='titleMedium'
+								style={[styles.cardTitle, { color: colors.onSurface }]}
 								numberOfLines={1}
 							>
 								{hasCookie
@@ -159,50 +241,163 @@ export default function MyPage() {
 									: '登录 Bilibili'}
 							</Text>
 							<Text
-								variant='bodyMedium'
+								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
+								numberOfLines={1}
 							>
 								{hasCookie
 									? 'Bilibili 账号'
 									: '登录后使用收藏夹、关注与稍后再看'}
 							</Text>
 						</View>
-						{chevron()}
-					</Touchable>
-					<Touchable
-						accessibilityRole='button'
-						accessibilityLabel='BBPlayer 账号'
-						style={[
-							styles.accountBar,
-							{
-								backgroundColor: transparentBBPlayerCard
-									? 'transparent'
-									: colors.surfaceVariant,
-							},
-						]}
-						onPress={() => router.navigate('/settings/account')}
-					>
-						<Icon
-							source='link-variant'
-							size={20}
-							color={colors.onSurfaceVariant}
-						/>
-						<Text
-							variant='titleSmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							BBPlayer 账号
-						</Text>
-						<Text
-							variant='bodySmall'
-							style={[styles.accountStatus, { color: colors.onSurfaceVariant }]}
-							numberOfLines={1}
-						>
-							{token ? (account?.name ?? '已登录') : '未登录'}
-						</Text>
-						{chevron()}
-					</Touchable>
-				</View>
+						<View style={styles.cardTrailing}>
+							<Pressable
+								accessibilityRole='button'
+								accessibilityLabel={
+									hideBilibiliCard
+										? '显示 Bilibili 账号信息'
+										: '隐藏 Bilibili 账号信息'
+								}
+								hitSlop={12}
+								style={({ pressed }) => [
+									styles.eyeButton,
+									{
+										opacity: hideBilibiliCard ? 0.1 : pressed ? 0.6 : 1.0,
+									},
+								]}
+								onPress={(e) => {
+									e.stopPropagation()
+									setSettings({ hideBilibiliCard: !hideBilibiliCard })
+								}}
+							>
+								<Icon
+									source={hideBilibiliCard ? 'eye-off-outline' : 'eye-outline'}
+									size={20}
+									color={colors.onSurfaceVariant}
+								/>
+							</Pressable>
+							<View style={{ opacity: bilibiliContentOpacity }}>
+								<Icon
+									source='chevron-right'
+									size={22}
+									color={colors.onSurfaceVariant}
+								/>
+							</View>
+						</View>
+					</View>
+				</Pressable>
+			</View>
+			<ScrollView
+				contentContainerStyle={[
+					styles.content,
+					{
+						paddingBottom: haveTrack ? 150 : 90,
+						paddingLeft: insets.left + 16,
+						paddingRight: insets.right + 16,
+					},
+				]}
+				showsVerticalScrollIndicator={false}
+			>
+				<Pressable
+					accessibilityRole='button'
+					accessibilityLabel='BBPlayer 账号'
+					style={({ pressed }) => [
+						styles.accountCard,
+						styles.secondaryAccountCard,
+						bbplayerCardSurfaceStyle,
+						pressed && styles.cardPressed,
+					]}
+					onPress={() => router.navigate('/settings/account')}
+				>
+					<View style={styles.cardRow}>
+						<View style={styles.avatarWrapper}>
+							{isBBPlayerLoggedIn && account?.face ? (
+								<Image
+									style={styles.avatar}
+									source={{ uri: account.face }}
+									cachePolicy='disk'
+								/>
+							) : (
+								<View
+									style={[
+										styles.iconBadge,
+										{
+											backgroundColor: isBBPlayerLoggedIn
+												? colors.primaryContainer
+												: colors.secondaryContainer,
+										},
+									]}
+								>
+									<Icon
+										source='cloud-sync'
+										size={20}
+										color={
+											isBBPlayerLoggedIn
+												? colors.onPrimaryContainer
+												: colors.onSecondaryContainer
+										}
+									/>
+								</View>
+							)}
+						</View>
+						<View style={styles.cardTextColumn}>
+							<Text
+								variant='titleMedium'
+								style={[styles.cardTitle, { color: colors.onSurface }]}
+								numberOfLines={1}
+							>
+								{isBBPlayerLoggedIn
+									? account?.name || 'BBPlayer 账号'
+									: 'BBPlayer 账号'}
+							</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+								numberOfLines={1}
+							>
+								{isBBPlayerLoggedIn
+									? account?.username
+										? `@${account.username} · 云端共享歌单`
+										: '已连接云端共享歌单'
+									: '开启歌单共享与跨设备云同步'}
+							</Text>
+						</View>
+						<View style={styles.cardTrailing}>
+							<View
+								style={[
+									styles.statusBadge,
+									{
+										backgroundColor: isBBPlayerLoggedIn
+											? colors.primaryContainer
+											: Color(colors.onSurfaceVariant)
+													.alpha(0.12)
+													.rgb()
+													.string(),
+									},
+								]}
+							>
+								<Text
+									variant='labelSmall'
+									style={[
+										styles.statusBadgeText,
+										{
+											color: isBBPlayerLoggedIn
+												? colors.onPrimaryContainer
+												: colors.onSurfaceVariant,
+										},
+									]}
+								>
+									{isBBPlayerLoggedIn ? '已登录' : '未登录'}
+								</Text>
+							</View>
+							<Icon
+								source='chevron-right'
+								size={22}
+								color={colors.onSurfaceVariant}
+							/>
+						</View>
+					</View>
+				</Pressable>
 				<ListeningRecordSection />
 				<SettingsSectionTitle
 					title='我的内容'
@@ -313,39 +508,97 @@ const styles = StyleSheet.create({
 	container: { flex: 1 },
 	header: {
 		paddingHorizontal: 16,
-		paddingBottom: 12,
+		paddingBottom: 8,
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
 	},
-	headerActions: { flexDirection: 'row', alignItems: 'center' },
-	content: { paddingHorizontal: 16 },
-	bold: { fontWeight: 'bold' },
-	accounts: { paddingBottom: 8 },
-	accountBar: {
-		minHeight: 48,
-		paddingHorizontal: 12,
-		paddingVertical: 8,
-		borderRadius: 12,
+	headerActions: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 8,
+		marginVertical: -10,
+		marginRight: -6,
 	},
-	accountStatus: { flex: 1, textAlign: 'right' },
-	profile: {
-		paddingVertical: 16,
+	profileBarContainer: {
+		paddingHorizontal: 16,
+		paddingBottom: 12,
+	},
+	accountCard: {
+		width: '100%',
+		height: 56,
+		paddingHorizontal: 14,
+		borderRadius: 16,
+		justifyContent: 'center',
+	},
+	secondaryAccountCard: {
+		marginBottom: 8,
+	},
+	cardPressed: {
+		opacity: 0.76,
+	},
+	cardRow: {
+		width: '100%',
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 16,
-		minHeight: 104,
+		justifyContent: 'space-between',
+		gap: 12,
 	},
-	profileText: { flex: 1, gap: 6 },
 	avatarWrapper: {
-		width: 64,
-		height: 64,
+		width: 38,
+		height: 38,
+		alignItems: 'center',
+		justifyContent: 'center',
+		flexShrink: 0,
+	},
+	avatar: {
+		width: 38,
+		height: 38,
+		borderRadius: 19,
+	},
+	avatarFrame: {
+		position: 'absolute',
+		width: 52,
+		height: 52,
+	},
+	iconBadge: {
+		width: 38,
+		height: 38,
+		borderRadius: 19,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
-	avatar: { width: 64, height: 64, borderRadius: 32 },
-	avatarFrame: { position: 'absolute', width: 86, height: 86 },
+	cardTextColumn: {
+		flex: 1,
+		minWidth: 0,
+		justifyContent: 'center',
+		gap: 2,
+	},
+	cardTitle: {
+		fontWeight: 'bold',
+	},
+	eyeButton: {
+		padding: 4,
+		justifyContent: 'center',
+		alignItems: 'center',
+	},
+	cardTrailing: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		flexShrink: 0,
+	},
+	statusBadge: {
+		paddingHorizontal: 8,
+		paddingVertical: 2,
+		borderRadius: 999,
+	},
+	statusBadgeText: {
+		fontWeight: '600',
+	},
+	content: {
+		paddingHorizontal: 16,
+	},
+	bold: {
+		fontWeight: 'bold',
+	},
 })

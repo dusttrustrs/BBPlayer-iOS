@@ -8,12 +8,13 @@ import { count, eq, sql } from 'drizzle-orm'
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Text, useTheme } from 'react-native-paper'
 
 import Button from '@/components/common/Button'
 import { usePlayHistoryHeatmap } from '@/hooks/queries/playHistory'
+import useAppStore from '@/hooks/stores/useAppStore'
 import db from '@/lib/db/db'
 import { playHistory, tracks } from '@/lib/db/schema'
 
@@ -21,6 +22,10 @@ export default function ListeningRecordSection() {
 	const theme = useTheme()
 	const { colors } = theme
 	const router = useRouter()
+	const isHeatmapCollapsed = useAppStore(
+		(state) => state.settings.collapseListeningHeatmap ?? false,
+	)
+	const setSettings = useAppStore((state) => state.setSettings)
 	// 与「全部统计」一致：完整播放次数 × 曲目时长，不把部分播放算入摘要。
 	const { data: summary, error: summaryError } = useLiveQuery(
 		db
@@ -118,46 +123,90 @@ export default function ListeningRecordSection() {
 					听歌摘要加载失败
 				</Text>
 			)}
-			{isError ? (
-				<Button onPress={() => void refetch()}>听歌记录加载失败，重试</Button>
-			) : isPending ? (
-				<View
-					style={[
-						styles.heatmapPlaceholder,
-						{ backgroundColor: colors.surfaceVariant },
-					]}
-					accessibilityLabel='正在加载听歌记录'
-				/>
-			) : (
-				<WeeklyHeatMap
-					data={data ?? {}}
-					cellSize={16}
-					cellGap={4}
-					cellRadius={4}
-					initialScrollEnd
-					locale='zh-cn'
-					weekStartsOn={1}
-					scheme={theme.dark ? 'dark' : 'light'}
-					onCellPress={({ date }) =>
-						router.navigate(`/history/${dayjs(date).format('YYYY-MM-DD')}`)
-					}
-					cellColor={{
-						1: Color(colors.primary).alpha(0.2).rgb().string(),
-						2: Color(colors.primary).alpha(0.4).rgb().string(),
-						3: Color(colors.primary).alpha(0.6).rgb().string(),
-						4: colors.primary,
-					}}
-					cellDefaultColor={colors.surfaceVariant}
-					headerTextColor={colors.onSurfaceVariant}
-					sidebarTextColor={colors.onSurfaceVariant}
-				/>
-			)}
-			<Text
-				variant='bodySmall'
-				style={[styles.hint, { color: colors.onSurfaceVariant }]}
+			<View
+				style={[
+					styles.collapseRow,
+					!isHeatmapCollapsed && styles.collapseRowExpanded,
+				]}
 			>
-				时长仅统计完整播放 · 点击日期查看历史
-			</Text>
+				<Pressable
+					accessibilityRole='button'
+					accessibilityLabel={
+						isHeatmapCollapsed ? '展开听歌热力图' : '折叠听歌热力图'
+					}
+					hitSlop={{ top: 10, bottom: 10, left: 10, right: 20 }}
+					onPress={() =>
+						setSettings({ collapseListeningHeatmap: !isHeatmapCollapsed })
+					}
+					style={({ pressed }) => [
+						styles.collapseButton,
+						pressed && styles.collapseButtonPressed,
+					]}
+					testID='listening-heatmap-collapse-button'
+				>
+					<View style={styles.collapseIconAnchor}>
+						<Icon
+							source={isHeatmapCollapsed ? 'chevron-down' : 'chevron-up'}
+							size={22}
+							color={colors.onSurfaceVariant}
+						/>
+					</View>
+					{isHeatmapCollapsed ? (
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							展开热力图
+						</Text>
+					) : null}
+				</Pressable>
+			</View>
+			{!isHeatmapCollapsed && (
+				<>
+					{isError ? (
+						<Button onPress={() => void refetch()}>
+							听歌记录加载失败，重试
+						</Button>
+					) : isPending ? (
+						<View
+							style={[
+								styles.heatmapPlaceholder,
+								{ backgroundColor: colors.surfaceVariant },
+							]}
+							accessibilityLabel='正在加载听歌记录'
+						/>
+					) : (
+						<WeeklyHeatMap
+							data={data ?? {}}
+							cellSize={16}
+							cellGap={4}
+							cellRadius={4}
+							initialScrollEnd
+							locale='zh-cn'
+							weekStartsOn={1}
+							scheme={theme.dark ? 'dark' : 'light'}
+							onCellPress={({ date }) =>
+								router.navigate(`/history/${dayjs(date).format('YYYY-MM-DD')}`)
+							}
+							cellColor={{
+								1: Color(colors.primary).alpha(0.2).rgb().string(),
+								2: Color(colors.primary).alpha(0.4).rgb().string(),
+								3: Color(colors.primary).alpha(0.6).rgb().string(),
+								4: colors.primary,
+							}}
+							cellDefaultColor={colors.surfaceVariant}
+							headerTextColor={colors.onSurfaceVariant}
+							sidebarTextColor={colors.onSurfaceVariant}
+						/>
+					)}
+					<Text
+						variant='bodySmall'
+						style={[styles.hint, { color: colors.onSurfaceVariant }]}
+					>
+						时长仅统计完整播放 · 点击日期查看历史
+					</Text>
+				</>
+			)}
 		</View>
 	)
 }
@@ -183,6 +232,29 @@ const styles = StyleSheet.create({
 		gap: 8,
 	},
 	metricText: { flex: 1, gap: 4 },
+	collapseRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		marginTop: -8,
+	},
+	collapseRowExpanded: {
+		marginBottom: -12,
+	},
+	collapseButton: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		minHeight: 24,
+	},
+	collapseButtonPressed: {
+		opacity: 0.6,
+	},
+	collapseIconAnchor: {
+		width: 24,
+		height: 24,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
 	heatmapPlaceholder: { height: 160, borderRadius: 8 },
 	hint: { textAlign: 'center' },
 })

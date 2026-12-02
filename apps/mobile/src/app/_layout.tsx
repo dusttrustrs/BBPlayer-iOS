@@ -422,6 +422,10 @@ function RootLayout() {
 							options={{ headerShown: false }}
 						/>
 						<Stack.Screen
+							name='settings/appearance/my-themes'
+							options={{ headerShown: false }}
+						/>
+						<Stack.Screen
 							name='settings/playback'
 							options={{ headerShown: false }}
 						/>

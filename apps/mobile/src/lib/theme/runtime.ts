@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system'
+import { Directory, File, Paths } from 'expo-file-system'
 import { okAsync, ResultAsync } from 'neverthrow'
 
 import { ServiceError } from '@/lib/errors'
@@ -9,6 +9,20 @@ import type { SkinAssetDeclaration } from './schema'
 import type { AppSkin, InstalledSkin, InstalledSkinMeta } from './types'
 
 const appSkinCache = new Map<string, AppSkin | null>()
+
+export const resolveSkinRootUri = (
+	skinId: string,
+	fallbackRootUri: string,
+): string => {
+	try {
+		const currentDir = new Directory(Paths.document, `skins/${skinId}/`)
+		const currentSkinJson = new File(currentDir, 'skin.json')
+		if (currentSkinJson.exists) return currentDir.uri
+	} catch {
+		// fall back to stored rootUri
+	}
+	return fallbackRootUri
+}
 
 const toAbsolute = (rootUri: string, path: string | null): string | null => {
 	if (!path) return null
@@ -72,7 +86,8 @@ const loadInstalledSkin = (
 ): ResultAsync<InstalledSkin | null, ServiceError> => {
 	return ResultAsync.fromPromise(
 		(async () => {
-			const file = new File(meta.rootUri, 'skin.json')
+			const effectiveRootUri = resolveSkinRootUri(meta.id, meta.rootUri)
+			const file = new File(effectiveRootUri, 'skin.json')
 			if (!file.exists) return null
 			return JSON.parse(await file.text()) as InstalledSkin
 		})(),
@@ -103,7 +118,8 @@ export const loadActiveSkin = (
 
 		return ResultAsync.fromPromise(
 			(async () => {
-				const resolved = resolveAppSkinUris(skin.appSkin, meta.rootUri)
+				const effectiveRootUri = resolveSkinRootUri(meta.id, meta.rootUri)
+				const resolved = resolveAppSkinUris(skin.appSkin, effectiveRootUri)
 				appSkinCache.set(meta.id, resolved)
 				return resolved
 			})(),

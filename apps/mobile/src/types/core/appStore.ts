@@ -26,6 +26,19 @@ interface Settings {
 	transparentBBPlayerCard?: boolean
 	enableSplitPlayerLayout?: boolean
 	enableFloatingTabBar?: boolean
+	collapseListeningHeatmap?: boolean
+	themeColor?: string
+	adaptiveBackground?: boolean
+	customBackgroundSeparateTabs?: boolean
+	customBackgroundSearch?: string | null
+	customBackgroundLibrary?: string | null
+	customBackgroundMy?: string | null
+	enableTabBackgroundThemeColor?: boolean
+	hideBilibiliCard?: boolean
+	openPlayerOnTrackPress?: boolean
+	enableSystemMediaControl?: boolean
+	clearQueueKeepPlaying?: boolean
+	rotatePlayerCover?: boolean
 }
 
 interface BilibiliUserSummary {
