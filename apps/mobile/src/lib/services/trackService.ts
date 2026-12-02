@@ -408,6 +408,22 @@ export class TrackService {
 		}
 		const uniqueKey = uniqueKeyResult.value
 
+		return this.findTrackByUniqueKey(uniqueKey).orElse((error) => {
+			if (!(error instanceof ServiceError && error.type === 'TrackNotFound')) {
+				return errAsync(error)
+			}
+
+			return this.createTrack(payload).orElse((createError) =>
+				isUniqueKeyConflict(createError)
+					? this.findTrackByUniqueKey(uniqueKey)
+					: errAsync(createError),
+			)
+		})
+	}
+
+	private findTrackByUniqueKey(
+		uniqueKey: string,
+	): ResultAsync<Track, ServiceError | DatabaseError> {
 		return ResultAsync.fromPromise(
 			Sentry.startSpan({ name: 'db:query:track', op: 'db' }, () =>
 				this.db.query.tracks.findFirst({
@@ -425,27 +441,22 @@ export class TrackService {
 					: new DatabaseError('根据 uniqueKey 查找 track 失败', {
 							cause: e,
 						}),
-		)
-			.andThen((dbTrack) => {
-				if (dbTrack) {
-					const formattedTrack = this.formatTrack(dbTrack)
-					if (formattedTrack) {
-						return okAsync(formattedTrack)
-					}
-					return errAsync(
-						createValidationError(
-							`已存在的 track ${dbTrack.id} source 与 metadata 不匹配`,
-						),
-					)
-				}
+		).andThen((dbTrack) => {
+			if (!dbTrack) {
 				return errAsync(createTrackNotFound(uniqueKey))
-			})
-			.orElse((error) => {
-				if (error instanceof ServiceError && error.type === 'TrackNotFound') {
-					return this.createTrack(payload)
-				}
-				return errAsync(error)
-			})
+			}
+
+			const formattedTrack = this.formatTrack(dbTrack)
+			if (formattedTrack) {
+				return okAsync(formattedTrack)
+			}
+
+			return errAsync(
+				createValidationError(
+					`已存在的 track ${dbTrack.id} source 与 metadata 不匹配`,
+				),
+			)
+		})
 	}
 
 	/**
@@ -949,6 +960,48 @@ export class TrackService {
 			return okAsync(results)
 		})
 	}
+
+	/**
+	 * 多 P 视频最近写入的一条播放记录对应的分 P。
+	 */
+	public getLastPlayRecordOfVideo(
+		bvid: string,
+	): ResultAsync<{ cid: number; completed: boolean } | null, DatabaseError> {
+		return ResultAsync.fromPromise(
+			this.db
+				.select({
+					cid: schema.bilibiliMetadata.cid,
+					completed: schema.playHistory.completed,
+				})
+				.from(schema.playHistory)
+				.innerJoin(
+					schema.bilibiliMetadata,
+					eq(schema.bilibiliMetadata.trackId, schema.playHistory.trackId),
+				)
+				.where(
+					and(
+						eq(schema.bilibiliMetadata.bvid, bvid),
+						eq(schema.bilibiliMetadata.isMultiPage, true),
+					),
+				)
+				.orderBy(desc(schema.playHistory.id))
+				.limit(1),
+			(e) => new DatabaseError('获取视频的最近播放记录失败', { cause: e }),
+		).map((rows) => {
+			const row = rows.at(0)
+			return row && row.cid !== null
+				? { cid: row.cid, completed: row.completed }
+				: null
+		})
+	}
 }
 
 export const trackService = new TrackService(defaultDb)
+
+function isUniqueKeyConflict(error: ServiceError | DatabaseError): boolean {
+	const { cause } = error
+	return (
+		cause instanceof Error &&
+		cause.message.includes('UNIQUE constraint failed: tracks.unique_key')
+	)
+}

@@ -39,7 +39,10 @@ class AudioSpectrumAnalyzer {
                 // Finalize
             },
             prepare: { (tap, maxFrames, format) in
-                // Prepare
+                let sr = format.pointee.mSampleRate
+                let ch = Int(format.pointee.mChannelsPerFrame)
+                EqualizerDsp.shared.prepare(sampleRate: sr, channelCount: ch)
+                AudioQualityManager.shared.updateLiveFormat(sampleRate: sr, channelCount: ch)
             },
             unprepare: { (tap) in
                 // Unprepare
@@ -49,6 +52,7 @@ class AudioSpectrumAnalyzer {
                 let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferListInOut, flagsOut, nil, numberFramesOut)
                 
                 if status == noErr {
+                    EqualizerDsp.shared.processBufferList(bufferListInOut, frames: numberFrames)
                     AudioSpectrumAnalyzer.shared.processAudio(bufferList: bufferListInOut, frames: numberFrames)
                 }
             }

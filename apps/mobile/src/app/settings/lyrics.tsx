@@ -76,6 +76,9 @@ export default function LyricsSettingsPage() {
 	const enableOldSchoolStyleLyric = useAppStore(
 		(state) => state.settings.enableOldSchoolStyleLyric,
 	)
+	const enableAppleStyleLyrics = useAppStore(
+		(state) => state.settings.enableAppleStyleLyrics,
+	)
 	const setSettings = useAppStore((state) => state.setSettings)
 
 	const isStatusBarLyricsProviderActive =
@@ -263,6 +266,28 @@ export default function LyricsSettingsPage() {
 						onValueChange={() =>
 							setSettings({
 								enableOldSchoolStyleLyric: !enableOldSchoolStyleLyric,
+							})
+						}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flex: 1, marginRight: 16 }}>
+						<Text>Apple Music 风格歌词</Text>
+						<Text
+							style={{
+								fontSize: 12,
+								opacity: 0.55,
+								marginTop: 4,
+							}}
+						>
+							逐行弹簧缩放、逐字浮动高亮与间奏呼吸点效果（关闭旧版样式时生效）
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableAppleStyleLyrics}
+						onValueChange={() =>
+							setSettings({
+								enableAppleStyleLyrics: !enableAppleStyleLyrics,
 							})
 						}
 					/>

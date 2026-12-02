@@ -13,6 +13,7 @@ import { toastAndLogError } from '@/utils/error-handling'
 import {
 	HighFreqButton,
 	HighFreqRow,
+	PlaybackStatusAction,
 	PlayerDownloadButton,
 	PlayerModeSwitch,
 	SharedTrackActions,
@@ -44,6 +45,7 @@ export function PodcastFunctionalMenu({ onAction }: PlayerMenuContentProps) {
 			</HighFreqRow>
 			<PlayerModeSwitch onAction={onAction} />
 			<PodcastPlaybackSettings />
+			<PlaybackStatusAction onAction={onAction} />
 			<Divider />
 			<SharedTrackActions onAction={onAction} />
 			<ShareSongAction onAction={onAction} />

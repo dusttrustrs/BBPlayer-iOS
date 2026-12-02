@@ -122,9 +122,11 @@ function runAppInit() {
 			void Orpheus.setDownloadMaxParallelTasks(
 				settings.downloadMaxParallelTasks,
 			)
-			void Orpheus.setAllowSimultaneousPlayback(
+			Orpheus.setAllowSimultaneousPlayback(
 				settings.allowSimultaneousPlayback,
-			)
+			).catch((e) => {
+				logger.warning('设置同时播放选项失败', { error: e })
+			})
 			const cookie = useAppStoreObj.getState().bilibiliCookie
 			if (cookie) {
 				logger.debug('初始化 orpheus bilibili cookie')
@@ -368,6 +370,14 @@ function RootLayout() {
 							name='following'
 							options={{ headerShown: false }}
 						/>
+						<Stack.Screen
+							name='playback-status'
+							options={{ headerShown: false }}
+						/>
+						<Stack.Screen
+							name='year-in-review'
+							options={{ headerShown: false, animation: 'fade' }}
+						/>
 
 						<Stack.Screen
 							name='+not-found'
@@ -413,6 +423,10 @@ function RootLayout() {
 						/>
 						<Stack.Screen
 							name='settings/playback'
+							options={{ headerShown: false }}
+						/>
+						<Stack.Screen
+							name='settings/equalizer'
 							options={{ headerShown: false }}
 						/>
 						<Stack.Screen

@@ -27,6 +27,7 @@ import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { markPerfInteractive } from '@/lib/performance'
+import { useYearInReviewAvailability } from '@/lib/yearInReview/availability'
 
 export default function MyPage() {
 	useNowPlayingBar()
@@ -39,6 +40,7 @@ export default function MyPage() {
 		(state) => state.settings.transparentBBPlayerCard ?? false,
 	)
 	const openModal = useModalStore((state) => state.open)
+	const yearInReview = useYearInReviewAvailability()
 	const syncFailuresSheetRef = useRef<TrueSheet>(null)
 	const { data: syncFailures } = useLiveQuery(
 		db
@@ -271,6 +273,20 @@ export default function MyPage() {
 							)
 						}
 					/>
+					{yearInReview.open && (
+						<List.Item
+							testID='my-year-in-review'
+							title={`${yearInReview.year} 年度听歌报告`}
+							left={(props) => (
+								<List.Icon
+									{...props}
+									icon='party-popper'
+								/>
+							)}
+							right={chevron}
+							onPress={() => router.navigate('/year-in-review')}
+						/>
+					)}
 					<List.Item
 						title='那月今日'
 						left={(props) => (

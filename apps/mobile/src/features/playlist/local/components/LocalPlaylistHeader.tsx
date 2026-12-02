@@ -16,6 +16,8 @@ import Button from '@/components/common/Button'
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import IconButton from '@/components/common/IconButton'
 import { alert } from '@/components/modals/AlertModal'
+import { ResumeCard } from '@/features/playlist/resume/ResumeCard'
+import type { ResumeCardInfo } from '@/features/playlist/resume/useMultiPageResume'
 import type { SharedPlaylistMember } from '@/hooks/queries/sharedPlaylistMembers'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { playlistService } from '@/lib/services/playlistService'
@@ -30,6 +32,8 @@ interface PlaylistHeaderProps {
 	playlist: Playlist & { validTrackCount: number }
 	totalDuration?: number
 	onClickPlayAll: () => void
+	resumeCard?: ResumeCardInfo
+	onClickResume?: () => void
 	onClickSync: () => void
 	onClickCopyToLocalPlaylist: () => void
 	/** 当作者为 bilibili 时触发。可选，未提供时仅视觉提示不响应 */
@@ -92,6 +96,8 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 	playlist,
 	totalDuration,
 	onClickPlayAll,
+	resumeCard,
+	onClickResume,
 	onClickSync,
 	onClickCopyToLocalPlaylist,
 	onPressAuthor,
@@ -348,7 +354,10 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 			<View
 				style={[
 					styles.actionsContainer,
-					{ marginBottom: playlist.description ? 0 : 16 },
+					{
+						marginBottom:
+							playlist.description || (resumeCard && onClickResume) ? 0 : 16,
+					},
 				]}
 			>
 				<View style={styles.actionButtons}>
@@ -411,6 +420,22 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 				</View>
 			</View>
 
+			{resumeCard && onClickResume && (
+				<View
+					style={[
+						styles.resumeCard,
+						{ marginBottom: playlist.description ? 0 : 16 },
+					]}
+				>
+					<ResumeCard
+						info={resumeCard}
+						onPress={onClickResume}
+						containerColor={secondaryButtonContainerColor}
+						contentColor={secondaryButtonIconColor}
+					/>
+				</View>
+			)}
+
 			{/* 描述 */}
 			{!!playlist.description && (
 				<Text
@@ -469,6 +494,11 @@ const styles = StyleSheet.create({
 		flexWrap: 'wrap',
 		gap: 8,
 		alignItems: 'center',
+		justifyContent: 'flex-start',
+	},
+	resumeCard: {
+		marginTop: 12,
+		marginHorizontal: 16,
 	},
 	description: {
 		margin: 16,

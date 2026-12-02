@@ -36,7 +36,17 @@ import { SharedPlaylistMembersSheet } from '@/features/playlist/local/components
 import { SyncFailuresSheet } from '@/features/playlist/local/components/SyncFailuresSheet'
 import { useLocalPlaylistMenu } from '@/features/playlist/local/hooks/useLocalPlaylistMenu'
 import { useLocalPlaylistPlayer } from '@/features/playlist/local/hooks/useLocalPlaylistPlayer'
+import { usePlaylistSort } from '@/features/playlist/local/hooks/usePlaylistSort'
 import { useTrackSelection } from '@/features/playlist/local/hooks/useTrackSelection'
+import {
+	DEFAULT_PLAYLIST_SORT,
+	getPlaylistSortId,
+	getPlaylistSortLabel,
+	isCustomSort,
+	PLAYLIST_SORT_OPTIONS,
+	sortTracks,
+} from '@/features/playlist/local/sort'
+import { useMultiPageResume } from '@/features/playlist/resume/useMultiPageResume'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import {
 	useBatchDeleteTracksFromLocalPlaylist,
@@ -49,6 +59,7 @@ import {
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import {
 	useAllPlaylistsContainingTrack,
+	usePlaylistContents,
 	usePlaylistContentsInfinite,
 	usePlaylistMetadata,
 	useSearchTracksInPlaylist,
@@ -77,6 +88,11 @@ import toast from '@/utils/toast'
 const SORT_ICON = Icon.select({
 	ios: 'arrow.up.and.down.text.horizontal',
 	android: import('@expo/material-symbols/sort.xml'),
+})
+
+const REORDER_ICON = Icon.select({
+	ios: 'line.3.horizontal',
+	android: import('@expo/material-symbols/drag_handle.xml'),
 })
 
 const EDIT_ICON = Icon.select({
@@ -313,16 +329,57 @@ function LocalPlaylistContent({
 
 	const isOffline = useIsActuallyOffline()
 
-	const loadedTrackKeys = allLoadedTracks.map((t) => t.uniqueKey)
+	const [sort, setSort] = usePlaylistSort(Number(id))
+	const isSorted = !isCustomSort(sort)
+	const isMultiPage = playlistMetadata.type === 'multi_page'
+
+	const {
+		data: allPlaylistTracks,
+		isError: isAllPlaylistTracksError,
+		error: allPlaylistTracksError,
+	} = usePlaylistContents(Number(id), isSorted || isMultiPage)
+
+	const isSortedReady = isSorted && !!allPlaylistTracks
+	const isSortedPending =
+		isSorted && !allPlaylistTracks && !isAllPlaylistTracksError
+	const isSortFallback =
+		isSorted && !allPlaylistTracks && isAllPlaylistTracksError
+	const effectiveSort = isSortedReady ? sort : DEFAULT_PLAYLIST_SORT
+
+	useEffect(() => {
+		if (!isAllPlaylistTracksError || !isSorted) return
+		toastAndLogError(
+			isSortFallback
+				? '加载完整歌单失败，暂按自定义顺序显示'
+				: '刷新完整歌单失败',
+			allPlaylistTracksError,
+			SCOPE,
+		)
+	}, [
+		isAllPlaylistTracksError,
+		allPlaylistTracksError,
+		isSortFallback,
+		isSorted,
+	])
+
+	const sortedAllTracks = useMemo(
+		() => (isSorted ? sortTracks(allPlaylistTracks ?? [], sort) : []),
+		[isSorted, allPlaylistTracks, sort],
+	)
+
+	const loadedTrackKeys = (
+		isSortedReady ? sortedAllTracks : allLoadedTracks
+	).map((t) => t.uniqueKey)
 	const { data: downloadStatus } = useBatchDownloadStatus(loadedTrackKeys)
 
 	const playableOfflineKeys = (() => {
-		if (!allLoadedTracks.length) return new Set<string>()
+		const sourceTracks = isSortedReady ? sortedAllTracks : allLoadedTracks
+		if (!sourceTracks.length) return new Set<string>()
 
 		const keys = new Set<string>()
 		const urisToCheck: { uniqueKey: string; uri: string }[] = []
 
-		for (const track of allLoadedTracks) {
+		for (const track of sourceTracks) {
 			if (track.source === 'local') {
 				keys.add(track.uniqueKey)
 				continue
@@ -355,7 +412,7 @@ function LocalPlaylistContent({
 
 	const finalPlaylistData = (() => {
 		if (!startSearch || !deferredQuery.trim()) {
-			return allLoadedTracks
+			return isSortedReady ? sortedAllTracks : allLoadedTracks
 		}
 
 		if (isSearchError) {
@@ -399,6 +456,7 @@ function LocalPlaylistContent({
 
 	useEffect(() => {
 		if (!isLocatingCurrentTrack || !currentTrackKey) return
+		if (isSortedPending) return
 
 		if (currentTrackIndex !== -1) {
 			void listRef.current?.scrollToIndex({
@@ -409,6 +467,11 @@ function LocalPlaylistContent({
 			setVisibleTrackKeys((keys) =>
 				keys.includes(currentTrackKey) ? keys : [...keys, currentTrackKey],
 			)
+			setIsLocatingCurrentTrack(false)
+			return
+		}
+
+		if (isSortedReady) {
 			setIsLocatingCurrentTrack(false)
 			return
 		}
@@ -436,6 +499,8 @@ function LocalPlaylistContent({
 		hasNextPagePlaylistData,
 		isFetchingNextPagePlaylistData,
 		isLocatingCurrentTrack,
+		isSortedPending,
+		isSortedReady,
 		listRef,
 		playlistData?.pages.length,
 	])
@@ -553,7 +618,43 @@ function LocalPlaylistContent({
 		Number(id),
 		isOffline,
 		playableOfflineKeys,
+		effectiveSort,
 	)
+
+	const multiPageParts = useMemo(
+		() =>
+			isMultiPage
+				? (allPlaylistTracks ?? []).filter(
+						(track) => track.source === 'bilibili',
+					)
+				: [],
+		[isMultiPage, allPlaylistTracks],
+	)
+
+	const { resumePart, isResumePartInPlayer, resumeCard } = useMultiPageResume(
+		multiPageParts[0]?.bilibiliMetadata.bvid,
+		multiPageParts,
+	)
+
+	const [pendingLocateKey, setPendingLocateKey] = useState<string>()
+
+	useEffect(() => {
+		if (!pendingLocateKey || pendingLocateKey !== currentTrackKey) return
+		setPendingLocateKey(undefined)
+		locateCurrentTrack()
+	}, [pendingLocateKey, currentTrackKey, locateCurrentTrack])
+
+	const handleResume = useCallback(() => {
+		if (!resumePart) return
+
+		if (isResumePartInPlayer) {
+			void Orpheus.play()
+		} else {
+			void playAll(resumePart.uniqueKey)
+		}
+
+		setPendingLocateKey(resumePart.uniqueKey)
+	}, [resumePart, isResumePartInPlayer, playAll])
 	const pullingIcon = useMemo(
 		() => () => (
 			<ActivityIndicator
@@ -924,6 +1025,13 @@ function LocalPlaylistContent({
 		setInsertAfterIndex(null)
 	}
 
+	const canDragReorder =
+		selectMode &&
+		playlistMetadata.type === 'local' &&
+		!startSearch &&
+		!isSorted &&
+		!isSharedSubscriber
+
 	const ghostAnimatedStyle = useAnimatedStyle(() => ({
 		transform: [{ translateY: ghostY.value }],
 	}))
@@ -942,11 +1050,29 @@ function LocalPlaylistContent({
 			onPress: () => setPlayerPreferenceVisible(true),
 		})
 
+		menu.add({
+			title: '排序方式',
+			image: SORT_ICON,
+			subactions: PLAYLIST_SORT_OPTIONS.map((option) => ({
+				id: `sort.${getPlaylistSortId(option)}`,
+				title: getPlaylistSortLabel(option),
+				state:
+					getPlaylistSortId(option) === getPlaylistSortId(sort) ? 'on' : 'off',
+				onPress: () => setSort(option),
+			})),
+		})
+
 		if (isLocal && !isSharedSubscriber) {
 			menu.add({
-				title: '排序',
-				image: SORT_ICON,
-				onPress: enterSelectMode,
+				title: '手动调整顺序',
+				image: REORDER_ICON,
+				onPress: () => {
+					if (isSorted) {
+						setSort(DEFAULT_PLAYLIST_SORT)
+						toast.info('已切换回自定义顺序')
+					}
+					enterSelectMode()
+				},
 			})
 		}
 
@@ -1159,7 +1285,7 @@ function LocalPlaylistContent({
 			>
 				<LocalTrackList
 					listRef={listRef}
-					isStale={searchQuery !== deferredQuery}
+					isStale={searchQuery !== deferredQuery || isSortedPending}
 					tracks={finalPlaylistData ?? []}
 					playlist={playlistMetadata}
 					handleTrackPress={handleTrackPress}
@@ -1171,34 +1297,14 @@ function LocalPlaylistContent({
 					onEndReached={
 						hasNextPagePlaylistData &&
 						!startSearch &&
+						!isSortedReady &&
 						!isFetchingNextPagePlaylistData
 							? () => fetchNextPagePlaylistData()
 							: undefined
 					}
-					onDragStart={
-						selectMode &&
-						playlistMetadata.type === 'local' &&
-						!startSearch &&
-						!isSharedSubscriber
-							? handleDragStart
-							: undefined
-					}
-					onDragUpdate={
-						selectMode &&
-						playlistMetadata.type === 'local' &&
-						!startSearch &&
-						!isSharedSubscriber
-							? handleDragUpdate
-							: undefined
-					}
-					onDragEnd={
-						selectMode &&
-						playlistMetadata.type === 'local' &&
-						!startSearch &&
-						!isSharedSubscriber
-							? handleDragEnd
-							: undefined
-					}
+					onDragStart={canDragReorder ? handleDragStart : undefined}
+					onDragUpdate={canDragReorder ? handleDragUpdate : undefined}
+					onDragEnd={canDragReorder ? handleDragEnd : undefined}
 					insertAfterIndex={dragging !== null ? insertAfterIndex : null}
 					onViewableItemsChanged={handleViewableItemsChanged}
 					viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
@@ -1212,6 +1318,8 @@ function LocalPlaylistContent({
 								playlist={playlistMetadata}
 								totalDuration={playlistMetadata.totalDuration}
 								onClickPlayAll={playAll}
+								resumeCard={resumeCard}
+								onClickResume={handleResume}
 								onClickSync={handleSync}
 								onClickCopyToLocalPlaylist={() =>
 									openModal('DuplicateLocalPlaylist', {
@@ -1282,6 +1390,7 @@ function LocalPlaylistContent({
 								enterSelectMode={() => void 0}
 								onTrackPress={() => void 0}
 								onMenuPress={() => void 0}
+								onDragStart={() => void 0}
 							/>
 						</View>
 					</Animated.View>

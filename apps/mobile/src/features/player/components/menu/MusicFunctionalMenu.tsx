@@ -1,6 +1,10 @@
+import { useEqualizerEnabled } from '@bbplayer/orpheus'
+import { useRouter } from 'expo-router'
 import { Divider, List } from 'react-native-paper'
 
+import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
 import { lyricsQueryKeys } from '@/hooks/queries/lyrics/keys'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { queryClient } from '@/lib/config/queryClient'
@@ -9,6 +13,7 @@ import type { LyricFileData } from '@/types/player/lyrics'
 import {
 	HighFreqButton,
 	HighFreqRow,
+	PlaybackStatusAction,
 	PlayerDownloadButton,
 	PlayerModeSwitch,
 	SharedTrackActions,
@@ -26,8 +31,11 @@ export function MusicFunctionalMenu({
 	showLandscapeLyricsActions = false,
 	onOpenLyricsOffset,
 }: MusicFunctionalMenuProps) {
+	const router = useRouter()
 	const currentTrack = useCurrentTrack()
+	const equalizerEnabled = useEqualizerEnabled()
 	const openModal = useModalStore((state) => state.open)
+	const audioQualityLabel = formatAudioQualityLabel(usePreferredAudioQuality())
 
 	const handleSearchLyrics = () =>
 		handleAction(() => {
@@ -95,6 +103,31 @@ export function MusicFunctionalMenu({
 					/>
 				</HighFreqRow>
 			)}
+			<List.Item
+				testID='player-menu-audio-quality'
+				title='默认音质'
+				description={audioQualityLabel}
+				left={(props) => (
+					<List.Icon
+						{...props}
+						icon='music-note'
+					/>
+				)}
+				onPress={() => handleAction(() => openModal('AudioQuality', undefined))}
+			/>
+			<List.Item
+				testID='player-menu-equalizer'
+				title='均衡器'
+				description={equalizerEnabled ? '已开启' : '已关闭'}
+				left={(props) => (
+					<List.Icon
+						{...props}
+						icon='equalizer'
+					/>
+				)}
+				onPress={() => handleAction(() => router.push('/settings/equalizer'))}
+			/>
+			<PlaybackStatusAction onAction={handleAction} />
 			<PlayerModeSwitch onAction={handleAction} />
 			<Divider />
 			<SharedTrackActions onAction={handleAction} />

@@ -8,6 +8,8 @@ import type { IconSource } from 'react-native-paper/lib/typescript/components/Ic
 
 import Button from '@/components/common/Button'
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
+import { ResumeCard } from '@/features/playlist/resume/ResumeCard'
+import type { ResumeCardInfo } from '@/features/playlist/resume/useMultiPageResume'
 import toast from '@/utils/toast'
 
 interface PlaylistHeaderProps {
@@ -26,6 +28,8 @@ interface PlaylistHeaderProps {
 	secondaryButtonIcon?: string
 	onClickSecondaryButton?: () => void
 	disableSecondaryButton?: boolean
+	resumeCard?: ResumeCardInfo
+	onClickResume?: () => void
 	primaryButtonColor?: string
 	primaryButtonTextColor?: string
 	secondaryButtonContainerColor?: string
@@ -52,6 +56,8 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 }: PlaylistHeaderProps) {
 	const router = useRouter()
 	const [showFullTitle, setShowFullTitle] = useState(false)
+	const { resumeCard, onClickResume } = props
+	const showResumeCard = !!resumeCard && !!onClickResume
 	if (!title) return null
 
 	return (
@@ -97,7 +103,7 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 			<View
 				style={[
 					styles.actionsContainer,
-					{ marginBottom: description ? 0 : 16 },
+					{ marginBottom: description || showResumeCard ? 0 : 16 },
 				]}
 			>
 				{linkedPlaylistId ? (
@@ -145,6 +151,19 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 				)}
 			</View>
 
+			{resumeCard && onClickResume && (
+				<View
+					style={[styles.resumeCard, { marginBottom: description ? 0 : 16 }]}
+				>
+					<ResumeCard
+						info={resumeCard}
+						onPress={onClickResume}
+						containerColor={props.secondaryButtonContainerColor}
+						contentColor={secondaryButtonIconColor}
+					/>
+				</View>
+			)}
+
 			<Text
 				variant='bodyMedium'
 				style={[styles.description, !!description && styles.descriptionMargin]}
@@ -181,6 +200,10 @@ const styles = StyleSheet.create({
 		gap: 8,
 		alignItems: 'center',
 		justifyContent: 'flex-start',
+		marginHorizontal: 16,
+	},
+	resumeCard: {
+		marginTop: 12,
 		marginHorizontal: 16,
 	},
 	description: {

@@ -1,4 +1,8 @@
-import { Orpheus, type Track as OrpheusTrack } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	PlaybackState,
+	type Track as OrpheusTrack,
+} from '@bbplayer/orpheus'
 import { create } from 'zustand'
 
 import { trackService } from '@/lib/services/trackService'
@@ -14,6 +18,7 @@ interface PlayerState {
 	orpheusTrack: OrpheusTrack | null
 	internalTrack: Track | null
 	currentIndex: number
+	playbackState: PlaybackState
 
 	initialize: () => void
 	sync: () => Promise<void>
@@ -23,6 +28,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 	orpheusTrack: null,
 	internalTrack: null,
 	currentIndex: -1,
+	playbackState: PlaybackState.IDLE,
 
 	initialize: () => {
 		if (initialized) return
@@ -34,6 +40,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 		})
 		Orpheus.addListener('onQueueChanged', async () => {
 			await get().sync()
+		})
+		Orpheus.addListener('onPlaybackStateChanged', ({ state }) => {
+			set({ playbackState: state })
 		})
 	},
 

@@ -418,6 +418,14 @@ public class ExpoOrpheusModule: Module {
             self?.sendEvent("onIsPlayingChanged", ["status": isPlaying])
         }
 
+        EqualizerDsp.shared.onSettingsChanged = { [weak self] settings in
+            self?.sendEvent("onEqualizerChanged", settings)
+        }
+
+        AudioQualityManager.shared.onAudioQualityChanged = { [weak self] info in
+            self?.sendEvent("onAudioQualityChanged", info)
+        }
+
         manager.onQueueChanged = { [weak self] in
             self?.sendEvent("onQueueChanged", [:])
         }
@@ -436,6 +444,9 @@ public class ExpoOrpheusModule: Module {
             "onPlaybackSpeedChanged",
             "onSpectrumVisualizerError",
             "onSpectrumVisualizerEnabledChanged",
+            "onAudioQualityChanged",
+            "onEqualizerChanged",
+            "onControllerConnectFailed",
             "onHeadlessEvent",
             "onTrackStarted",
             "onTrackFinished",
@@ -452,6 +463,19 @@ public class ExpoOrpheusModule: Module {
         Property("preferredBilibiliCdn")
             .get { GeneralStorage.shared.preferredBilibiliCdn }
             .set { GeneralStorage.shared.preferredBilibiliCdn = $0 }
+
+        Property("preferredAudioQuality")
+            .get { AudioQualityManager.shared.preferredQuality }
+            .set { (quality: String) in
+                AudioQualityManager.shared.preferredQuality = quality
+            }
+
+        Property("isEqualizerEnabled")
+            .get { EqualizerDsp.shared.isEnabled }
+            .set { (enabled: Bool) in
+                EqualizerDsp.shared.setEnabled(enabled)
+                OrpheusPlayerManager.shared.refreshAudioTapForCurrentItem()
+            }
 
         Property("restorePlaybackPositionEnabled")
             .get { GeneralStorage.shared.isRestoreEnabled }
@@ -581,6 +605,79 @@ public class ExpoOrpheusModule: Module {
 
     Function("getAppVolume") { () -> Double in
         return Double(OrpheusPlayerManager.shared.getAppVolume())
+    }
+
+    Function("syncTelemetry") {
+        // iOS telemetry sync no-op
+    }
+
+    Function("isSpectrumPassthrough") { () -> Bool in
+        return false
+    }
+
+    AsyncFunction("getCurrentAudioQuality") { () -> [String: Any]? in
+        return AudioQualityManager.shared.getCurrentAudioQuality()
+    }
+
+    AsyncFunction("reloadCurrentTrackForQualityChange") { () -> [String: Any] in
+        return OrpheusPlayerManager.shared.reloadCurrentTrackForQualityChange()
+    }
+
+    AsyncFunction("getDolbySupport") { () -> [String: Any] in
+        return AudioQualityManager.shared.getDolbySupport()
+    }
+
+    AsyncFunction("getAudioDebugInfo") { () -> [[String: Any]] in
+        let mgr = OrpheusPlayerManager.shared
+        return AudioQualityManager.shared.getAudioDebugInfo(
+            positionSec: mgr.getPosition(),
+            durationSec: mgr.getDuration(),
+            bufferedSec: mgr.getBufferedPosition(),
+            isPlaying: mgr.isPlaying(),
+            speed: mgr.getPlaybackSpeed()
+        )
+    }
+
+    AsyncFunction("getEqualizerSettings") { () -> [String: Any] in
+        return EqualizerDsp.shared.getSettings()
+    }
+
+    AsyncFunction("setEqualizerEnabled") { (enabled: Bool) -> [String: Any] in
+        let settings = EqualizerDsp.shared.setEnabled(enabled)
+        OrpheusPlayerManager.shared.refreshAudioTapForCurrentItem()
+        return settings
+    }
+
+    AsyncFunction("applyEqualizerPreset") { (presetId: String, preampDb: Double, gainsDb: [Double]) -> [String: Any] in
+        return EqualizerDsp.shared.applyPreset(presetId: presetId, preampDb: preampDb, gainsDb: gainsDb)
+    }
+
+    AsyncFunction("clearEqualizerActivePreset") { (presetId: String) -> [String: Any] in
+        return EqualizerDsp.shared.clearActivePreset(ifMatches: presetId)
+    }
+
+    AsyncFunction("setEqualizerBandGain") { (bandIndex: Int, gainDb: Double) -> [String: Any] in
+        return EqualizerDsp.shared.setBandGain(bandIndex: bandIndex, gainDb: gainDb)
+    }
+
+    AsyncFunction("setEqualizerPreamp") { (preampDb: Double) -> [String: Any] in
+        return EqualizerDsp.shared.setPreamp(preampDb)
+    }
+
+    AsyncFunction("setEqualizerLimiterEnabled") { (enabled: Bool) -> [String: Any] in
+        return EqualizerDsp.shared.setLimiterEnabled(enabled)
+    }
+
+    AsyncFunction("resetEqualizer") { () -> [String: Any] in
+        return EqualizerDsp.shared.reset()
+    }
+
+    AsyncFunction("getCustomEqualizerPresetsJson") { () -> String in
+        return EqualizerDsp.shared.getCustomPresetsJson()
+    }
+
+    AsyncFunction("setCustomEqualizerPresetsJson") { (presetsJson: String) in
+        EqualizerDsp.shared.setCustomPresetsJson(presetsJson)
     }
 
     Function("setBilibiliCookie") { (cookie: String) in

@@ -126,7 +126,7 @@ interface BilibiliSearchVideo {
 	duration: string // MM:SS（MM 可以超过 60min）
 	senddate: number
 	mid: number
-	typeid: number
+	typeid: string // 分区 id，接口返回的是字符串（如 "130"）
 }
 
 /**
@@ -164,6 +164,16 @@ interface BilibiliUserInfo {
 	name: string
 	face: string
 	sign: string
+}
+
+/**
+ * B 站导航信息（登录态与大会员状态）
+ */
+export interface BilibiliNavInfo {
+	isLogin: boolean
+	vipStatus?: number
+	vipType?: number
+	vip?: { status?: number; type?: number } | null
 }
 
 /**
