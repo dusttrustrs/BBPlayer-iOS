@@ -12,9 +12,9 @@ const EMPTY_INSTALLED_SKINS: InstalledSkinMeta[] = []
 
 /**
  * 主题装扮入口板块：
- * - 当前主题开关（由原「动态主题」重命名）
+ * - 启用主题开关（由原「动态主题」重命名）
  * - 添加主题按钮
- * - 我的主题按钮（进入二级页面管理已安装主题、资产覆盖与各类素材）
+ * - 我的主题按钮（进入二级页面管理已安装主题与各类素材）
  */
 export default function ThemeSection({
 	disabled = false,
@@ -37,7 +37,7 @@ export default function ThemeSection({
 					<Text
 						style={disabled ? { color: colors.onSurfaceDisabled } : undefined}
 					>
-						当前主题
+						启用主题
 					</Text>
 					<Text
 						variant='bodySmall'
