@@ -2364,7 +2364,7 @@ jobs:
             }
             console.log("✅ 已校验 ExpoOrpheusModule.swift 包含 setAppVolume / getAppVolume 与 v2.9.0 音质/均衡器接口");
 
-            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + DASH 资源加载代理与静默降级兜底 + 热切换方法
+            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + DASH 快速预取代理、4.5s 启动看门狗与智能静默降级兜底 + 热切换方法
             pm = fs.readFileSync(pmPath, "utf8");
             const loadIdPropAnchor = "    private var currentLoadId: UInt64 = 0";
             if (!pm.includes("struct PlaybackFallbackContext")) {
@@ -2376,6 +2376,12 @@ jobs:
                 [
                   "    private var currentLoadId: UInt64 = 0",
                   "",
+                  "    private struct FallbackCandidate {",
+                  "        let url: String",
+                  "        let mimeType: String?",
+                  "        let isSameStreamMirror: Bool",
+                  "    }",
+                  "",
                   "    private struct PlaybackFallbackContext {",
                   "        let loadId: UInt64",
                   "        let bvid: String",
@@ -2383,13 +2389,25 @@ jobs:
                   "        let trackId: String?",
                   "        let startPosition: Double?",
                   "        let headers: [String: String]",
-                  "        var remainingUrls: [(url: String, mimeType: String?)]",
+                  "        var remainingCandidates: [FallbackCandidate]",
                   "        var triedDurlFallback: Bool",
                   "    }",
                   "",
                   "    private var activeFallbackContext: PlaybackFallbackContext?",
                   "    private var activeDashLoader: BilibiliDashResourceLoader?",
+                  "    private var startupWatchdogWorkItem: DispatchWorkItem?",
                 ].join("\n")
+              );
+            }
+
+            const readyBranchAnchor = "                if status == .readyToPlay {";
+            if (!pm.includes("cancelStartupWatchdogOnMain()")) {
+              if (!pm.includes(readyBranchAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 status == .readyToPlay 锚点");
+              }
+              pm = pm.replace(
+                readyBranchAnchor,
+                "                if status == .readyToPlay {\n                    self.cancelStartupWatchdogOnMain()"
               );
             }
 
@@ -2412,10 +2430,12 @@ jobs:
                 failedBranchAnchor,
                 [
                   "                } else if status == .failed {",
-                  "                    if self.attemptPlaybackFallbackOnMain() {",
+                  "                    self.cancelStartupWatchdogOnMain()",
+                  "                    let err = self.player.currentItem?.error as NSError?",
+                  "                    let isFormatErr = (err?.domain == AVFoundationErrorDomain)",
+                  "                    if self.attemptPlaybackFallbackOnMain(isFormatError: isFormatErr) {",
                   "                        return",
                   "                    }",
-                  "                    let err = self.player.currentItem?.error as NSError?",
                   "                    let errorMsg: String",
                   "                    if let err = err {",
                   "                        errorMsg = \"\\(err.localizedDescription) (\\(err.domain):\\(err.code))\"",
@@ -2458,6 +2478,8 @@ jobs:
               "        } else {",
               "            asset = AVURLAsset(url: nsUrl)",
               "        }",
+              "",
+              "        let item = AVPlayerItem(asset: asset)",
             ].join("\n");
             if (!pm.includes("BilibiliDashResourceLoader.shouldIntercept")) {
               if (!pm.includes(loadAvAnchor)) {
@@ -2474,13 +2496,15 @@ jobs:
                   "        stateLock.lock()",
                   "        let prevLoader = activeDashLoader",
                   "        activeDashLoader = nil",
+                  "        let hasFallback = (activeFallbackContext?.loadId == loadId) && (!(activeFallbackContext?.remainingCandidates.isEmpty ?? true) || !(activeFallbackContext?.triedDurlFallback ?? true))",
                   "        stateLock.unlock()",
                   "        prevLoader?.invalidate()",
                   "",
                   "        let asset: AVURLAsset",
                   "        if BilibiliDashResourceLoader.shouldIntercept(url: nsUrl, mimeType: mimeType),",
                   "           let customUrl = BilibiliDashResourceLoader.makeCustomSchemeUrl(from: nsUrl) {",
-                  "            let loader = BilibiliDashResourceLoader(headers: headers)",
+                  "            let timeout: TimeInterval = hasFallback ? 6.0 : 12.0",
+                  "            let loader = BilibiliDashResourceLoader(headers: headers, requestTimeout: timeout)",
                   "            stateLock.lock()",
                   "            activeDashLoader = loader",
                   "            stateLock.unlock()",
@@ -2491,6 +2515,15 @@ jobs:
                   "            asset = AVURLAsset(url: nsUrl, options: options)",
                   "        } else {",
                   "            asset = AVURLAsset(url: nsUrl)",
+                  "        }",
+                  "",
+                  "        let item = AVPlayerItem(asset: asset)",
+                  "        // 缩短首播前缓冲阈值（默认自定义代理会等待 10~15s 缓冲），大幅加快起播速度",
+                  "        item.preferredForwardBufferDuration = 2.5",
+                  "        if hasFallback {",
+                  "            scheduleStartupWatchdog(for: item, loadId: loadId)",
+                  "        } else {",
+                  "            performOnMain { [weak self] in self?.cancelStartupWatchdogOnMain() }",
                   "        }",
                 ].join("\n")
               );
@@ -2523,9 +2556,11 @@ jobs:
                   "                    \"Referer\": \"https://www.bilibili.com/\",",
                   "                    \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
                   "                ]",
-                  "                var remaining: [(url: String, mimeType: String?)] = resolved.backupUrls.map { ($0, resolved.mimeType) }",
-                  "                if let fb = resolved.fallbackUrl, !fb.isEmpty, fb != resolved.url, !remaining.contains(where: { $0.url == fb }) {",
-                  "                    remaining.append((fb, \"audio/mp4a-latm\"))",
+                  "                var candidates: [FallbackCandidate] = resolved.backupUrls.map {",
+                  "                    FallbackCandidate(url: $0, mimeType: resolved.mimeType, isSameStreamMirror: true)",
+                  "                }",
+                  "                if let fb = resolved.fallbackUrl, !fb.isEmpty, fb != resolved.url, !candidates.contains(where: { $0.url == fb }) {",
+                  "                    candidates.append(FallbackCandidate(url: fb, mimeType: \"audio/mp4a-latm\", isSameStreamMirror: false))",
                   "                }",
                   "                let isAlreadyDurl = (resolved.qualityInfo[\"actualKind\"] as? String) == \"durl\"",
                   "                self.stateLock.lock()",
@@ -2536,7 +2571,7 @@ jobs:
                   "                    trackId: currentTrackId,",
                   "                    startPosition: startPosition,",
                   "                    headers: headers,",
-                  "                    remainingUrls: remaining,",
+                  "                    remainingCandidates: candidates,",
                   "                    triedDurlFallback: isAlreadyDurl",
                   "                )",
                   "                self.stateLock.unlock()",
@@ -2559,14 +2594,41 @@ jobs:
               pm = pm.replace(
                 appVolGetterAnchor,
                 appVolGetterAnchor + "\n\n" + [
-                  "    private func attemptPlaybackFallbackOnMain() -> Bool {",
+                  "    private func cancelStartupWatchdogOnMain() {",
+                  "        startupWatchdogWorkItem?.cancel()",
+                  "        startupWatchdogWorkItem = nil",
+                  "    }",
+                  "",
+                  "    private func scheduleStartupWatchdog(for item: AVPlayerItem, loadId: UInt64) {",
+                  "        performOnMain { [weak self, weak item] in",
+                  "            guard let self = self else { return }",
+                  "            self.cancelStartupWatchdogOnMain()",
+                  "            let work = DispatchWorkItem { [weak self, weak item] in",
+                  "                guard let self = self, let item = item else { return }",
+                  "                guard self.isLoadIdCurrent(loadId), self.player.currentItem === item else { return }",
+                  "                // 4.5s 后仍未进入 readyToPlay，说明当前 CDN 节点拥塞或慢响应，立即切到下一节点/渐进式 MP4",
+                  "                if item.status != .readyToPlay {",
+                  "                    _ = self.attemptPlaybackFallbackOnMain(isFormatError: false)",
+                  "                }",
+                  "            }",
+                  "            self.startupWatchdogWorkItem = work",
+                  "            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)",
+                  "        }",
+                  "    }",
+                  "",
+                  "    private func attemptPlaybackFallbackOnMain(isFormatError: Bool) -> Bool {",
+                  "        cancelStartupWatchdogOnMain()",
                   "        stateLock.lock()",
                   "        guard var ctx = activeFallbackContext, ctx.loadId == currentLoadId else {",
                   "            stateLock.unlock()",
                   "            return false",
                   "        }",
-                  "        if !ctx.remainingUrls.isEmpty {",
-                  "            let next = ctx.remainingUrls.removeFirst()",
+                  "        // 格式/容器错误无需重复尝试同流的其他 CDN 镜像，直接跳到低一档 AAC 或渐进式 MP4",
+                  "        if isFormatError {",
+                  "            ctx.remainingCandidates.removeAll { $0.isSameStreamMirror }",
+                  "        }",
+                  "        if !ctx.remainingCandidates.isEmpty {",
+                  "            let next = ctx.remainingCandidates.removeFirst()",
                   "            activeFallbackContext = ctx",
                   "            stateLock.unlock()",
                   "            onPlaybackStateChanged?(.buffering)",
@@ -2644,7 +2706,7 @@ jobs:
               );
             }
             fs.writeFileSync(pmPath, pm, "utf8");
-            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 DASH 资源加载代理、多级静默降级兜底、均衡器 Tap 与热切换支持");
+            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 DASH 头部预取代理、4.5s 启动看门狗、智能静默降级兜底、均衡器 Tap 与热切换支持");
           '
           node -e '
             const fs = require("fs");
