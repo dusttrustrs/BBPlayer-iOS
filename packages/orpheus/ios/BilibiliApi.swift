@@ -290,12 +290,12 @@ class BilibiliApi {
         }.resume()
     }
 
-    func getPlayUrlWithQuality(bvid: String, cid: String, trackId: String?, completion: @escaping (Result<AudioQualityManager.ResolvedStream, Error>) -> Void) {
+    func getPlayUrlWithQuality(bvid: String, cid: String, trackId: String?, updateLiveState: Bool = true, completion: @escaping (Result<AudioQualityManager.ResolvedStream, Error>) -> Void) {
         guard areWbiKeysValid, let imgKey = imgKey, let subKey = subKey else {
             refreshNavInfo { result in
                 switch result {
                 case .success:
-                    self.getPlayUrlWithQuality(bvid: bvid, cid: cid, trackId: trackId, completion: completion)
+                    self.getPlayUrlWithQuality(bvid: bvid, cid: cid, trackId: trackId, updateLiveState: updateLiveState, completion: completion)
                 case .failure(let error):
                     completion(.failure(error))
                 }
@@ -339,7 +339,7 @@ class BilibiliApi {
                 completion(.failure(BilibiliError.requestFailed))
                 return
             }
-            if let resolved = AudioQualityManager.shared.selectStreamFromPlayUrlData(data, trackId: trackId) {
+            if let resolved = AudioQualityManager.shared.selectStreamFromPlayUrlData(data, trackId: trackId, updateLiveState: updateLiveState) {
                 completion(.success(resolved))
             } else {
                 self.getPlayUrl(bvid: bvid, cid: cid) { fallbackResult in

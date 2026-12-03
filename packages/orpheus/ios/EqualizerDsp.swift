@@ -454,4 +454,58 @@ final class EqualizerDsp {
 
         currentPreampLinear = targetPreampLinear
     }
+
+    /// 供 FFmpeg 软解引擎（AVAudioEngine）直接处理非交错立体声 Float32 PCM
+    func processNonInterleaved(
+        left: UnsafeMutablePointer<Float>,
+        right: UnsafeMutablePointer<Float>,
+        frames: Int,
+        sampleRate incomingSampleRate: Double
+    ) {
+        guard frames > 0 else { return }
+        if incomingSampleRate > 0 && abs(incomingSampleRate - self.sampleRate) > 1.0 {
+            prepare(sampleRate: incomingSampleRate, channelCount: 2)
+        } else {
+            syncConfigIfNeeded(immediate: false)
+        }
+        guard audioEnabled else { return }
+
+        let preampStart = currentPreampLinear
+        let preampDelta = (targetPreampLinear - preampStart) / Double(max(frames, 1))
+        let limiterOn = audioLimiterEnabled
+        let channels: [UnsafeMutablePointer<Float>] = [left, right]
+        let activeChannels = min(channels.count, channelCount)
+
+        for ch in 0..<activeChannels {
+            let samplePtr = channels[ch]
+            let stateBase = ch * Self.bandCount
+            var gain = preampStart
+            for i in 0..<frames {
+                var x = Double(samplePtr[i]) * gain
+                gain += preampDelta
+
+                for band in 0..<Self.bandCount {
+                    let c = coeffs[band]
+                    let idx = stateBase + band
+                    let y = c[0] * x + z1[idx]
+                    z1[idx] = c[1] * x - c[3] * y + z2[idx]
+                    z2[idx] = c[2] * x - c[4] * y
+                    x = y
+                }
+
+                if limiterOn && abs(x) > 0.92 {
+                    let sign = x >= 0 ? 1.0 : -1.0
+                    let excess = (abs(x) - 0.92) / 0.08
+                    x = sign * (0.92 + 0.08 * tanh(excess))
+                } else if x > 1.0 {
+                    x = 1.0
+                } else if x < -1.0 {
+                    x = -1.0
+                }
+                samplePtr[i] = Float(x)
+            }
+        }
+
+        currentPreampLinear = targetPreampLinear
+    }
 }
