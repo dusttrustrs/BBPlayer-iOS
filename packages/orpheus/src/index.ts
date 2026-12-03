@@ -19,6 +19,7 @@ export * from './hooks'
 export * from './headless'
 
 export {
+	cropNativeImage,
 	isNativeLyricsViewSupported,
 	NativeLyricsView,
 	type NativeLyricLine,

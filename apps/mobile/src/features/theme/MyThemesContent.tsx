@@ -23,10 +23,15 @@ import { alert } from '@/components/modals/AlertModal'
 import type { HomeTabKey } from '@/components/navigation/TabCustomBackground'
 import useSkinStore, {
 	DEFAULT_HOME_TAB_TOGGLES,
+	EMPTY_SKIN_MIX_OVERRIDES,
 	type HomeTabToggleMap,
 	type SkinHeaderSourceMode,
+	type SkinMixOverrides,
+	type SkinSettingsUpdate,
 } from '@/hooks/stores/useSkinStore'
-import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import useActiveSkin, {
+	useAllInstalledSkins,
+} from '@/hooks/theme/useActiveSkin'
 import { resolveCustomHeaderUri } from '@/lib/theme/customHeader'
 import { loadSkinAssets, resolveSkinRootUri } from '@/lib/theme/runtime'
 import { uninstallSkin } from '@/lib/theme/SkinManager'
@@ -39,6 +44,7 @@ import type {
 } from '@/lib/theme/types'
 import { assetFeaturesFromManifest } from '@/lib/theme/types'
 import { storage } from '@/utils/mmkv'
+import toast from '@/utils/toast'
 
 import CustomHeaderModal from './CustomHeaderModal'
 
@@ -127,9 +133,14 @@ export default function MyThemesContent({
 	const tabBarIconSilhouette = useSkinStore(
 		(state) => state.tabBarIconSilhouette ?? false,
 	)
+	const skinMixMode = useSkinStore((state) => state.skinMixMode ?? false)
+	const skinMixOverrides = useSkinStore(
+		(state) => state.skinMixOverrides ?? EMPTY_SKIN_MIX_OVERRIDES,
+	)
 	const installedSkins = useSkinStore(
 		(state) => state.installedSkins ?? EMPTY_INSTALLED_SKINS,
 	)
+	const allSkins = useAllInstalledSkins(skinMixMode)
 	const playFullSkinBootSplashAnimation = useSkinStore(
 		(state) => state.playFullSkinBootSplashAnimation,
 	)
@@ -149,11 +160,24 @@ export default function MyThemesContent({
 		(state) => state.skinSliderThumbOffsetY ?? 0,
 	)
 	const setSkinSettings = useSkinStore((state) => state.setSkinSettings)
-	const [previewAsset, setPreviewAsset] = useState<SkinBootSplashAsset | null>(
-		null,
-	)
+	const [previewTarget, setPreviewTarget] = useState<{
+		asset: SkinBootSplashAsset
+		skinId: string
+	} | null>(null)
 	const [customHeaderModalVisible, setCustomHeaderModalVisible] =
 		useState(false)
+
+	const hasAnyMixOverride = Boolean(
+		skinMixOverrides.header ||
+		skinMixOverrides.tabBarHome ||
+		skinMixOverrides.tabBarLibrary ||
+		skinMixOverrides.tabBarSettings ||
+		skinMixOverrides.playIcon ||
+		skinMixOverrides.thumbUp ||
+		skinMixOverrides.loading ||
+		skinMixOverrides.avatarFrame ||
+		skinMixOverrides.bootSplash,
+	)
 
 	const selectedBootSplashAsset =
 		activeSkin?.bootSplash.items?.find(
@@ -168,15 +192,26 @@ export default function MyThemesContent({
 		item: SkinBootSplashAsset,
 		mode: 'poster' | 'video',
 	) => {
+		const sourceSkinId = previewTarget?.skinId ?? activeSkinId
+		const nextOverrides: SkinMixOverrides =
+			skinMixMode && sourceSkinId
+				? {
+						...skinMixOverrides,
+						bootSplash: { skinId: sourceSkinId, assetId: item.id },
+					}
+				: { ...skinMixOverrides, bootSplash: null }
+
 		setSkinSettings({
 			selectedSkinBootSplashAssetId: item.id,
 			selectedSkinBootSplashMode: item.video ? mode : 'poster',
+			skinMixOverrides: nextOverrides,
 		})
-		setPreviewAsset(null)
+		setPreviewTarget(null)
 
-		const resolvedAsset = activeSkin?.bootSplash.items?.find(
-			(i) => i.id === item.id,
-		)
+		const sourceSkin =
+			(sourceSkinId ? allSkins[sourceSkinId] : null) ?? activeSkin
+		const resolvedAsset =
+			sourceSkin?.bootSplash.items?.find((i) => i.id === item.id) ?? item
 		const cardPath = resolvedAsset?.card ?? null
 		const videoPath =
 			item.video && mode === 'video' ? (resolvedAsset?.video ?? null) : null
@@ -193,6 +228,19 @@ export default function MyThemesContent({
 	const activeInstalledSkin = installedSkins.find(
 		(skin) => skin.id === activeSkinId,
 	)
+
+	const handleUpdateMixOverride = (
+		patch: Partial<SkinMixOverrides>,
+		extra?: SkinSettingsUpdate,
+	) => {
+		setSkinSettings({
+			...extra,
+			skinMixOverrides: {
+				...skinMixOverrides,
+				...patch,
+			},
+		})
+	}
 
 	if (disabled) {
 		return (
@@ -242,10 +290,134 @@ export default function MyThemesContent({
 		)
 	}
 
+	const bootSplashEntries: Array<{
+		asset: SkinBootSplashAsset
+		skinId: string
+		skinName: string
+		selected: boolean
+	}> = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const items = loaded?.bootSplash.items ?? []
+				return items.map((item) => {
+					const selected = skinMixOverrides.bootSplash
+						? skinMixOverrides.bootSplash.skinId === skinMeta.id &&
+							skinMixOverrides.bootSplash.assetId === item.id
+						: skinMeta.id === activeSkinId &&
+							item.id === selectedBootSplashAsset?.id
+					return {
+						asset: item,
+						skinId: skinMeta.id,
+						skinName: skinMeta.name,
+						selected,
+					}
+				})
+			})
+		: (activeSkin?.bootSplash.items ?? []).map((item) => ({
+				asset: item,
+				skinId: activeSkinId ?? '',
+				skinName: activeInstalledSkin?.name ?? '',
+				selected: item.id === selectedBootSplashAsset?.id,
+			}))
+
 	return (
 		<>
 			<View style={styles.firstSection}>
-				<Text variant='titleMedium'>已安装主题</Text>
+				<View style={styles.installedHeaderRow}>
+					<Text variant='titleMedium'>已安装主题</Text>
+					<View style={styles.mixHeaderActions}>
+						{hasAnyMixOverride ? (
+							<Pressable
+								onPress={() => {
+									storage.remove('boot_splash_preload')
+									setSkinSettings({ skinMixOverrides: {} })
+									toast.info('已重置主题混搭')
+								}}
+								style={({ pressed }) => [
+									styles.mixResetChip,
+									{
+										borderColor: colors.outlineVariant,
+										opacity: pressed ? 0.72 : 1,
+									},
+								]}
+							>
+								<Text
+									variant='labelSmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									重置混搭
+								</Text>
+							</Pressable>
+						) : null}
+						<Pressable
+							accessibilityRole='switch'
+							accessibilityState={{ checked: skinMixMode }}
+							onPress={() => {
+								const nextMode = !skinMixMode
+								setSkinSettings({
+									skinMixMode: nextMode,
+									...(nextMode && !activeSkinId && installedSkins[0]
+										? { activeSkinId: installedSkins[0].id }
+										: {}),
+								})
+							}}
+							style={({ pressed }) => [
+								styles.mixModeButton,
+								{
+									backgroundColor: skinMixMode
+										? colors.primary
+										: colors.secondaryContainer,
+									borderColor: skinMixMode
+										? colors.primary
+										: colors.outlineVariant,
+									opacity: pressed ? 0.8 : 1,
+								},
+							]}
+						>
+							<Icon
+								source='shuffle-variant'
+								size={15}
+								color={
+									skinMixMode ? colors.onPrimary : colors.onSecondaryContainer
+								}
+							/>
+							<Text
+								variant='labelMedium'
+								style={{
+									color: skinMixMode
+										? colors.onPrimary
+										: colors.onSecondaryContainer,
+									fontWeight: '600',
+								}}
+							>
+								主题混搭
+							</Text>
+						</Pressable>
+					</View>
+				</View>
+				{skinMixMode ? (
+					<View
+						style={[
+							styles.mixBanner,
+							{
+								backgroundColor: colors.primaryContainer,
+								borderColor: colors.primary,
+							},
+						]}
+					>
+						<Icon
+							source='palette-swatch-outline'
+							size={16}
+							color={colors.onPrimaryContainer}
+						/>
+						<Text
+							variant='bodySmall'
+							style={{ flex: 1, color: colors.onPrimaryContainer }}
+						>
+							混搭模式已开启：下方每个分区已展示全部已安装主题的组件，自由点选即可跨主题搭配
+						</Text>
+					</View>
+				) : null}
 				<View style={styles.skinList}>
 					{installedSkins.map((skin) => {
 						const coverUri = localAssetUri(
@@ -273,6 +445,7 @@ export default function MyThemesContent({
 										activeSkinId: skin.id,
 										activeSkinIndex: 0,
 										activeThumbUpIndex: 0,
+										...(skinMixMode ? {} : { skinMixOverrides: {} }),
 									})
 								}}
 							>
@@ -296,7 +469,11 @@ export default function MyThemesContent({
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										{selected ? '正在使用' : '点击切换'}
+										{selected
+											? hasAnyMixOverride
+												? '当前基底主题（已混搭）'
+												: '正在使用'
+											: '点击切换'}
 									</Text>
 								</View>
 								{selected ? (
@@ -354,6 +531,11 @@ export default function MyThemesContent({
 							)}
 							enabledTabBarIcons={enabledTabBarIcons}
 							tabBarIconSilhouette={tabBarIconSilhouette}
+							skinMixMode={skinMixMode}
+							skinMixOverrides={skinMixOverrides}
+							installedSkins={installedSkins}
+							allSkins={allSkins}
+							onUpdateMixOverride={handleUpdateMixOverride}
 							onToggleHeaderTab={(tabKey) => {
 								const nextVal = !(headerEnabledTabs[tabKey] ?? true)
 								setSkinSettings({
@@ -367,6 +549,10 @@ export default function MyThemesContent({
 								setSkinSettings({
 									activeSkinIndex: index,
 									headerSourceMode: 'skin',
+									skinMixOverrides: {
+										...skinMixOverrides,
+										header: null,
+									},
 								})
 							}}
 							onOpenCustomHeaderModal={() => setCustomHeaderModalVisible(true)}
@@ -386,22 +572,38 @@ export default function MyThemesContent({
 								setSkinSettings({
 									activeAvatarFrameIndex:
 										activeAvatarFrameIndex === index ? -1 : index,
+									skinMixOverrides: {
+										...skinMixOverrides,
+										avatarFrame: null,
+									},
 								})
 							}
 							onSelectLoading={(index) =>
 								setSkinSettings({
 									activeLoadingIndex: activeLoadingIndex === index ? -1 : index,
+									skinMixOverrides: {
+										...skinMixOverrides,
+										loading: null,
+									},
 								})
 							}
 							onSelectPlayIcon={(index) =>
 								setSkinSettings({
 									activePlayIconIndex:
 										activePlayIconIndex === index ? -1 : index,
+									skinMixOverrides: {
+										...skinMixOverrides,
+										playIcon: null,
+									},
 								})
 							}
 							onSelectThumbUp={(index) =>
 								setSkinSettings({
 									activeThumbUpIndex: activeThumbUpIndex === index ? -1 : index,
+									skinMixOverrides: {
+										...skinMixOverrides,
+										thumbUp: null,
+									},
 								})
 							}
 							skin={activeInstalledSkin}
@@ -422,62 +624,68 @@ export default function MyThemesContent({
 						</View>
 					</View>
 					<View style={styles.assetGrid}>
-						{activeSkin.bootSplash.items
-							? activeSkin.bootSplash.items?.map((item) => {
-									const selected = item.id === selectedBootSplashAsset?.id
-									return (
-										<Pressable
-											key={item.id}
-											style={[
-												styles.assetCard,
-												{
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-											onPress={() => setPreviewAsset(item)}
+						{bootSplashEntries.map(({ asset, skinId, skinName, selected }) => (
+							<Pressable
+								key={`${skinId}-${asset.id}`}
+								style={[
+									styles.assetCard,
+									{
+										borderColor: selected
+											? colors.primary
+											: colors.outlineVariant,
+									},
+								]}
+								onPress={() => setPreviewTarget({ asset, skinId })}
+							>
+								{asset.card ? (
+									<Image
+										source={asset.card}
+										style={styles.assetPoster}
+										contentFit='cover'
+										cachePolicy='memory-disk'
+									/>
+								) : null}
+								{asset.video ? (
+									<View
+										style={[
+											styles.videoBadge,
+											{ backgroundColor: colors.inverseSurface },
+										]}
+									>
+										<Icon
+											source='play'
+											size={14}
+											color={colors.inverseOnSurface}
+										/>
+									</View>
+								) : null}
+								{selected ? (
+									<View
+										style={[
+											styles.selectedBadge,
+											{ backgroundColor: colors.primary },
+										]}
+									>
+										<Icon
+											source='check'
+											size={16}
+											color={colors.onPrimary}
+										/>
+									</View>
+								) : null}
+								{skinMixMode && skinName ? (
+									<View style={styles.bootSplashThemeTag}>
+										<Text
+											variant='labelSmall'
+											numberOfLines={1}
+											style={styles.bootSplashThemeTagText}
 										>
-											{item.card ? (
-												<Image
-													source={item.card}
-													style={styles.assetPoster}
-													contentFit='cover'
-													cachePolicy='memory-disk'
-												/>
-											) : null}
-											{item.video ? (
-												<View
-													style={[
-														styles.videoBadge,
-														{ backgroundColor: colors.inverseSurface },
-													]}
-												>
-													<Icon
-														source='play'
-														size={14}
-														color={colors.inverseOnSurface}
-													/>
-												</View>
-											) : null}
-											{selected ? (
-												<View
-													style={[
-														styles.selectedBadge,
-														{ backgroundColor: colors.primary },
-													]}
-												>
-													<Icon
-														source='check'
-														size={16}
-														color={colors.onPrimary}
-													/>
-												</View>
-											) : null}
-										</Pressable>
-									)
-								})
-							: null}
+											{skinName}
+										</Text>
+									</View>
+								) : null}
+							</Pressable>
+						))}
 					</View>
 				</View>
 			) : null}
@@ -591,8 +799,8 @@ export default function MyThemesContent({
 
 			<Portal>
 				<BootSplashAssetPreview
-					asset={previewAsset}
-					onDismiss={() => setPreviewAsset(null)}
+					asset={previewTarget?.asset ?? null}
+					onDismiss={() => setPreviewTarget(null)}
 					onSelect={selectBootSplashAsset}
 				/>
 			</Portal>
@@ -720,6 +928,11 @@ function InstalledAssetSections({
 	hasAnyCustomHeader,
 	enabledTabBarIcons,
 	tabBarIconSilhouette,
+	skinMixMode,
+	skinMixOverrides,
+	installedSkins,
+	allSkins,
+	onUpdateMixOverride,
 	onToggleHeaderTab,
 	onSelectDefaultHeader,
 	onOpenCustomHeaderModal,
@@ -745,6 +958,14 @@ function InstalledAssetSections({
 	hasAnyCustomHeader: boolean
 	enabledTabBarIcons: HomeTabToggleMap
 	tabBarIconSilhouette: boolean
+	skinMixMode: boolean
+	skinMixOverrides: SkinMixOverrides
+	installedSkins: InstalledSkinMeta[]
+	allSkins: Record<string, AppSkin>
+	onUpdateMixOverride: (
+		patch: Partial<SkinMixOverrides>,
+		extra?: SkinSettingsUpdate,
+	) => void
 	onToggleHeaderTab: (tabKey: HomeTabKey) => void
 	onSelectDefaultHeader: (index: number) => void
 	onOpenCustomHeaderModal: () => void
@@ -758,6 +979,10 @@ function InstalledAssetSections({
 }) {
 	const colors = useTheme().colors
 	const [assets, setAssets] = useState<SkinAssetDeclaration | null>(null)
+	const [allManifests, setAllManifests] = useState<
+		Record<string, SkinAssetDeclaration>
+	>({})
+	const [mixTabSlot, setMixTabSlot] = useState<HomeTabKey>('search')
 	const { id, rootUri } = skin
 	const skinRef = useRef(skin)
 
@@ -780,20 +1005,300 @@ function InstalledAssetSections({
 		}
 	}, [id, rootUri])
 
+	useEffect(() => {
+		if (!skinMixMode || installedSkins.length === 0) return
+		let cancelled = false
+		void (async () => {
+			const entries = await Promise.all(
+				installedSkins.map(async (meta) => {
+					const res = await loadSkinAssets(meta)
+					return [meta.id, res.isOk() ? res.value : null] as const
+				}),
+			)
+			if (cancelled) return
+			const next: Record<string, SkinAssetDeclaration> = {}
+			for (const [skinId, manifest] of entries) {
+				if (manifest) next[skinId] = manifest
+			}
+			setAllManifests(next)
+		})()
+		return () => {
+			cancelled = true
+		}
+	}, [skinMixMode, installedSkins])
+
 	if (!assets || !activeSkin) return null
 
 	const features = assetFeaturesFromManifest(assets)
 	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
 	const currentSkinVariant = activeSkin.skins[safeSkinIndex]
 	const skinIcons = currentSkinVariant?.tabBar.icons
+
+	// 头图候选项（单主题 vs 混搭全部主题）
+	const headerItems: Array<{
+		key: string
+		name: string
+		subLabel?: string
+		uri: string | null
+		selected: boolean
+		onPress: () => void
+	}> = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const manifest = allManifests[skinMeta.id]
+				const variants = loaded?.skins ?? []
+				return variants
+					.map((variant, index) => {
+						const uri = variant.background.head ?? null
+						if (!uri) return null
+						const isSelected =
+							headerSourceMode === 'skin' &&
+							(skinMixOverrides.header
+								? skinMixOverrides.header.skinId === skinMeta.id &&
+									skinMixOverrides.header.index === index
+								: skinMeta.id === skin.id && index === activeSkinIndex)
+						const itemName =
+							manifest?.skins?.[index]?.name ?? `头图 ${index + 1}`
+						return {
+							key: `mix-header-${skinMeta.id}-${index}`,
+							name: itemName,
+							subLabel: skinMeta.name,
+							uri,
+							selected: isSelected,
+							onPress: () =>
+								onUpdateMixOverride(
+									{ header: { skinId: skinMeta.id, index } },
+									{ headerSourceMode: 'skin', activeSkinIndex: 0 },
+								),
+						}
+					})
+					.filter((v): v is NonNullable<typeof v> => v !== null)
+			})
+		: (assets.skins ?? []).map((_item, index) => ({
+				key: `header-skin-${_item.id}`,
+				name: _item.name ?? `头图 ${index + 1}`,
+				uri: activeSkin.skins[index]?.background.head ?? null,
+				selected:
+					headerSourceMode === 'skin' &&
+					!skinMixOverrides.header &&
+					index === activeSkinIndex,
+				onPress: () => onSelectDefaultHeader(index),
+			}))
+
+	// 底栏图标混搭候选项
+	const activeTabMeta =
+		HOME_TAB_META.find((t) => t.key === mixTabSlot) ?? HOME_TAB_META[0]
+	const activeTabOverrideKey:
+		| 'tabBarHome'
+		| 'tabBarLibrary'
+		| 'tabBarSettings' =
+		mixTabSlot === 'search'
+			? 'tabBarHome'
+			: mixTabSlot === 'library'
+				? 'tabBarLibrary'
+				: 'tabBarSettings'
+	const mixTabIconOptions: Array<{
+		key: string
+		skinId: string
+		skinName: string
+		index: number
+		uri: string
+		selected: boolean
+	}> = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const variants = loaded?.skins ?? []
+				return variants
+					.map((variant, index) => {
+						const slotIcons = variant.tabBar.icons[activeTabMeta.skinSlot]
+						const uri = slotIcons.selected ?? slotIcons.default ?? null
+						if (!uri) return null
+						const overrideSlot = skinMixOverrides[activeTabOverrideKey]
+						const selected = overrideSlot
+							? overrideSlot.skinId === skinMeta.id &&
+								overrideSlot.index === index
+							: skinMeta.id === skin.id && index === safeSkinIndex
+						return {
+							key: `mix-tab-${mixTabSlot}-${skinMeta.id}-${index}`,
+							skinId: skinMeta.id,
+							skinName: skinMeta.name,
+							index,
+							uri,
+							selected,
+						}
+					})
+					.filter((v): v is NonNullable<typeof v> => v !== null)
+			})
+		: []
+
 	const hasAnyTabIcon = Boolean(
 		skinIcons?.home.default ||
 		skinIcons?.home.selected ||
 		skinIcons?.library.default ||
 		skinIcons?.library.selected ||
 		skinIcons?.settings.default ||
-		skinIcons?.settings.selected,
+		skinIcons?.settings.selected ||
+		(skinMixMode && mixTabIconOptions.length > 0),
 	)
+
+	// 滑块 / 点赞动画 / 刷新动画 / 头像框候选项（单主题 vs 混搭全部主题）
+	const playIconItems = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const manifest = allManifests[skinMeta.id]
+				return (loaded?.sliderThumbs ?? []).map((thumb, index) => {
+					const selected =
+						activePlayIconIndex !== -1 &&
+						(skinMixOverrides.playIcon
+							? skinMixOverrides.playIcon.skinId === skinMeta.id &&
+								skinMixOverrides.playIcon.index === index
+							: skinMeta.id === skin.id && index === activePlayIconIndex)
+					return {
+						id: `mix-play-${skinMeta.id}-${index}`,
+						name: manifest?.play_icons?.[index]?.name ?? `滑块 ${index + 1}`,
+						subLabel: skinMeta.name,
+						selected,
+						uri: thumb.normal ?? null,
+						onPress: () => {
+							if (selected) {
+								onUpdateMixOverride({}, { activePlayIconIndex: -1 })
+							} else {
+								onUpdateMixOverride(
+									{ playIcon: { skinId: skinMeta.id, index } },
+									{ activePlayIconIndex: 0 },
+								)
+							}
+						},
+					}
+				})
+			})
+		: (assets?.play_icons ?? []).map((_item, index) => ({
+				id: `play-icon-${_item.id}-${index}`,
+				name: _item.name ?? `滑块 ${index + 1}`,
+				onPress: () => onSelectPlayIcon(index),
+				selected: index === activePlayIconIndex && !skinMixOverrides.playIcon,
+				uri: activeSkin.sliderThumbs[index]?.normal ?? null,
+			}))
+
+	const thumbUpItems = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const manifest = allManifests[skinMeta.id]
+				return (loaded?.thumbUps ?? []).map((item, index) => {
+					const selected =
+						activeThumbUpIndex !== -1 &&
+						(skinMixOverrides.thumbUp
+							? skinMixOverrides.thumbUp.skinId === skinMeta.id &&
+								skinMixOverrides.thumbUp.index === index
+							: skinMeta.id === skin.id && index === activeThumbUpIndex)
+					return {
+						id: `mix-thumbup-${skinMeta.id}-${index}`,
+						name: manifest?.thumbups?.[index]?.name ?? `点赞动画 ${index + 1}`,
+						subLabel: skinMeta.name,
+						selected,
+						uri: item.preview ?? null,
+						onPress: () => {
+							if (selected) {
+								onUpdateMixOverride({}, { activeThumbUpIndex: -1 })
+							} else {
+								onUpdateMixOverride(
+									{ thumbUp: { skinId: skinMeta.id, index } },
+									{ activeThumbUpIndex: 0 },
+								)
+							}
+						},
+					}
+				})
+			})
+		: (assets?.thumbups ?? []).map((_item, index) => ({
+				id: `thumbup-${_item.id}-${index}`,
+				name: _item.name ?? `点赞动画 ${index + 1}`,
+				onPress: () => onSelectThumbUp(index),
+				selected: index === activeThumbUpIndex && !skinMixOverrides.thumbUp,
+				uri: activeSkin.thumbUps[index]?.preview ?? null,
+			}))
+
+	const loadingItems = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const manifest = allManifests[skinMeta.id]
+				return (loaded?.loadings ?? []).map((item, index) => {
+					const selected =
+						activeLoadingIndex !== -1 &&
+						(skinMixOverrides.loading
+							? skinMixOverrides.loading.skinId === skinMeta.id &&
+								skinMixOverrides.loading.index === index
+							: skinMeta.id === skin.id && index === activeLoadingIndex)
+					return {
+						id: `mix-loading-${skinMeta.id}-${index}`,
+						name: manifest?.loadings?.[index]?.name ?? `刷新动画 ${index + 1}`,
+						subLabel: skinMeta.name,
+						selected,
+						uri: item.frame ?? item.preview ?? item.animation ?? null,
+						onPress: () => {
+							if (selected) {
+								onUpdateMixOverride({}, { activeLoadingIndex: -1 })
+							} else {
+								onUpdateMixOverride(
+									{ loading: { skinId: skinMeta.id, index } },
+									{ activeLoadingIndex: 0 },
+								)
+							}
+						},
+					}
+				})
+			})
+		: (assets?.loadings ?? []).map((_item, index) => ({
+				id: `loading-${_item.id}-${index}`,
+				name: _item.name ?? `刷新动画 ${index + 1}`,
+				onPress: () => onSelectLoading(index),
+				selected: index === activeLoadingIndex && !skinMixOverrides.loading,
+				uri:
+					activeSkin.loadings[index]?.frame ??
+					activeSkin.loadings[index]?.preview ??
+					activeSkin.loadings[index]?.animation ??
+					null,
+			}))
+
+	const avatarFrameItems = skinMixMode
+		? installedSkins.flatMap((skinMeta) => {
+				const loaded = allSkins[skinMeta.id]
+				const manifest = allManifests[skinMeta.id]
+				return (loaded?.avatarFrames ?? []).map((uri, index) => {
+					const selected =
+						activeAvatarFrameIndex !== -1 &&
+						(skinMixOverrides.avatarFrame
+							? skinMixOverrides.avatarFrame.skinId === skinMeta.id &&
+								skinMixOverrides.avatarFrame.index === index
+							: skinMeta.id === skin.id && index === activeAvatarFrameIndex)
+					return {
+						id: `mix-avatar-${skinMeta.id}-${index}`,
+						name:
+							manifest?.avatar_frames?.[index]?.name ?? `头像框 ${index + 1}`,
+						subLabel: skinMeta.name,
+						selected,
+						uri: uri ?? null,
+						onPress: () => {
+							if (selected) {
+								onUpdateMixOverride({}, { activeAvatarFrameIndex: -1 })
+							} else {
+								onUpdateMixOverride(
+									{ avatarFrame: { skinId: skinMeta.id, index } },
+									{ activeAvatarFrameIndex: 0 },
+								)
+							}
+						},
+					}
+				})
+			})
+		: (assets?.avatar_frames ?? []).map((_item, index) => ({
+				id: `avatar-${_item.id}-${index}`,
+				name: _item.name ?? `头像框 ${index + 1}`,
+				onPress: () => onSelectAvatarFrame(index),
+				selected:
+					index === activeAvatarFrameIndex && !skinMixOverrides.avatarFrame,
+				uri: activeSkin.avatarFrames[index] ?? null,
+			}))
 
 	return (
 		<View style={styles.installedAssets}>
@@ -860,73 +1365,84 @@ function InstalledAssetSections({
 					]}
 				>
 					{/* 栏目 1：装扮默认头图 */}
-					{(assets.skins ?? []).length > 0 ? (
+					{headerItems.length > 0 ? (
 						<View style={styles.headerSubSection}>
 							<Text
 								variant='labelMedium'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								装扮默认头图
+								{skinMixMode
+									? '装扮默认头图（全部已安装主题）'
+									: '装扮默认头图'}
 							</Text>
 							<ScrollView
 								horizontal
 								showsHorizontalScrollIndicator={false}
 								contentContainerStyle={styles.assetStripContent}
 							>
-								{(assets.skins ?? []).map((_item, index) => {
-									const selected =
-										headerSourceMode === 'skin' && index === activeSkinIndex
-									const uri = activeSkin.skins[index]?.background.head ?? null
-									return (
-										<Pressable
-											key={`header-skin-${_item.id}`}
-											style={styles.assetTile}
-											onPress={() => onSelectDefaultHeader(index)}
+								{headerItems.map((item) => (
+									<Pressable
+										key={item.key}
+										style={styles.assetTile}
+										onPress={item.onPress}
+									>
+										<View
+											style={[
+												styles.assetTileImage,
+												{
+													backgroundColor: colors.surfaceVariant,
+													borderColor: item.selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
 										>
-											<View
-												style={[
-													styles.assetTileImage,
-													{
-														backgroundColor: colors.surfaceVariant,
-														borderColor: selected
-															? colors.primary
-															: colors.outlineVariant,
-													},
-												]}
-											>
-												{uri ? (
-													<Image
-														source={{ uri }}
-														style={StyleSheet.absoluteFill}
-														contentFit='cover'
-														cachePolicy='memory-disk'
+											{item.uri ? (
+												<Image
+													source={{ uri: item.uri }}
+													style={StyleSheet.absoluteFill}
+													contentFit='cover'
+													cachePolicy='memory-disk'
+												/>
+											) : null}
+											{item.selected ? (
+												<View
+													style={[
+														styles.assetTileSelectedBadge,
+														{ backgroundColor: colors.primary },
+													]}
+												>
+													<Icon
+														source='check'
+														size={14}
+														color={colors.onPrimary}
 													/>
-												) : null}
-												{selected ? (
-													<View
-														style={[
-															styles.assetTileSelectedBadge,
-															{ backgroundColor: colors.primary },
-														]}
-													>
-														<Icon
-															source='check'
-															size={14}
-															color={colors.onPrimary}
-														/>
-													</View>
-												) : null}
-											</View>
+												</View>
+											) : null}
+										</View>
+										<Text
+											variant='bodySmall'
+											numberOfLines={1}
+											style={
+												item.selected ? { color: colors.primary } : undefined
+											}
+										>
+											{item.name}
+										</Text>
+										{item.subLabel ? (
 											<Text
-												variant='bodySmall'
+												variant='labelSmall'
 												numberOfLines={1}
-												style={selected ? { color: colors.primary } : undefined}
+												style={{
+													color: colors.onSurfaceVariant,
+													marginTop: -4,
+												}}
 											>
-												{_item.name ?? `头图 ${index + 1}`}
+												{item.subLabel}
 											</Text>
-										</Pressable>
-									)
-								})}
+										) : null}
+									</Pressable>
+								))}
 							</ScrollView>
 						</View>
 					) : null}
@@ -1116,6 +1632,138 @@ function InstalledAssetSections({
 							)
 						})}
 					</View>
+
+					{skinMixMode && mixTabIconOptions.length > 0 ? (
+						<View
+							style={[
+								styles.headerSectionCard,
+								{
+									backgroundColor: colors.elevation.level1,
+									borderColor: colors.outlineVariant,
+								},
+							]}
+						>
+							<View style={styles.assetStripHeader}>
+								<Text
+									variant='labelMedium'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									混搭底栏图标
+								</Text>
+								<View style={styles.headerTabChipRow}>
+									{HOME_TAB_META.map(({ key, label }) => {
+										const active = mixTabSlot === key
+										return (
+											<Pressable
+												key={key}
+												onPress={() => setMixTabSlot(key)}
+												style={[
+													styles.headerTabChip,
+													{
+														backgroundColor: active
+															? colors.primaryContainer
+															: colors.surfaceVariant,
+														borderColor: active
+															? colors.primary
+															: colors.outlineVariant,
+													},
+												]}
+											>
+												<Text
+													variant='labelSmall'
+													style={{
+														color: active
+															? colors.onPrimaryContainer
+															: colors.onSurfaceVariant,
+													}}
+												>
+													{label}
+												</Text>
+											</Pressable>
+										)
+									})}
+								</View>
+							</View>
+							<ScrollView
+								horizontal
+								showsHorizontalScrollIndicator={false}
+								contentContainerStyle={styles.assetStripContent}
+							>
+								{mixTabIconOptions.map((opt) => (
+									<Pressable
+										key={opt.key}
+										onPress={() =>
+											onUpdateMixOverride(
+												{
+													[activeTabOverrideKey]: {
+														skinId: opt.skinId,
+														index: opt.index,
+													},
+												},
+												{
+													enabledTabBarIcons: {
+														...enabledTabBarIcons,
+														[mixTabSlot]: true,
+													},
+												},
+											)
+										}
+										style={styles.assetTileCompact}
+									>
+										<View
+											style={[
+												styles.assetTileImage,
+												styles.assetTileImageCompact,
+												styles.mixTabIconTileBox,
+												{
+													backgroundColor: colors.elevation.level2,
+													borderColor: opt.selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Image
+												source={{ uri: opt.uri }}
+												style={styles.tabDecorationIconImage}
+												contentFit='contain'
+												cachePolicy='memory-disk'
+												tintColor={
+													tabBarIconSilhouette ? colors.primary : undefined
+												}
+											/>
+											{opt.selected ? (
+												<View
+													style={[
+														styles.assetTileSelectedBadge,
+														{ backgroundColor: colors.primary },
+													]}
+												>
+													<Icon
+														source='check'
+														size={14}
+														color={colors.onPrimary}
+													/>
+												</View>
+											) : null}
+										</View>
+										<Text
+											variant='labelSmall'
+											numberOfLines={1}
+											style={
+												opt.selected
+													? { color: colors.primary }
+													: { color: colors.onSurfaceVariant }
+											}
+										>
+											{opt.skinName}
+										</Text>
+									</Pressable>
+								))}
+							</ScrollView>
+						</View>
+					) : null}
+
 					<View
 						style={[
 							styles.tabSilhouetteRow,
@@ -1144,50 +1792,22 @@ function InstalledAssetSections({
 
 			<AssetStrip
 				title='滑块'
-				items={(assets?.play_icons ?? []).map((_item, index) => ({
-					id: `play-icon-${_item.id}-${index}`,
-					name: _item.name ?? `滑块 ${index + 1}`,
-					onPress: () => onSelectPlayIcon(index),
-					selected: index === activePlayIconIndex,
-					uri: activeSkin.sliderThumbs[index]?.normal ?? null,
-				}))}
+				items={playIconItems}
 				compact
 			/>
 			<AssetStrip
 				title='点赞动画'
-				items={(assets?.thumbups ?? []).map((_item, index) => ({
-					id: `thumbup-${_item.id}-${index}`,
-					name: _item.name ?? `点赞动画 ${index + 1}`,
-					onPress: () => onSelectThumbUp(index),
-					selected: index === activeThumbUpIndex,
-					uri: activeSkin.thumbUps[index]?.preview ?? null,
-				}))}
+				items={thumbUpItems}
 				compact
 			/>
 			<AssetStrip
 				title='刷新动画'
-				items={(assets?.loadings ?? []).map((_item, index) => ({
-					id: `loading-${_item.id}-${index}`,
-					name: _item.name ?? `刷新动画 ${index + 1}`,
-					onPress: () => onSelectLoading(index),
-					selected: index === activeLoadingIndex,
-					uri:
-						activeSkin.loadings[index]?.frame ??
-						activeSkin.loadings[index]?.preview ??
-						activeSkin.loadings[index]?.animation ??
-						null,
-				}))}
+				items={loadingItems}
 				compact
 			/>
 			<AssetStrip
 				title='头像框'
-				items={(assets?.avatar_frames ?? []).map((_item, index) => ({
-					id: `avatar-${_item.id}-${index}`,
-					name: _item.name ?? `头像框 ${index + 1}`,
-					onPress: () => onSelectAvatarFrame(index),
-					selected: index === activeAvatarFrameIndex,
-					uri: activeSkin.avatarFrames[index] ?? null,
-				}))}
+				items={avatarFrameItems}
 				compact
 			/>
 		</View>
@@ -1203,6 +1823,7 @@ function AssetStrip({
 	items: Array<{
 		id: string
 		name: string
+		subLabel?: string
 		onPress?: () => void
 		selected?: boolean
 		uri: string | null
@@ -1287,6 +1908,15 @@ function AssetStrip({
 						>
 							{item.name}
 						</Text>
+						{item.subLabel ? (
+							<Text
+								variant='labelSmall'
+								numberOfLines={1}
+								style={{ color: colors.onSurfaceVariant, marginTop: -4 }}
+							>
+								{item.subLabel}
+							</Text>
+						) : null}
 					</Pressable>
 				))}
 			</ScrollView>
@@ -1510,6 +2140,59 @@ const styles = StyleSheet.create({
 	},
 	firstSection: {
 		marginTop: 12,
+	},
+	installedHeaderRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 8,
+	},
+	mixHeaderActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
+	},
+	mixResetChip: {
+		paddingHorizontal: 10,
+		paddingVertical: 5,
+		borderRadius: 999,
+		borderWidth: 1,
+	},
+	mixModeButton: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 5,
+		paddingHorizontal: 12,
+		paddingVertical: 6,
+		borderRadius: 999,
+		borderWidth: 1,
+	},
+	mixBanner: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
+		marginTop: 10,
+		paddingHorizontal: 12,
+		paddingVertical: 8,
+		borderRadius: 10,
+		borderWidth: StyleSheet.hairlineWidth,
+	},
+	mixTabIconTileBox: {
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	bootSplashThemeTag: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		bottom: 0,
+		paddingHorizontal: 6,
+		paddingVertical: 3,
+		backgroundColor: 'rgba(0,0,0,0.62)',
+	},
+	bootSplashThemeTagText: {
+		color: '#FFFFFF',
+		fontSize: 10,
 	},
 	settingRow: {
 		flexDirection: 'row',

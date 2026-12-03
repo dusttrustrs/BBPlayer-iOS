@@ -73,7 +73,7 @@ export const SpectrumVisualizer = ({
 	verticalVisibleSpan,
 }: SpectrumVisualizerProps) => {
 	const spectrumStyle = useAppStore(
-		(s) => s.settings.spectrumVisualizerStyle ?? 'legacy',
+		(s) => s.settings.spectrumVisualizerStyle ?? 'modern',
 	)
 	const frequencyData = useSharedValue<Float32Array>(
 		new Float32Array(BAR_COUNT).fill(0),

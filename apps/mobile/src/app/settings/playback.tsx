@@ -76,7 +76,7 @@ export default function PlaybackSettingsPage() {
 		(state) => state.settings.rotatePlayerCover ?? false,
 	)
 	const spectrumVisualizerStyle = useAppStore(
-		(state) => state.settings.spectrumVisualizerStyle ?? 'legacy',
+		(state) => state.settings.spectrumVisualizerStyle ?? 'modern',
 	)
 	const enableWavyProgressBar = useAppStore(
 		(state) => state.settings.enableWavyProgressBar ?? true,

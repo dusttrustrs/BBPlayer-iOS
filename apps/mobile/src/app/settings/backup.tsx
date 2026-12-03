@@ -1,9 +1,11 @@
 import { exportBackupToDownloads } from '@bbplayer/native'
 import * as Expo from 'expo'
 import * as DocumentPicker from 'expo-document-picker'
+import { Directory, File, Paths } from 'expo-file-system'
 import { useRouter } from 'expo-router'
+import * as Sharing from 'expo-sharing'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, View } from 'react-native'
 import {
 	Appbar,
 	Divider,
@@ -117,13 +119,49 @@ export default function BackupSettingsPage() {
 		setIsExporting(true)
 		try {
 			const uri = await createBackup()
-			const downloadsUri = exportBackupToDownloads(
-				uri,
-				`backup-${Date.now()}.zip`,
-				'application/zip',
-			)
-			if (!downloadsUri) throw new Error('无法写入文件')
-			toast.success('已导出到下载目录/bbplayer-backup')
+			const fileName = `bbplayer-backup-${Date.now()}.zip`
+			if (Platform.OS === 'ios') {
+				const cacheDir = new Directory(Paths.cache)
+				// 清理历史导出的临时 zip 文件
+				try {
+					for (const entry of cacheDir.list()) {
+						if (
+							entry instanceof File &&
+							entry.name.startsWith('bbplayer-backup-') &&
+							entry.name.endsWith('.zip')
+						) {
+							entry.delete()
+						}
+					}
+				} catch {
+					// ignore cleanup errors
+				}
+				const sourceFile = new File(uri)
+				const exportFile = new File(cacheDir, fileName)
+				if (exportFile.exists) {
+					exportFile.delete()
+				}
+				await sourceFile.copy(exportFile)
+
+				const canShare = await Sharing.isAvailableAsync()
+				if (!canShare) {
+					throw new Error('当前设备不支持系统文件分享导出')
+				}
+				await Sharing.shareAsync(exportFile.uri, {
+					mimeType: 'application/zip',
+					UTI: 'public.zip-archive',
+					dialogTitle: '导出 BBPlayer 配置文件',
+				})
+				toast.success('已生成备份文件，可通过“存储到文件”保存')
+			} else {
+				const downloadsUri = exportBackupToDownloads(
+					uri,
+					fileName,
+					'application/zip',
+				)
+				if (!downloadsUri) throw new Error('无法写入文件')
+				toast.success('已导出到下载目录/bbplayer-backup')
+			}
 		} catch (error) {
 			toastAndLogError('导出失败', error, 'UI.Settings.Backup')
 		} finally {
@@ -137,7 +175,9 @@ export default function BackupSettingsPage() {
 		isImportingRef.current = true
 		setIsImporting(true)
 		try {
-			const result = await DocumentPicker.getDocumentAsync()
+			const result = await DocumentPicker.getDocumentAsync({
+				copyToCacheDirectory: true,
+			})
 			const file = result.canceled ? undefined : result.assets?.[0]
 			if (!file) return
 			await restoreBackup(file.uri)

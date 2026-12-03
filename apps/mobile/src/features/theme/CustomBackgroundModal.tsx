@@ -10,10 +10,13 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import {
 	cleanupUnusedCustomBackgroundFiles,
 	pickImageFromAlbum,
+	resolveCustomBackgroundUri,
 	saveCustomBackgroundFile,
 } from '@/lib/theme/customBackground'
 import { extractTabBackgroundPrimaryColor } from '@/lib/theme/tabBackgroundColor'
 import toast from '@/utils/toast'
+
+import ImageCropModal from './ImageCropModal'
 
 interface CustomBackgroundModalProps {
 	visible: boolean
@@ -49,23 +52,47 @@ export default function CustomBackgroundModal({
 		library: null,
 		my: null,
 	})
+	const [clearedSlots, setClearedSlots] = useState<Record<TabSlot, boolean>>({
+		search: false,
+		library: false,
+		my: false,
+	})
 	const [pickedUnified, setPickedUnified] = useState<string | null>(null)
+	const [clearedUnified, setClearedUnified] = useState(false)
 	const [saving, setSaving] = useState(false)
 	const [picking, setPicking] = useState(false)
+	const [cropPending, setCropPending] = useState<{
+		uri: string
+		target: TabSlot | 'unified'
+	} | null>(null)
 
 	useEffect(() => {
 		if (!visible) return
 		setSeparateTabs(settings.customBackgroundSeparateTabs ?? true)
 		setTabBgThemeColor(settings.enableTabBackgroundThemeColor ?? false)
 		setPickedSlots({ search: null, library: null, my: null })
+		setClearedSlots({ search: false, library: false, my: false })
 		setPickedUnified(null)
+		setClearedUnified(false)
 		setSaving(false)
 		setPicking(false)
+		setCropPending(null)
 	}, [
 		visible,
 		settings.customBackgroundSeparateTabs,
 		settings.enableTabBackgroundThemeColor,
 	])
+
+	const existingSlotUris: Record<TabSlot, string | null> = {
+		search: resolveCustomBackgroundUri(settings.customBackgroundSearch),
+		library: resolveCustomBackgroundUri(settings.customBackgroundLibrary),
+		my: resolveCustomBackgroundUri(settings.customBackgroundMy),
+	}
+	const existingUnifiedUri = resolveCustomBackgroundUri(
+		settings.customBackgroundSearch ??
+			settings.customBackgroundLibrary ??
+			settings.customBackgroundMy,
+	)
 
 	const handlePickSlot = async (slot: TabSlot) => {
 		if (picking || saving) return
@@ -73,7 +100,7 @@ export default function CustomBackgroundModal({
 		try {
 			const uri = await pickImageFromAlbum()
 			if (uri) {
-				setPickedSlots((prev) => ({ ...prev, [slot]: uri }))
+				setCropPending({ uri, target: slot })
 			}
 		} catch {
 			toast.error('从相册读取图片失败，请重试')
@@ -88,7 +115,7 @@ export default function CustomBackgroundModal({
 		try {
 			const uri = await pickImageFromAlbum()
 			if (uri) {
-				setPickedUnified(uri)
+				setCropPending({ uri, target: 'unified' })
 			}
 		} catch {
 			toast.error('从相册读取图片失败，请重试')
@@ -97,37 +124,52 @@ export default function CustomBackgroundModal({
 		}
 	}
 
+	const handleCropConfirm = (croppedUri: string) => {
+		if (!cropPending) return
+		if (cropPending.target === 'unified') {
+			setPickedUnified(croppedUri)
+			setClearedUnified(false)
+		} else {
+			const slot = cropPending.target
+			setPickedSlots((prev) => ({ ...prev, [slot]: croppedUri }))
+			setClearedSlots((prev) => ({ ...prev, [slot]: false }))
+		}
+		setCropPending(null)
+	}
+
 	const handleConfirm = async () => {
 		if (saving) return
 
 		const switchChanged =
-			tabBgThemeColor !== (settings.enableTabBackgroundThemeColor ?? false)
-		const hasExistingBg = Boolean(
-			settings.customBackgroundSearch ||
-			settings.customBackgroundLibrary ||
-			settings.customBackgroundMy,
-		)
+			tabBgThemeColor !== (settings.enableTabBackgroundThemeColor ?? false) ||
+			separateTabs !== (settings.customBackgroundSeparateTabs ?? true)
 
 		if (separateTabs) {
-			const hasAnyPicked = Boolean(
-				pickedSlots.search || pickedSlots.library || pickedSlots.my,
+			const willHaveSearch = Boolean(
+				pickedSlots.search ||
+				(!clearedSlots.search && settings.customBackgroundSearch),
 			)
-			if (!hasAnyPicked) {
-				if (switchChanged || hasExistingBg) {
+			const willHaveLibrary = Boolean(
+				pickedSlots.library ||
+				(!clearedSlots.library && settings.customBackgroundLibrary),
+			)
+			const willHaveMy = Boolean(
+				pickedSlots.my || (!clearedSlots.my && settings.customBackgroundMy),
+			)
+			const hasAnyCleared =
+				clearedSlots.search || clearedSlots.library || clearedSlots.my
+
+			if (!willHaveSearch && !willHaveLibrary && !willHaveMy) {
+				if (hasAnyCleared || switchChanged) {
 					setSettings({
 						customBackgroundSeparateTabs: true,
+						customBackgroundSearch: null,
+						customBackgroundLibrary: null,
+						customBackgroundMy: null,
 						enableTabBackgroundThemeColor: tabBgThemeColor,
 					})
-					if (tabBgThemeColor) {
-						for (const file of [
-							settings.customBackgroundSearch,
-							settings.customBackgroundLibrary,
-							settings.customBackgroundMy,
-						]) {
-							if (file) void extractTabBackgroundPrimaryColor(file)
-						}
-					}
-					toast.success('背景设置已更新')
+					cleanupUnusedCustomBackgroundFiles([])
+					toast.info('已清除自定义背景图片')
 					onDismiss()
 					return
 				}
@@ -139,13 +181,19 @@ export default function CustomBackgroundModal({
 			try {
 				const nextSearch = pickedSlots.search
 					? await saveCustomBackgroundFile(pickedSlots.search, 'search')
-					: (settings.customBackgroundSearch ?? null)
+					: clearedSlots.search
+						? null
+						: (settings.customBackgroundSearch ?? null)
 				const nextLibrary = pickedSlots.library
 					? await saveCustomBackgroundFile(pickedSlots.library, 'library')
-					: (settings.customBackgroundLibrary ?? null)
+					: clearedSlots.library
+						? null
+						: (settings.customBackgroundLibrary ?? null)
 				const nextMy = pickedSlots.my
 					? await saveCustomBackgroundFile(pickedSlots.my, 'my')
-					: (settings.customBackgroundMy ?? null)
+					: clearedSlots.my
+						? null
+						: (settings.customBackgroundMy ?? null)
 
 				setSettings({
 					customBackgroundSeparateTabs: true,
@@ -168,18 +216,26 @@ export default function CustomBackgroundModal({
 				setSaving(false)
 			}
 		} else {
-			if (!pickedUnified) {
-				if (switchChanged || hasExistingBg) {
+			const existingUnifiedFile =
+				settings.customBackgroundSearch ??
+				settings.customBackgroundLibrary ??
+				settings.customBackgroundMy ??
+				null
+			const willHaveUnified = Boolean(
+				pickedUnified || (!clearedUnified && existingUnifiedFile),
+			)
+
+			if (!willHaveUnified) {
+				if (clearedUnified || switchChanged) {
 					setSettings({
 						customBackgroundSeparateTabs: false,
+						customBackgroundSearch: null,
+						customBackgroundLibrary: null,
+						customBackgroundMy: null,
 						enableTabBackgroundThemeColor: tabBgThemeColor,
 					})
-					if (tabBgThemeColor && settings.customBackgroundSearch) {
-						void extractTabBackgroundPrimaryColor(
-							settings.customBackgroundSearch,
-						)
-					}
-					toast.success('背景设置已更新')
+					cleanupUnusedCustomBackgroundFiles([])
+					toast.info('已清除自定义背景图片')
 					onDismiss()
 					return
 				}
@@ -189,10 +245,9 @@ export default function CustomBackgroundModal({
 
 			setSaving(true)
 			try {
-				const unifiedFileName = await saveCustomBackgroundFile(
-					pickedUnified,
-					'unified',
-				)
+				const unifiedFileName = pickedUnified
+					? await saveCustomBackgroundFile(pickedUnified, 'unified')
+					: existingUnifiedFile
 				setSettings({
 					customBackgroundSeparateTabs: false,
 					customBackgroundSearch: unifiedFileName,
@@ -201,7 +256,7 @@ export default function CustomBackgroundModal({
 					enableTabBackgroundThemeColor: tabBgThemeColor,
 				})
 				cleanupUnusedCustomBackgroundFiles([unifiedFileName])
-				if (tabBgThemeColor) {
+				if (tabBgThemeColor && unifiedFileName) {
 					void extractTabBackgroundPrimaryColor(unifiedFileName)
 				}
 				toast.success('自定义背景图片已应用到全部主页')
@@ -214,208 +269,232 @@ export default function CustomBackgroundModal({
 		}
 	}
 
+	const unifiedDisplayUri =
+		pickedUnified ?? (clearedUnified ? null : existingUnifiedUri)
+
 	return (
-		<Portal>
-			<AnimatedModalOverlay
-				visible={visible}
-				onDismiss={() => {
-					if (!saving) onDismiss()
-				}}
-			>
-				<Dialog.Title>选择背景图片</Dialog.Title>
-				<Dialog.Content style={styles.contentWrapper}>
-					<ScrollView
-						showsVerticalScrollIndicator={false}
-						bounces={false}
-						contentContainerStyle={styles.content}
-					>
-						<View style={styles.switchRow}>
-							<View style={styles.switchTextWrap}>
-								<Text
-									variant='titleSmall'
-									style={styles.switchTitle}
-								>
-									独立主页背景
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={[
-										styles.switchDesc,
-										{ color: colors.onSurfaceVariant },
-									]}
-								>
-									分别为「搜索」、「音乐库」和「我的」设置不同的专属背景图；关闭后统一使用同一张背景图
-								</Text>
+		<>
+			<Portal>
+				<AnimatedModalOverlay
+					visible={visible}
+					onDismiss={() => {
+						if (!saving) onDismiss()
+					}}
+				>
+					<Dialog.Title>选择背景图片</Dialog.Title>
+					<Dialog.Content style={styles.contentWrapper}>
+						<ScrollView
+							showsVerticalScrollIndicator={false}
+							bounces={false}
+							contentContainerStyle={styles.content}
+						>
+							<View style={styles.switchRow}>
+								<View style={styles.switchTextWrap}>
+									<Text
+										variant='titleSmall'
+										style={styles.switchTitle}
+									>
+										独立主页背景
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={[
+											styles.switchDesc,
+											{ color: colors.onSurfaceVariant },
+										]}
+									>
+										分别为「搜索」、「音乐库」和「我的」设置不同的专属背景图；关闭后统一使用同一张背景图
+									</Text>
+								</View>
+								<UniversalSwitch
+									value={separateTabs}
+									onValueChange={setSeparateTabs}
+									testID='custom-bg-separate-switch'
+								/>
 							</View>
-							<UniversalSwitch
-								value={separateTabs}
-								onValueChange={setSeparateTabs}
-								testID='custom-bg-separate-switch'
-							/>
-						</View>
 
-						<View style={styles.switchRow}>
-							<View style={styles.switchTextWrap}>
-								<Text
-									variant='titleSmall'
-									style={styles.switchTitle}
-								>
-									主页背景取色
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={[
-										styles.switchDesc,
-										{ color: colors.onSurfaceVariant },
-									]}
-								>
-									开启后，「搜索」、「音乐库」、「我的」及底部导航栏、悬浮播放器将自动提取当前页背景图的主色调作为主题色，其他界面仍保持自定义主题色
-								</Text>
+							<View style={styles.switchRow}>
+								<View style={styles.switchTextWrap}>
+									<Text
+										variant='titleSmall'
+										style={styles.switchTitle}
+									>
+										主页背景取色
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={[
+											styles.switchDesc,
+											{ color: colors.onSurfaceVariant },
+										]}
+									>
+										开启后，「搜索」、「音乐库」、「我的」及底部导航栏、悬浮播放器将自动提取当前页背景图的主色调作为主题色，其他界面仍保持自定义主题色
+									</Text>
+								</View>
+								<UniversalSwitch
+									value={tabBgThemeColor}
+									onValueChange={setTabBgThemeColor}
+									testID='custom-bg-theme-color-switch'
+								/>
 							</View>
-							<UniversalSwitch
-								value={tabBgThemeColor}
-								onValueChange={setTabBgThemeColor}
-								testID='custom-bg-theme-color-switch'
-							/>
-						</View>
 
-						{separateTabs ? (
-							<View style={styles.threeGrid}>
-								{TAB_SLOTS.map(({ key, label }) => {
-									const uri = pickedSlots[key]
-									return (
-										<View
-											key={key}
-											style={styles.slotColumn}
-										>
-											<Pressable
-												accessibilityRole='button'
-												accessibilityLabel={`选择${label}界面背景图片`}
-												onPress={() => void handlePickSlot(key)}
-												style={({ pressed }) => [
-													styles.pickerBox,
-													{
-														backgroundColor: colors.elevation.level2,
-														borderColor: uri
-															? colors.primary
-															: colors.outlineVariant,
-														opacity: pressed ? 0.8 : 1,
-													},
-												]}
+							{separateTabs ? (
+								<View style={styles.threeGrid}>
+									{TAB_SLOTS.map(({ key, label }) => {
+										const uri =
+											pickedSlots[key] ??
+											(clearedSlots[key] ? null : existingSlotUris[key])
+										return (
+											<View
+												key={key}
+												style={styles.slotColumn}
 											>
-												{uri ? (
-													<>
-														<Image
-															source={{ uri }}
-															style={StyleSheet.absoluteFill}
-															contentFit='cover'
-														/>
-														<Pressable
-															hitSlop={8}
-															style={styles.clearBadge}
-															onPress={(e) => {
-																e.stopPropagation()
-																setPickedSlots((prev) => ({
-																	...prev,
-																	[key]: null,
-																}))
-															}}
-														>
-															<Icon
-																source='close'
-																size={14}
-																color='#FFFFFF'
+												<Pressable
+													accessibilityRole='button'
+													accessibilityLabel={`选择${label}界面背景图片`}
+													onPress={() => void handlePickSlot(key)}
+													style={({ pressed }) => [
+														styles.pickerBox,
+														{
+															backgroundColor: colors.elevation.level2,
+															borderColor: uri
+																? colors.primary
+																: colors.outlineVariant,
+															opacity: pressed ? 0.8 : 1,
+														},
+													]}
+												>
+													{uri ? (
+														<>
+															<Image
+																source={{ uri }}
+																style={StyleSheet.absoluteFill}
+																contentFit='cover'
 															/>
-														</Pressable>
-													</>
-												) : (
-													<Icon
-														source='plus'
-														size={28}
-														color={colors.onSurfaceVariant}
-													/>
-												)}
-											</Pressable>
-											<Text
-												variant='bodyMedium'
-												style={[styles.slotLabel, { color: colors.onSurface }]}
-											>
-												{label}
-											</Text>
-										</View>
-									)
-								})}
-							</View>
-						) : (
-							<View style={styles.singleContainer}>
-								<Pressable
-									accessibilityRole='button'
-									accessibilityLabel='选择全局主页背景图片'
-									onPress={() => void handlePickUnified()}
-									style={({ pressed }) => [
-										styles.singlePickerBox,
-										{
-											backgroundColor: colors.elevation.level2,
-											borderColor: pickedUnified
-												? colors.primary
-												: colors.outlineVariant,
-											opacity: pressed ? 0.8 : 1,
-										},
-									]}
-								>
-									{pickedUnified ? (
-										<>
-											<Image
-												source={{ uri: pickedUnified }}
-												style={StyleSheet.absoluteFill}
-												contentFit='cover'
-											/>
-											<Pressable
-												hitSlop={8}
-												style={styles.clearBadge}
-												onPress={(e) => {
-													e.stopPropagation()
-													setPickedUnified(null)
-												}}
-											>
-												<Icon
-													source='close'
-													size={14}
-													color='#FFFFFF'
+															<Pressable
+																hitSlop={8}
+																style={styles.clearBadge}
+																onPress={(e) => {
+																	e.stopPropagation()
+																	setPickedSlots((prev) => ({
+																		...prev,
+																		[key]: null,
+																	}))
+																	setClearedSlots((prev) => ({
+																		...prev,
+																		[key]: true,
+																	}))
+																}}
+															>
+																<Icon
+																	source='close'
+																	size={14}
+																	color='#FFFFFF'
+																/>
+															</Pressable>
+														</>
+													) : (
+														<Icon
+															source='plus'
+															size={26}
+															color={colors.onSurfaceVariant}
+														/>
+													)}
+												</Pressable>
+												<Text
+													variant='bodyMedium'
+													style={[
+														styles.slotLabel,
+														{ color: colors.onSurface },
+													]}
+												>
+													{label}
+												</Text>
+											</View>
+										)
+									})}
+								</View>
+							) : (
+								<View style={styles.singleContainer}>
+									<Pressable
+										accessibilityRole='button'
+										accessibilityLabel='选择全局主页背景图片'
+										onPress={() => void handlePickUnified()}
+										style={({ pressed }) => [
+											styles.singlePickerBox,
+											{
+												backgroundColor: colors.elevation.level2,
+												borderColor: unifiedDisplayUri
+													? colors.primary
+													: colors.outlineVariant,
+												opacity: pressed ? 0.8 : 1,
+											},
+										]}
+									>
+										{unifiedDisplayUri ? (
+											<>
+												<Image
+													source={{ uri: unifiedDisplayUri }}
+													style={StyleSheet.absoluteFill}
+													contentFit='cover'
 												/>
-											</Pressable>
-										</>
-									) : (
-										<Icon
-											source='plus'
-											size={32}
-											color={colors.onSurfaceVariant}
-										/>
-									)}
-								</Pressable>
-							</View>
-						)}
-					</ScrollView>
-				</Dialog.Content>
-				<Dialog.Actions style={styles.actions}>
-					<Button
-						mode='outlined'
-						disabled={saving}
-						onPress={onDismiss}
-					>
-						取消
-					</Button>
-					<Button
-						mode='contained'
-						loading={saving}
-						disabled={saving}
-						onPress={() => void handleConfirm()}
-					>
-						确认
-					</Button>
-				</Dialog.Actions>
-			</AnimatedModalOverlay>
-		</Portal>
+												<Pressable
+													hitSlop={8}
+													style={styles.clearBadge}
+													onPress={(e) => {
+														e.stopPropagation()
+														setPickedUnified(null)
+														setClearedUnified(true)
+													}}
+												>
+													<Icon
+														source='close'
+														size={14}
+														color='#FFFFFF'
+													/>
+												</Pressable>
+											</>
+										) : (
+											<Icon
+												source='plus'
+												size={30}
+												color={colors.onSurfaceVariant}
+											/>
+										)}
+									</Pressable>
+								</View>
+							)}
+						</ScrollView>
+					</Dialog.Content>
+					<Dialog.Actions style={styles.actions}>
+						<Button
+							mode='outlined'
+							disabled={saving}
+							onPress={onDismiss}
+						>
+							取消
+						</Button>
+						<Button
+							mode='contained'
+							loading={saving}
+							disabled={saving}
+							onPress={() => void handleConfirm()}
+						>
+							确认
+						</Button>
+					</Dialog.Actions>
+				</AnimatedModalOverlay>
+			</Portal>
+
+			<ImageCropModal
+				visible={cropPending !== null}
+				imageUri={cropPending?.uri ?? null}
+				mode='background'
+				title='裁剪背景图片'
+				onCancel={() => setCropPending(null)}
+				onConfirm={handleCropConfirm}
+			/>
+		</>
 	)
 }
 
@@ -456,8 +535,8 @@ const styles = StyleSheet.create({
 	},
 	pickerBox: {
 		width: '100%',
-		aspectRatio: 0.62,
-		borderRadius: 16,
+		aspectRatio: 1.05,
+		borderRadius: 14,
 		borderWidth: 1.5,
 		alignItems: 'center',
 		justifyContent: 'center',
@@ -470,11 +549,11 @@ const styles = StyleSheet.create({
 	singleContainer: {
 		alignItems: 'center',
 		justifyContent: 'center',
-		paddingVertical: 6,
+		paddingVertical: 8,
 	},
 	singlePickerBox: {
-		width: 112,
-		height: 180,
+		width: 128,
+		height: 128,
 		borderRadius: 16,
 		borderWidth: 1.5,
 		alignItems: 'center',

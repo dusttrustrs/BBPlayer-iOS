@@ -1,9 +1,39 @@
-import { requireNativeView } from 'expo'
+import { requireNativeModule, requireNativeView } from 'expo'
 import { createElement } from 'react'
 import { Platform, type ColorValue, type ViewProps } from 'react-native'
 
 export const isNativeLyricsViewSupported =
 	Platform.OS === 'ios' || Platform.OS === 'android'
+
+interface LyricsNativeModuleShape {
+	cropImage?: (
+		uri: string,
+		normX: number,
+		normY: number,
+		normW: number,
+		normH: number,
+	) => Promise<string | null>
+}
+
+export async function cropNativeImage(
+	uri: string,
+	normX: number,
+	normY: number,
+	normW: number,
+	normH: number,
+): Promise<string | null> {
+	if (Platform.OS !== 'ios') return uri
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (typeof mod?.cropImage === 'function') {
+			return await mod.cropImage(uri, normX, normY, normW, normH)
+		}
+	} catch {
+		// fall back to original uri
+	}
+	return uri
+}
 
 export interface NativeLyricSpan {
 	text: string
