@@ -216,7 +216,7 @@ pnpm lint && pnpm type-check              # 提交前检查
 - 感谢上游项目 [bbplayer-app/BBPlayer](https://github.com/bbplayer-app/BBPlayer) 及其原作者团队带来的优秀设计与持续更新！
 - BBPlayer 的许多功能和设计也受到了这些项目的启发：
   - [AzusaPlayer](https://github.com/lovegaoshi/azusa-player-mobile)
-  - [HanversionOvO/BiliMusic](https://github.com/HanversionOvO/BiliMusic)
+  - [NaivG/BiliMusic](https://github.com/NaivG/bilimusic)
   - [BiliSound](https://github.com/bilisound/client-mobile)
   - [Salt Player](https://github.com/Moriafly/SaltPlayerSource)
   - [Spotify](https://spotify.com)
