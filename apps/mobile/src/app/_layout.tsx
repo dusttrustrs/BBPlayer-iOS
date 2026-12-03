@@ -20,6 +20,7 @@ import AnimatedBootSplash from '@/components/AnimatedBootSplash'
 import { alert } from '@/components/modals/AlertModal'
 import { CommentImageViewerModal } from '@/components/modals/CommentImageViewerModal'
 import PlayerQueueModal from '@/components/modals/PlayerQueueModal'
+import PlayerQueueThemeScope from '@/components/modals/PlayerQueueThemeScope'
 import NowPlayingBar from '@/components/NowPlayingBar'
 import AppProviders from '@/components/providers'
 import { useFeatureTracking } from '@/hooks/analytics/useFeatureTracking'
@@ -465,7 +466,9 @@ function RootLayout() {
 					</Stack>
 				) : null}
 				<Toaster />
-				<PlayerQueueModal />
+				<PlayerQueueThemeScope>
+					<PlayerQueueModal />
+				</PlayerQueueThemeScope>
 				<CommentImageViewerModal />
 				<NowPlayingBar />
 			</AppProviders>

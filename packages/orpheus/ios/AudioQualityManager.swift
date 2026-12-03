@@ -311,11 +311,18 @@ final class AudioQualityManager {
             let safeBackup = candidatesByKey["high"]?.url ?? candidatesByKey["standard"]?.url ?? durlFallback
             let backupMirrors = chosen.backups.filter { !$0.isEmpty && $0 != chosen.url && !isMcdnUrl($0) }
             var uniqueBackups: [String] = []
+            var seenHosts = Set<String>([host.lowercased()])
+            // 优先选一个不同 CDN 主机的备份节点（最多 1 个），避免慢节点串行重试拖慢首播
             for mirror in backupMirrors {
-                if !uniqueBackups.contains(mirror) {
+                let mirrorHost = URL(string: mirror)?.host?.lowercased() ?? ""
+                if !mirrorHost.isEmpty && !seenHosts.contains(mirrorHost) {
+                    seenHosts.insert(mirrorHost)
                     uniqueBackups.append(mirror)
+                    break
                 }
-                if uniqueBackups.count >= 2 { break }
+            }
+            if uniqueBackups.isEmpty, let firstMirror = backupMirrors.first {
+                uniqueBackups.append(firstMirror)
             }
 
             lock.lock()
@@ -389,8 +396,13 @@ final class AudioQualityManager {
     private func pickPreferredCdnUrl(primary: String, backups: [String]) -> String {
         let urls = [primary] + backups
         let regular = urls.filter { !isMcdnUrl($0) }
+        // 进一步优先选择稳定的 upos CDN 镜像（避免 bcache/慢边缘节点）
+        let uposFirst = regular.first { url in
+            let host = URL(string: url)?.host?.lowercased() ?? ""
+            return host.hasPrefix("upos-") && host.hasSuffix(".bilivideo.com")
+        }
         let preference = GeneralStorage.shared.preferredBilibiliCdn
-        guard preference != "auto" else { return regular.first ?? primary }
+        guard preference != "auto" else { return uposFirst ?? regular.first ?? primary }
         return regular.first { url in
             let host = URL(string: url)?.host?.lowercased() ?? ""
             switch preference {
@@ -402,14 +414,28 @@ final class AudioQualityManager {
                 (host.hasPrefix("upos-sz-mirrorhw") || host.hasPrefix("upos-sz-mirror08") || host == "upos-tf-all-hw.bilivideo.com")
             default: return false
             }
-        } ?? regular.first ?? primary
+        } ?? uposFirst ?? regular.first ?? primary
     }
 
     private func isMcdnUrl(_ url: String) -> Bool {
         guard let components = URLComponents(string: url) else { return false }
         let host = components.host?.lowercased() ?? ""
-        return components.queryItems?.contains { $0.name == "os" && $0.value == "mcdn" } == true ||
-            host.contains("mcdn.bilivideo.")
+        if let queryItems = components.queryItems {
+            for item in queryItems {
+                if item.name == "os", let val = item.value?.lowercased(),
+                   val == "mcdn" || val == "pcdn" || val == "bcache" {
+                    return true
+                }
+            }
+        }
+        if host.contains("mcdn.bilivideo.") || host.hasSuffix(".szbdyd.com") || host.contains("pcdn") {
+            return true
+        }
+        // 过滤纯 IP 直连 PCDN 节点（在移动网络与 iOS 上极易卡顿或超时）
+        if host.range(of: #"^(?:\d{1,3}\.){3}\d{1,3}$"#, options: .regularExpression) != nil || host.contains(":") {
+            return true
+        }
+        return false
     }
 
     // MARK: - Playback Status Debug Info (for playback-status.tsx)

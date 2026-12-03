@@ -467,7 +467,13 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 
 									<Touchable
 										style={styles.nowPlayingBarControlButton}
-										onPress={() => usePlayerQueueSheetStore.getState().open()}
+										onPress={() =>
+											void usePlayerQueueSheetStore.getState().open({
+												overridePrimaryColor: pureWhiteBackground
+													? null
+													: activeTabPrimary,
+											})
+										}
 									>
 										<Icon
 											source='format-list-bulleted'
