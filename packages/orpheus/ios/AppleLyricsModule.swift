@@ -1,0 +1,107 @@
+import UIKit
+import ExpoModulesCore
+
+struct AppleLyricSpanRecord: Record {
+    @Field var text: String = ""
+    @Field var startTime: Double = 0.0
+    @Field var endTime: Double = 0.0
+}
+
+struct AppleLyricLineRecord: Record {
+    @Field var startTime: Double = 0.0
+    @Field var endTime: Double = 0.0
+    @Field var content: String = ""
+    @Field var subText: String? = nil
+    @Field var spans: [AppleLyricSpanRecord] = []
+
+    func toLineData() -> AppleLyricLineData {
+        let trimmedSub = subText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveSub = (trimmedSub?.isEmpty == false) ? subText : nil
+
+        if spans.isEmpty {
+            return AppleLyricLineData(
+                startMs: Int64(startTime),
+                endMs: Int64(endTime),
+                text: content,
+                subText: effectiveSub,
+                spans: []
+            )
+        }
+
+        // 逐字行的正文直接由 span 拼接，保证 UTF-16 字符下标和 span 一一对应（与上游 LyricsViewModule.kt 一致）
+        var cursor = 0
+        var spanData: [AppleLyricSpanData] = []
+        spanData.reserveCapacity(spans.count)
+        var joinedText = ""
+        for span in spans {
+            let start = cursor
+            cursor += (span.text as NSString).length
+            joinedText.append(span.text)
+            spanData.append(
+                AppleLyricSpanData(
+                    text: span.text,
+                    startMs: Int64(span.startTime),
+                    endMs: Int64(span.endTime),
+                    charStart: start,
+                    charEnd: cursor
+                )
+            )
+        }
+
+        return AppleLyricLineData(
+            startMs: Int64(startTime),
+            endMs: Int64(endTime),
+            text: joinedText,
+            subText: effectiveSub,
+            spans: spanData
+        )
+    }
+}
+
+public class BBPlayerLyricsViewModule: Module {
+    public func definition() -> ModuleDefinition {
+        Name("BBPlayerLyricsView")
+
+        View(AppleLyricsView.self) {
+            Prop("lines") { (view: AppleLyricsView, lines: [AppleLyricLineRecord]?) in
+                view.setLines((lines ?? []).map { $0.toLineData() })
+            }
+
+            // 单位秒，含义与 JS 侧的 userOffset 一致：显示时间 = 播放进度 - offset
+            Prop("offset") { (view: AppleLyricsView, offset: Double?) in
+                view.setOffsetSeconds(offset ?? 0.0)
+            }
+
+            Prop("paused") { (view: AppleLyricsView, paused: Bool?) in
+                view.setPaused(paused ?? false)
+            }
+
+            Prop("color") { (view: AppleLyricsView, color: UIColor?) in
+                view.setLyricColor(color ?? .white)
+            }
+
+            // "plus" 为 Apple Music 的叠加混合，只适合深色背景
+            Prop("blendMode") { (view: AppleLyricsView, blendMode: String?) in
+                view.setBlendMode(blendMode ?? "normal")
+            }
+
+            Prop("fontSize") { (view: AppleLyricsView, fontSize: Double?) in
+                view.setFontSize(fontSize ?? 0.0)
+            }
+
+            Prop("fadeTop") { (view: AppleLyricsView, value: Double?) in
+                view.setFadeTop(value ?? 60.0)
+            }
+
+            Prop("fadeBottom") { (view: AppleLyricsView, value: Double?) in
+                view.setFadeBottom(value ?? 60.0)
+            }
+
+            Prop("bottomInset") { (view: AppleLyricsView, value: Double?) in
+                view.setBottomInset(value ?? 0.0)
+            }
+
+            Events("onLinePress", "onBackgroundPress")
+        }
+    }
+}

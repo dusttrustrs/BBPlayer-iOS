@@ -1,3 +1,8 @@
+import {
+	isNativeLyricsViewSupported,
+	NativeLyricsView,
+	type NativeLyricLine,
+} from '@bbplayer/orpheus'
 import { parseAndMergeLyrics, type LyricLine } from '@bbplayer/splash'
 import MaskedView from '@react-native-masked-view/masked-view'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -29,15 +34,38 @@ import { queryClient } from '@/lib/config/queryClient'
 import lyricService from '@/lib/services/lyricService'
 import { toastAndLogError } from '@/utils/error-handling'
 
-import {
-	AppleMusicInterludeDots,
-	AppleMusicLyricLineItem,
-	computeInterludeGapMs,
-} from './AppleMusicLyricItem'
 import { ModernLyricLineItem } from './LyricLineItem'
 import { LyricsControlOverlay } from './LyricsControlOverlay'
 import { LyricsOffsetControl } from './LyricsOffsetControl'
 import { LyricSourcePicker } from './LyricSourcePicker'
+
+function buildNativeLines(
+	lines: LyricLine[],
+	preferredLyricType: 'translation' | 'romaji',
+	enableVerbatimLyrics: boolean,
+): NativeLyricLine[] {
+	return lines.map((line) => {
+		const subText =
+			preferredLyricType === 'romaji'
+				? line.romaji || line.translation || line.translations?.[0]
+				: line.translation || line.romaji || line.translations?.[0]
+
+		return {
+			startTime: line.startTime,
+			endTime: line.endTime,
+			content: line.content,
+			subText,
+			spans:
+				enableVerbatimLyrics && line.isDynamic
+					? line.spans.map((span) => ({
+							text: span.text,
+							startTime: span.startTime,
+							endTime: span.endTime,
+						}))
+					: [],
+		}
+	})
+}
 
 const Lyrics = memo(function Lyrics({
 	currentIndex,
@@ -65,26 +93,27 @@ const Lyrics = memo(function Lyrics({
 	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
-	const enableAppleStyleLyrics = useAppStore(
-		(state) => state.settings.enableAppleStyleLyrics ?? true,
+	const pureWhiteBackground = useAppStore(
+		(state) => state.settings.pureWhiteBackground,
+	)
+	const useNativeLyrics = useAppStore(
+		(state) =>
+			isNativeLyricsViewSupported &&
+			(state.settings.enableAppleStyleLyrics ?? true),
 	)
 
 	const scrollToIndex = useCallback(
 		(index: number, animated = true) => {
 			const y = itemLayoutsRef.current[index]
 			if (y !== undefined && scrollViewRef.current) {
-				const anchorRatio = splitMode
-					? 0.25
-					: enableAppleStyleLyrics
-						? 0.26
-						: 0.18
+				const anchorRatio = splitMode ? 0.25 : 0.18
 				scrollViewRef.current.scrollTo({
 					y: Math.max(0, y - windowHeight * anchorRatio),
 					animated,
 				})
 			}
 		},
-		[windowHeight, splitMode, enableAppleStyleLyrics],
+		[windowHeight, splitMode],
 	)
 
 	const [offsetMenuVisible, setOffsetMenuVisible] = useState(false)
@@ -184,7 +213,6 @@ const Lyrics = memo(function Lyrics({
 
 	const {
 		currentLyricIndex,
-		isUserScrolling,
 		onUserScrollEnd,
 		onUserScrollStart,
 		handleJumpToLyric,
@@ -192,8 +220,20 @@ const Lyrics = memo(function Lyrics({
 		syncableLyrics,
 		scrollToIndex,
 		-tempOffset,
-		currentIndex === 1,
+		currentIndex === 1 && !useNativeLyrics,
 		adjustedCurrentTime,
+	)
+
+	const nativeLines = useMemo(
+		() =>
+			useNativeLyrics
+				? buildNativeLines(
+						syncableLyrics,
+						preferredLyricType,
+						enableVerbatimLyrics,
+					)
+				: [],
+		[useNativeLyrics, syncableLyrics, preferredLyricType, enableVerbatimLyrics],
 	)
 
 	const scrollHandler = useAnimatedScrollHandler({
@@ -351,19 +391,10 @@ const Lyrics = memo(function Lyrics({
 				</Animated.ScrollView>
 			)
 		}
-		const useAppleStyle = enableAppleStyleLyrics
+
 		const lyricLines = finalLyrics as (LyricLine & {
 			isPaddingItem?: boolean
 		})[]
-		const interludeDotColor = theme.dark
-			? 'rgba(255, 255, 255, 0.85)'
-			: 'rgba(17, 17, 17, 0.72)'
-		const introGap = useAppleStyle
-			? computeInterludeGapMs(
-					undefined,
-					lyricLines[0]?.isPaddingItem ? undefined : lyricLines[0],
-				)
-			: null
 
 		return (
 			<Animated.ScrollView
@@ -372,25 +403,13 @@ const Lyrics = memo(function Lyrics({
 				contentContainerStyle={{
 					justifyContent: 'center',
 					pointerEvents: offsetMenuVisible ? 'none' : 'auto',
-					paddingTop: useAppleStyle
-						? windowHeight * (splitMode ? 0.12 : 0.15)
-						: splitMode
-							? windowHeight * 0.08
-							: windowHeight * 0.04,
+					paddingTop: splitMode ? windowHeight * 0.08 : windowHeight * 0.04,
 					paddingHorizontal: isTabletPortrait ? 56 : 0,
 				}}
 				showsVerticalScrollIndicator={false}
 				scrollEventThrottle={16}
 				onScroll={scrollHandler}
 			>
-				{introGap ? (
-					<AppleMusicInterludeDots
-						gapStartMs={introGap.startMs}
-						gapEndMs={introGap.endMs}
-						currentTime={adjustedCurrentTime}
-						dotColor={interludeDotColor}
-					/>
-				) : null}
 				{lyricLines.map((item, index) => {
 					if (item.isPaddingItem) {
 						return (
@@ -411,14 +430,6 @@ const Lyrics = memo(function Lyrics({
 						)
 					}
 
-					const nextItem = lyricLines[index + 1]
-					const interludeGap = useAppleStyle
-						? computeInterludeGapMs(
-								item,
-								nextItem?.isPaddingItem ? undefined : nextItem,
-							)
-						: null
-
 					return (
 						<View
 							// oxlint-disable-next-line eslint/react/no-array-index-key -- lyrics might have duplicate start times, index is needed for uniqueness
@@ -427,39 +438,16 @@ const Lyrics = memo(function Lyrics({
 								itemLayoutsRef.current[index] = e.nativeEvent.layout.y
 							}}
 						>
-							{useAppleStyle ? (
-								<AppleMusicLyricLineItem
-									item={item}
-									currentHighlightIndex={currentLyricIndex}
-									index={index}
-									jumpToThisLyric={handleJumpToLyric}
-									onPressBackground={onPressBackground}
-									currentTime={adjustedCurrentTime}
-									enableVerbatimLyrics={enableVerbatimLyrics}
-									preferredLyricType={preferredLyricType}
-									compact={splitMode || isLandscape}
-									isUserScrolling={isUserScrolling}
-								/>
-							) : (
-								<ModernLyricLineItem
-									item={item}
-									currentHighlightIndex={currentLyricIndex}
-									index={index}
-									jumpToThisLyric={handleJumpToLyric}
-									onPressBackground={onPressBackground}
-									currentTime={adjustedCurrentTime}
-									enableVerbatimLyrics={enableVerbatimLyrics}
-									preferredLyricType={preferredLyricType}
-								/>
-							)}
-							{interludeGap ? (
-								<AppleMusicInterludeDots
-									gapStartMs={interludeGap.startMs}
-									gapEndMs={interludeGap.endMs}
-									currentTime={adjustedCurrentTime}
-									dotColor={interludeDotColor}
-								/>
-							) : null}
+							<ModernLyricLineItem
+								item={item}
+								currentHighlightIndex={currentLyricIndex}
+								index={index}
+								jumpToThisLyric={handleJumpToLyric}
+								onPressBackground={onPressBackground}
+								currentTime={adjustedCurrentTime}
+								enableVerbatimLyrics={enableVerbatimLyrics}
+								preferredLyricType={preferredLyricType}
+							/>
 						</View>
 					)
 				})}
@@ -467,64 +455,90 @@ const Lyrics = memo(function Lyrics({
 		)
 	}
 
+	const isDarkLyricsSurface = theme.dark && !pureWhiteBackground
+	const showNativeLyrics =
+		useNativeLyrics && !lyrics.errorMessage && !!lyrics.lrc && !!finalLyrics
+
+	const renderNativeLyrics = () => (
+		<NativeLyricsView
+			style={{ flex: 1, pointerEvents: offsetMenuVisible ? 'none' : 'auto' }}
+			lines={nativeLines}
+			offset={tempOffset}
+			paused={currentIndex !== 1}
+			color={isDarkLyricsSurface ? '#FFFFFF' : '#000000'}
+			blendMode={isDarkLyricsSurface ? 'plus' : 'normal'}
+			fadeTop={60}
+			fadeBottom={60}
+			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}
+			onLinePress={({ nativeEvent }) => {
+				void handleJumpToLyric(nativeEvent.index)
+			}}
+			onBackgroundPress={onPressBackground}
+		/>
+	)
+
 	return (
 		<View
 			style={styles.lyricsContainer}
 			testID='player-lyrics-view'
 		>
 			<View style={styles.lyricsContent}>
-				<MaskedView
-					style={{ flex: 1 }}
-					maskElement={
-						<View
-							style={{ flex: 1 }}
-							pointerEvents='none'
-						>
-							<LinearGradient
-								style={[styles.gradient]}
-								start={{ x: 0, y: 0 }}
-								end={{ x: 0, y: 1 }}
-								colors={['transparent', colors.background]}
-								locations={[0, 1]}
-							/>
-
+				{showNativeLyrics ? (
+					renderNativeLyrics()
+				) : (
+					<MaskedView
+						style={{ flex: 1 }}
+						maskElement={
 							<View
-								style={{
-									flex: 1,
-									backgroundColor: colors.background,
-								}}
-							/>
-
-							{useSimpleFade ? (
+								style={{ flex: 1 }}
+								pointerEvents='none'
+							>
 								<LinearGradient
-									style={styles.gradient}
+									style={[styles.gradient]}
 									start={{ x: 0, y: 0 }}
 									end={{ x: 0, y: 1 }}
-									colors={[colors.background, 'transparent']}
+									colors={['transparent', colors.background]}
 									locations={[0, 1]}
 								/>
-							) : (
-								<>
+
+								<View
+									style={{
+										flex: 1,
+										backgroundColor: colors.background,
+									}}
+								/>
+
+								{useSimpleFade ? (
 									<LinearGradient
-										style={{ height: portraitBottomFadeHeight }}
+										style={styles.gradient}
 										start={{ x: 0, y: 0 }}
 										end={{ x: 0, y: 1 }}
 										colors={[colors.background, 'transparent']}
 										locations={[0, 1]}
 									/>
-									<View
-										style={{
-											height: portraitBottomClearance,
-											backgroundColor: 'transparent',
-										}}
-									/>
-								</>
-							)}
-						</View>
-					}
-				>
-					{renderLyrics()}
-				</MaskedView>
+								) : (
+									<>
+										<LinearGradient
+											style={{ height: portraitBottomFadeHeight }}
+											start={{ x: 0, y: 0 }}
+											end={{ x: 0, y: 1 }}
+											colors={[colors.background, 'transparent']}
+											locations={[0, 1]}
+										/>
+										<View
+											style={{
+												height: portraitBottomClearance,
+												backgroundColor: 'transparent',
+											}}
+										/>
+									</>
+								)}
+							</View>
+						}
+					>
+						{renderLyrics()}
+					</MaskedView>
+				)}
 			</View>
 
 			{/* 播放器控件覆盖层（分栏模式由左侧控制区接管，不再重复渲染） */}
