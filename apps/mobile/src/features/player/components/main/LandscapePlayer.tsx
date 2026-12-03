@@ -14,6 +14,7 @@ import {
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from 'react'
 import {
@@ -34,6 +35,7 @@ import Animated, {
 	interpolate,
 	useAnimatedStyle,
 	useSharedValue,
+	withSequence,
 	withSpring,
 	withTiming,
 } from 'react-native-reanimated'
@@ -44,6 +46,7 @@ import { PlayerCommentsCard } from '@/features/player/components/comments/Player
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
+import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
 import {
@@ -154,6 +157,8 @@ export function LandscapePlayer({
 	imageRef,
 	onPageScroll,
 	externalOpenOffsetSignal,
+	externalTrackSwitchSignal,
+	externalThumbUpBurstSignal,
 }: {
 	pagerRef: RefObject<PagerView | null>
 	index: number
@@ -162,6 +167,8 @@ export function LandscapePlayer({
 	imageRef: ImageRef | null
 	onPageScroll: ComponentProps<typeof AnimatedPagerView>['onPageScroll']
 	externalOpenOffsetSignal?: number
+	externalTrackSwitchSignal?: TrackSwitchRequest | null
+	externalThumbUpBurstSignal?: number
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -313,6 +320,74 @@ export function LandscapePlayer({
 	const displayPrevTrack = frozenPrevTrack ?? prevTrack
 	const hasNext = Boolean(displayNextTrack)
 	const hasPrev = Boolean(displayPrevTrack)
+
+	const lastHandledSwitchSeqRef = useRef(0)
+	useEffect(() => {
+		if (
+			!externalTrackSwitchSignal ||
+			externalTrackSwitchSignal.seq <= lastHandledSwitchSeqRef.current
+		) {
+			return
+		}
+		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		if (isTransitioning.value) return
+
+		const targetDistance = Math.max(1, viewportHeightSV.value)
+		if (externalTrackSwitchSignal.direction === 'prev') {
+			if (hasPrev) {
+				isTransitioning.set(true)
+				swipeTranslateY.set(
+					withTiming(
+						targetDistance,
+						{ duration: 240, easing: Easing.out(Easing.cubic) },
+						(finished) => {
+							if (finished) {
+								scheduleOnRN(triggerSkipPrevious)
+							}
+						},
+					),
+				)
+			} else {
+				swipeTranslateY.set(
+					withSequence(
+						withTiming(36, { duration: 110, easing: Easing.out(Easing.cubic) }),
+						withSpring(0, { damping: 16, stiffness: 160 }),
+					),
+				)
+				handleSkipPrevious()
+			}
+		} else if (hasNext) {
+			isTransitioning.set(true)
+			swipeTranslateY.set(
+				withTiming(
+					-targetDistance,
+					{ duration: 240, easing: Easing.out(Easing.cubic) },
+					(finished) => {
+						if (finished) {
+							scheduleOnRN(triggerSkipNext)
+						}
+					},
+				),
+			)
+		} else {
+			swipeTranslateY.set(
+				withSequence(
+					withTiming(-36, { duration: 110, easing: Easing.out(Easing.cubic) }),
+					withSpring(0, { damping: 16, stiffness: 160 }),
+				),
+			)
+		}
+	}, [
+		externalTrackSwitchSignal,
+		hasPrev,
+		hasNext,
+		isTransitioning,
+		viewportHeightSV,
+		swipeTranslateY,
+		triggerSkipPrevious,
+		triggerSkipNext,
+		handleSkipPrevious,
+	])
 
 	const swipeTrackGesture = useMemo(() => {
 		return Gesture.Pan()
@@ -600,6 +675,9 @@ export function LandscapePlayer({
 														}
 														onPressCover={() => void 0}
 														coverRef={imageRef}
+														externalThumbUpBurstSignal={
+															externalThumbUpBurstSignal
+														}
 													/>
 												</View>
 											</GestureDetector>
