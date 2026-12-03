@@ -17,3 +17,11 @@ export type { EqualizerPreset, EqualizerSettings } from './equalizerPresets'
 export * from './hooks'
 
 export * from './headless'
+
+export {
+	isNativeLyricsViewSupported,
+	NativeLyricsView,
+	type NativeLyricLine,
+	type NativeLyricSpan,
+	type NativeLyricsViewProps,
+} from './AppleLyricsView'
