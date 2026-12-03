@@ -21,10 +21,37 @@ interface SpectrumVisualizerProps {
 }
 
 const BAR_COUNT = 60
+const HALF_BAR_COUNT = BAR_COUNT / 2
 const MAX_BAR_HEIGHT = 36
 const SMOOTHING_FACTOR = 0.3
 const GAP = 4
 export const SPECTRUM_CANVAS_PADDING = MAX_BAR_HEIGHT + GAP + 4
+
+// 预计算严格递增的音乐频段查找表（聚焦 43 Hz ~ 8.5 kHz 核心能量区：顶部低频逐 bin 精细分布，下半圆中高频避开 AAC 截断死区）
+const MIN_MUSICAL_BIN = 1
+const MAX_MUSICAL_BIN = Math.max(
+	MIN_MUSICAL_BIN + HALF_BAR_COUNT,
+	Math.min(SPECTRUM_SIZE - 1, Math.floor(SPECTRUM_SIZE * 0.36)),
+)
+const LINEAR_SPAN = HALF_BAR_COUNT
+const CURVE_SPAN = Math.max(1, MAX_MUSICAL_BIN - MIN_MUSICAL_BIN - LINEAR_SPAN)
+
+const mapBandIndexToBin = (idx: number) => {
+	const t = idx / HALF_BAR_COUNT
+	return Math.min(
+		MAX_MUSICAL_BIN,
+		Math.round(MIN_MUSICAL_BIN + idx + CURVE_SPAN * Math.pow(t, 2.2)),
+	)
+}
+
+const SPECTRUM_BANDS = Array.from({ length: HALF_BAR_COUNT }, (_, i) => {
+	const t = i / (HALF_BAR_COUNT - 1)
+	const startBin = Math.min(MAX_MUSICAL_BIN - 1, mapBandIndexToBin(i))
+	const endBin = Math.max(startBin + 1, mapBandIndexToBin(i + 1))
+	// 补偿音乐自然粉红噪声斜率（高频每倍频程衰减 ~3dB），确保下半圆频谱与上半圆同等跃动
+	const trebleTiltDb = t * 14
+	return { startBin, endBin, trebleTiltDb }
+})
 
 export const SpectrumVisualizer = ({
 	isPlaying,
@@ -111,33 +138,32 @@ export const SpectrumVisualizer = ({
 
 				if (isPlaying) {
 					Orpheus.updateSpectrumData(rawData)
-					const halfCount = BAR_COUNT / 2
 
-					for (let i = 0; i < halfCount; i++) {
-						const t = i / (halfCount - 1)
-						const startBin = Math.floor(t * t * (SPECTRUM_SIZE - 1))
-						const tNext = (i + 1) / (halfCount - 1)
-						const endBin = Math.floor(tNext * tNext * (SPECTRUM_SIZE - 1))
-						const actualEndBin = Math.max(endBin, startBin + 1)
+					for (let i = 0; i < HALF_BAR_COUNT; i++) {
+						const { startBin, endBin, trebleTiltDb } = SPECTRUM_BANDS[i]
 
 						let sum = 0
+						let peak = 0
 						let count = 0
-						for (let j = startBin; j < actualEndBin && j < SPECTRUM_SIZE; j++) {
-							sum += rawData[j]
+						for (let j = startBin; j < endBin && j < SPECTRUM_SIZE; j++) {
+							const sample = rawData[j]
+							sum += sample
+							if (sample > peak) peak = sample
 							count++
 						}
 
 						let val = 0
 						if (count > 0) {
-							const magnitude = sum / count
-							const db = 20 * Math.log10(magnitude + 0.0001)
-							const minDb = -60
-							const maxDb = 0
+							const magnitude = peak * 0.72 + (sum / count) * 0.28
+							const db = 20 * Math.log10(magnitude + 0.0001) + trebleTiltDb
+							const minDb = -62
+							const maxDb = -6
 							val = (db - minDb) / (maxDb - minDb)
 						}
 
 						if (val < 0) val = 0
-						if (val > 1.0) val = 1.0
+						else if (val > 1.0) val = 1.0
+						else val = Math.pow(val, 0.92)
 
 						const mirrorIdx = BAR_COUNT - 1 - i
 

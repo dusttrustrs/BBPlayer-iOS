@@ -4,9 +4,9 @@ on:
   workflow_dispatch: # 支持在 GitHub Actions 页面手动一键触发构建
     inputs:
       release_version:
-        description: '应用版本号（x.y.z，例如 1.2.3）'
+        description: '应用版本号（x.y.z，例如 1.3.0）'
         required: true
-        default: '1.2.3'
+        default: '1.3.0'
         type: string
   push:
     branches:
@@ -32,7 +32,7 @@ jobs:
     env:
       APP_VARIANT: production
       EXPO_NO_TELEMETRY: '1'
-      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.2.3' }}
+      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.3.0' }}
 
     steps:
       - name: 🏗️ 检出代码
@@ -3855,7 +3855,7 @@ jobs:
           const path = require("path");
           let releaseVersion = (process.env.RELEASE_VERSION || "").trim().replace(/^v/i, "").split("-")[0];
           if (!/^\d+\.\d+\.\d+$/.test(releaseVersion)) {
-            releaseVersion = "1.2.3";
+            releaseVersion = "1.3.0";
           }
           const iosRoot = path.resolve("ios");
           const walk = (dir, result = []) => {
@@ -4045,7 +4045,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/orpheus/ios/ffmpeg
-          key: ffmpeg-7.1.1-ios15-arm64-audio-v1
+          key: ffmpeg-7.1.1-ios15-arm64-audio-small-v2
       - name: 🛠️ 编译 FFmpeg 7.1.1 纯音频软解静态库（iOS arm64）
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
@@ -4073,10 +4073,10 @@ jobs:
           AR_PATH="$(xcrun --sdk iphoneos -f ar)"
           RANLIB_PATH="$(xcrun --sdk iphoneos -f ranlib)"
           STRIP_PATH="$(xcrun --sdk iphoneos -f strip)"
-          CFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0 -O3"
+          CFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0 -Os"
           LDFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0"
 
-          echo "⚙️ 配置极简纯音频 LGPL FFmpeg（AAC / FLAC / E-AC-3 / MP3 / Opus / Vorbis / ALAC / PCM）..."
+          echo "⚙️ 配置极简纯音频 LGPL FFmpeg（AAC / FLAC / E-AC-3 / MP3 / Opus / Vorbis / ALAC / PCM，体积优化版）..."
           ./configure \
             --prefix="${OUT_DIR}" \
             --enable-cross-compile \
@@ -4089,6 +4089,7 @@ jobs:
             --sysroot="${SDK_PATH}" \
             --extra-cflags="${CFLAGS}" \
             --extra-ldflags="${LDFLAGS}" \
+            --enable-small \
             --enable-static \
             --disable-shared \
             --disable-programs \
@@ -4114,6 +4115,7 @@ jobs:
           echo "🔨 并行编译 FFmpeg (${NCPU} 线程)..."
           make -j"${NCPU}"
           make install
+          "${STRIP_PATH}" -S "${OUT_DIR}/lib/"*.a || true
           rm -rf "${OUT_DIR}/lib/pkgconfig" "${OUT_DIR}/share"
           ls -lh "${OUT_DIR}/lib/"
           test -f "${OUT_DIR}/lib/libavformat.a"
@@ -4422,6 +4424,9 @@ jobs:
             MARKETING_VERSION="$RELEASE_VERSION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEAD_CODE_STRIPPING=YES \
+            SWIFT_OPTIMIZATION_LEVEL=-Osize \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -4635,7 +4640,14 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -r -y -q BBPlayer-iOS15-unsigned.ipa Payload
+          echo "🗜️ 剥离可执行文件冗余调试符号以减小安装包体积..."
+          find Payload -name "*.dSYM" -o -name "*.bcsymbolmap" | xargs rm -rf || true
+          APP_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist" 2>/dev/null || echo "")
+          if [ -n "$APP_EXEC" ] && [ -f "Payload/$(basename "$APP_PATH")/$APP_EXEC" ]; then
+            xcrun strip -S "Payload/$(basename "$APP_PATH")/$APP_EXEC" || true
+          fi
+          zip -9 -r -y -q BBPlayer-iOS15-unsigned.ipa Payload
+          ls -lh BBPlayer-iOS15-unsigned.ipa
           mkdir -p "${GITHUB_WORKSPACE}/dist"
           mv BBPlayer-iOS15-unsigned.ipa "${GITHUB_WORKSPACE}/dist/"
 

@@ -1,7 +1,5 @@
 import type { LyricLine, LyricSpan } from '@bbplayer/splash'
-import MaskedView from '@react-native-masked-view/masked-view'
-import { LinearGradient } from 'expo-linear-gradient'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef } from 'react'
 import {
 	Pressable,
 	StyleSheet,
@@ -18,6 +16,7 @@ import Animated, {
 	Easing,
 	Extrapolation,
 	interpolate,
+	interpolateColor,
 	type SharedValue,
 	useAnimatedReaction,
 	useAnimatedStyle,
@@ -27,119 +26,118 @@ import Animated, {
 	withSpring,
 	withTiming,
 } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
 
 import type { LyricLineItemProps } from './LyricLineItem'
 
 const AnimatedPressable = createAnimatedComponent(Pressable)
 
 /**
- * 参考 amll-dev/applemusic-like-lyrics (AMLL) 物理弹簧参数：
- * - Scale 弹簧：{ mass: 2, damping: 25, stiffness: 100 }（厚重顺滑、零多余回弹）
- * - Cascade 弹簧：{ mass: 0.9, damping: 15, stiffness: 90 }（逐行涟漪波浪）
+ * 参考 amll-dev/applemusic-like-lyrics (AMLL) 物理弹簧与时序参数：
+ * - 无模糊光晕：严格遵循 Apple Music 原生锐利字形与清晰对比度；
+ * - 0ms 零延迟激活：纯 UI 线程 Reanimated 驱动，无任何 React setState / MaskedView 挂载卡顿；
+ * - 弹簧响应：当前行零延迟立即聚焦（scale 1.0），非当前行柔和退让（scale 0.935~0.92）。
  */
-const AMLL_SCALE_SPRING = {
-	mass: 1.8,
-	damping: 24,
-	stiffness: 110,
+const AMLL_FOCUS_SPRING = {
+	mass: 1.0,
+	damping: 22,
+	stiffness: 190,
 }
 
 const AMLL_WAVE_SPRING = {
-	mass: 0.9,
-	damping: 16,
-	stiffness: 95,
+	mass: 0.85,
+	damping: 18,
+	stiffness: 120,
 }
 
 const AMLL_PRESS_SPRING = {
-	mass: 0.6,
+	mass: 0.5,
 	damping: 18,
-	stiffness: 260,
+	stiffness: 280,
 }
 
-const FEATHER_WIDTH = 22
-const EMPHASIZE_MIN_DURATION_MS = 950
-const EMPHASIZE_LAST_WORD_MIN_MS = 650
-const INTERLUDE_ENTER_MS = 520
-const INTERLUDE_EXIT_MS = 680
+const EMPHASIZE_MIN_DURATION_MS = 1000
+const INTERLUDE_ENTER_MS = 480
+const INTERLUDE_EXIT_MS = 640
 const DOT_INDICES = [0, 1, 2] as const
 
 interface AppleMusicWordProps {
 	span: LyricSpan
-	isLastWord: boolean
+	lineIndex: number
+	currentHighlightIndex: SharedValue<number>
 	currentTime: SharedValue<number>
 	baseStyle: StyleProp<TextStyle>
 	activeColor: string
 	inactiveColor: string
-	isDark: boolean
 }
 
 /**
- * 复刻 AMLL 逐字渲染器（dom/lyric-line.ts + float + emphasize）：
- * 1. 柔边水平渐变光带扫描（MaskedView + LinearGradient 22px 羽化边缘，纯 GPU translateX）；
- * 2. AMLL `createFloatAnimation`：唱到该字时沿 ease-out 曲线向上轻浮并保持至本行结束；
- * 3. AMLL `createEmphasizeAnimation`：长音节（>=950ms）或句尾延音（>=650ms）触发呼吸放大与辉光绽放。
+ * 极速无延迟 AMLL 逐字渲染器（零 useState / 零 MaskedView / 零文字光晕）：
+ * - 预挂载极轻量纯 Reanimated 节点，布局宽度在首次排版即写入 SharedValue，唱到该行第 0ms 即同步点亮；
+ * - 短单字（如快速中文音节）采用顺滑透明度点亮，长音节/英文词采用精准左向右扫光填充；
+ * - 遵循 AMLL `createFloatAnimation`：唱到该字时沿缓出曲线轻浮 -2px 并保持至本行结束，切行后平滑回落；
+ * - 长音节（>=1000ms）附带克制的呼吸微放大（上限 1.045x），无任何糊边白光晕。
  */
 const AppleMusicWord = memo(function AppleMusicWord({
 	span,
-	isLastWord,
+	lineIndex,
+	currentHighlightIndex,
 	currentTime,
 	baseStyle,
 	activeColor,
 	inactiveColor,
-	isDark,
 }: AppleMusicWordProps) {
-	const [measuredWidth, setMeasuredWidth] = useState(0)
 	const wordWidth = useSharedValue(0)
-
 	const durationMs = Math.max(1, span.endTime - span.startTime)
 	const trimmed = span.text.trim()
 	const isPunctuationOnly =
 		trimmed.length === 0 || /^[\p{P}\p{S}\s]+$/u.test(trimmed)
+	const isShortSingleChar = trimmed.length === 1 && durationMs < 420
+	const isLongWrappedSpan = span.text.length > 28
+	const isFadeWord = isShortSingleChar || isLongWrappedSpan
 	const shouldEmphasize =
 		!isPunctuationOnly &&
-		(durationMs >= EMPHASIZE_MIN_DURATION_MS ||
-			(isLastWord && durationMs >= EMPHASIZE_LAST_WORD_MIN_MS))
-	// AMLL emphasize 强度系数（长音/尾音上限 1.2）
-	const emphasizeAmount = shouldEmphasize
-		? Math.min(1.15, (durationMs / 1000) * 0.52 + (isLastWord ? 0.24 : 0))
-		: 0
+		!isLongWrappedSpan &&
+		durationMs >= EMPHASIZE_MIN_DURATION_MS
 
 	const handleLayout = useCallback(
 		(e: LayoutChangeEvent) => {
 			const w = e.nativeEvent.layout.width
 			if (w > 0 && Math.abs(w - wordWidth.value) > 0.5) {
 				wordWidth.set(w)
-				setMeasuredWidth(Math.ceil(w))
 			}
 		},
 		[wordWidth],
 	)
 
-	const wordProgress = useDerivedValue(() => {
-		const timeMs = currentTime.value * 1000
-		if (timeMs <= span.startTime) return 0
-		if (timeMs >= span.endTime) return 1
-		return (timeMs - span.startTime) / durationMs
-	}, [span.startTime, span.endTime, durationMs])
-
-	// AMLL 持续上浮 + 长音强调缩放
+	// 逐字轻浮 + 长音克制缩放（纯 UI 线程计算，切离本行时平滑复位）
 	const motionStyle = useAnimatedStyle(() => {
+		if (currentHighlightIndex.value !== lineIndex) {
+			return {
+				transform: [
+					{ translateY: withTiming(0, { duration: 260 }) },
+					{ scale: withTiming(1, { duration: 260 }) },
+				],
+			}
+		}
+
 		const timeMs = currentTime.value * 1000
-		const p = wordProgress.value
+		if (timeMs <= span.startTime) {
+			return {
+				transform: [{ translateY: 0 }, { scale: 1 }],
+			}
+		}
 
-		// 1. Float-up: duration = max(850ms, wordDuration)，保持在浮起位置直到本行结束
-		const floatDur = Math.max(850, durationMs)
-		const rawFloatT = (timeMs - span.startTime) / floatDur
-		const floatT = rawFloatT < 0 ? 0 : rawFloatT > 1 ? 1 : rawFloatT
-		const floatEase = 1 - Math.pow(1 - floatT, 2.2)
-		let translateY = -2.2 * floatEase
+		const p = Math.min(1, (timeMs - span.startTime) / durationMs)
+		const floatDur = Math.max(650, durationMs)
+		const floatT = Math.min(1, (timeMs - span.startTime) / floatDur)
+		const floatEase = 1 - Math.pow(1 - floatT, 2.4)
+		let translateY = -2.0 * floatEase
 
-		// 2. Emphasize bloom（长音/句尾延音钟形缩放 + 额外托举）
 		let scale = 1
 		if (shouldEmphasize && p > 0 && p < 1) {
-			const bell = Math.sin(Math.pow(p, 0.78) * Math.PI)
-			scale = 1 + 0.085 * emphasizeAmount * bell
-			translateY -= 1.6 * emphasizeAmount * bell
+			const bell = Math.sin(Math.pow(p, 0.76) * Math.PI)
+			scale = 1 + 0.045 * bell
+			translateY -= 1.0 * bell
 		}
 
 		return {
@@ -147,110 +145,66 @@ const AppleMusicWord = memo(function AppleMusicWord({
 		}
 	})
 
-	// 柔边遮罩滑块：仅操作 GPU translateX，零重排
-	const maskSliderStyle = useAnimatedStyle(() => {
+	// 精准高亮覆盖层：短单字柔滑渐亮，多字/长音顺滑左向右扫光
+	const highlightClipStyle = useAnimatedStyle(() => {
+		if (currentHighlightIndex.value !== lineIndex) {
+			return { opacity: 0, width: 0 }
+		}
+
+		const timeMs = currentTime.value * 1000
+		if (timeMs <= span.startTime) {
+			return { opacity: 0, width: 0 }
+		}
+
 		const w = wordWidth.value
-		if (w <= 0) {
-			return { transform: [{ translateX: -FEATHER_WIDTH }] }
+		const fullW = w > 0 ? Math.ceil(w) + 2 : undefined
+		if (timeMs >= span.endTime) {
+			return { opacity: 1, width: fullW }
 		}
-		const p = wordProgress.value
-		const totalSlide = w + FEATHER_WIDTH
-		const tx = p <= 0 ? -totalSlide : p >= 1 ? 0 : -totalSlide * (1 - p)
+
+		const p = (timeMs - span.startTime) / durationMs
+		if (isFadeWord || w <= 0) {
+			return {
+				opacity: Math.pow(p, 0.7),
+				width: fullW,
+			}
+		}
+
 		return {
-			transform: [{ translateX: tx }],
+			opacity: p < 0.08 ? p / 0.08 : 1,
+			width: (Math.ceil(w) + 2) * p,
 		}
 	})
 
-	// 发光背层：在音节扫过或长音强调时泛起柔和 Apple Music 辉光
-	const glowStyle = useAnimatedStyle(() => {
-		if (!isDark) return { opacity: 0 }
-		const p = wordProgress.value
-		if (p <= 0) return { opacity: 0 }
-		if (shouldEmphasize && p < 1) {
-			const bell = Math.sin(Math.pow(p, 0.78) * Math.PI)
-			return { opacity: 0.22 + 0.68 * bell }
-		}
-		if (p < 1) {
-			return { opacity: 0.24 + 0.36 * Math.sin(p * Math.PI) }
-		}
-		return { opacity: 0.24 }
-	})
-
-	const showFeatheredMask = measuredWidth > 0 && span.text.length <= 28
+	const innerActiveTextStyle = useAnimatedStyle(() => ({
+		width:
+			!isLongWrappedSpan && wordWidth.value > 0
+				? Math.ceil(wordWidth.value) + 2
+				: undefined,
+	}))
 
 	return (
 		<Animated.View
 			style={[styles.wordContainer, motionStyle]}
 			onLayout={handleLayout}
 		>
-			{/* 底层未唱半透明歌词 */}
 			<Text
 				style={[baseStyle, { color: inactiveColor }]}
-				numberOfLines={span.text.length <= 28 ? 1 : undefined}
+				numberOfLines={isLongWrappedSpan ? undefined : 1}
 			>
 				{span.text}
 			</Text>
-
-			{/* 暗色模式柔光晕染层（位于高亮层下方，营造 AMLL 通透辉光） */}
-			{isDark && showFeatheredMask ? (
-				<Animated.View
-					style={[styles.wordOverlay, glowStyle]}
-					pointerEvents='none'
+			<Animated.View
+				style={[styles.wordHighlightClip, highlightClipStyle]}
+				pointerEvents='none'
+			>
+				<Animated.Text
+					style={[baseStyle, { color: activeColor }, innerActiveTextStyle]}
+					numberOfLines={isLongWrappedSpan ? undefined : 1}
 				>
-					<Text
-						style={[
-							baseStyle,
-							styles.emphasizeHaloText,
-							{ color: activeColor },
-						]}
-						numberOfLines={1}
-					>
-						{span.text}
-					</Text>
-				</Animated.View>
-			) : null}
-
-			{/* 柔边渐变扫描高亮层 */}
-			{showFeatheredMask ? (
-				<View
-					style={styles.wordOverlay}
-					pointerEvents='none'
-				>
-					<MaskedView
-						style={{ width: measuredWidth, height: '100%' }}
-						maskElement={
-							<View style={styles.maskClip}>
-								<Animated.View
-									style={[
-										styles.maskSlider,
-										{ width: measuredWidth + FEATHER_WIDTH },
-										maskSliderStyle,
-									]}
-								>
-									<View style={[styles.maskSolid, { width: measuredWidth }]} />
-									<LinearGradient
-										colors={['#000000', 'transparent']}
-										start={{ x: 0, y: 0 }}
-										end={{ x: 1, y: 0 }}
-										style={styles.maskFeather}
-									/>
-								</Animated.View>
-							</View>
-						}
-					>
-						<Text
-							style={[
-								baseStyle,
-								isDark && styles.activeGlowText,
-								{ color: activeColor },
-							]}
-							numberOfLines={1}
-						>
-							{span.text}
-						</Text>
-					</MaskedView>
-				</View>
-			) : null}
+					{span.text}
+				</Animated.Text>
+			</Animated.View>
 		</Animated.View>
 	)
 })
@@ -263,10 +217,7 @@ interface AppleMusicInterludeDotsProps {
 }
 
 /**
- * 复刻 AMLL 三阶段谐波呼吸间奏点（dom/interlude-dots.ts + base/interlude-dots.ts）：
- * 1. Enter（前 520ms）：三点按 80ms 交错淡入弹起；
- * 2. Body（主体间奏）：全局谐波呼吸缩放（1.0 ↔ 1.08）+ 三点顺序逐一点亮；
- * 3. Exit（末尾 680ms）：先蓄力微膨（1.0 → 1.16），再干脆收缩淡出（1.16 → 0.45）迎接人声入场。
+ * 复刻 AMLL 三阶段呼吸间奏点（Enter / Body / Exit），无光晕、简洁利落。
  */
 const InterludeDot = memo(function InterludeDot({
 	dotIndex,
@@ -292,7 +243,6 @@ const InterludeDot = memo(function InterludeDot({
 			return { opacity: 0, transform: [{ scale: 0.6 }] }
 		}
 
-		// 1. 顺序点亮进度（dot 0: 0..33%, dot 1: 33..66%, dot 2: 66..94%）
 		const bodyDuration = Math.max(1, durationMs - INTERLUDE_EXIT_MS * 0.4)
 		const overallP = Math.min(1, Math.max(0, elapsed / bodyDuration))
 		const segStart = dotIndex / 3
@@ -304,39 +254,34 @@ const InterludeDot = memo(function InterludeDot({
 			Extrapolation.CLAMP,
 		)
 
-		// 2. 入场交错（80ms * dotIndex）
-		const enterDelay = dotIndex * 80
+		const enterDelay = dotIndex * 75
 		const enterT = interpolate(
 			elapsed - enterDelay,
-			[0, INTERLUDE_ENTER_MS - 160],
+			[0, INTERLUDE_ENTER_MS - 150],
 			[0, 1],
 			Extrapolation.CLAMP,
 		)
 		const enterEase = 1 - Math.pow(1 - enterT, 3)
 
-		// 3. 全局谐波呼吸（1.4s 周期，与 AMLL breathingProgress 视觉一致）
-		const breath = 1 + 0.07 * Math.sin((elapsed / 1400) * Math.PI * 2)
+		const breath = 1 + 0.06 * Math.sin((elapsed / 1400) * Math.PI * 2)
 
-		// 4. 离场蓄力膨胀 + 瞬时收拢（AMLL signature exit）
 		let exitScale = 1
 		let exitOpacity = 1
 		if (remaining < INTERLUDE_EXIT_MS) {
 			const exitP = 1 - remaining / INTERLUDE_EXIT_MS
 			if (exitP < 0.42) {
-				// 蓄力上扬 1.0 → 1.16
 				const swellT = exitP / 0.42
-				exitScale = 1 + 0.16 * Math.sin(swellT * Math.PI * 0.5)
+				exitScale = 1 + 0.14 * Math.sin(swellT * Math.PI * 0.5)
 			} else {
-				// 干脆收缩 1.16 → 0.45 并淡出
 				const shrinkT = (exitP - 0.42) / 0.58
 				const shrinkEase = shrinkT * shrinkT
-				exitScale = 1.16 - 0.71 * shrinkEase
+				exitScale = 1.14 - 0.68 * shrinkEase
 				exitOpacity = 1 - shrinkEase
 			}
 		}
 
-		const baseOpacity = 0.26 + 0.74 * fill
-		const baseScale = (0.76 + 0.24 * enterEase) * (0.9 + 0.12 * fill) * breath
+		const baseOpacity = 0.25 + 0.75 * fill
+		const baseScale = (0.78 + 0.22 * enterEase) * (0.9 + 0.1 * fill) * breath
 
 		return {
 			opacity: baseOpacity * enterEase * exitOpacity,
@@ -359,17 +304,17 @@ export const AppleMusicInterludeDots = memo(function AppleMusicInterludeDots({
 }: AppleMusicInterludeDotsProps) {
 	const isActive = useDerivedValue(() => {
 		const timeMs = currentTime.value * 1000
-		return timeMs >= gapStartMs && timeMs < gapEndMs - 60
+		return timeMs >= gapStartMs && timeMs < gapEndMs - 50
 	}, [gapStartMs, gapEndMs])
 
 	const containerStyle = useAnimatedStyle(() => ({
-		height: withTiming(isActive.value ? 36 : 0, {
-			duration: 360,
+		height: withTiming(isActive.value ? 32 : 0, {
+			duration: 320,
 			easing: Easing.out(Easing.cubic),
 		}),
-		opacity: withTiming(isActive.value ? 1 : 0, { duration: 240 }),
+		opacity: withTiming(isActive.value ? 1 : 0, { duration: 220 }),
 		marginVertical: withTiming(isActive.value ? 6 : 0, {
-			duration: 360,
+			duration: 320,
 			easing: Easing.out(Easing.cubic),
 		}),
 	}))
@@ -415,104 +360,116 @@ export const AppleMusicLyricLineItem = memo(function AppleMusicLyricLineItem({
 
 	const activeColor = isDark ? '#FFFFFF' : '#111111'
 	const inactiveColor = isDark
-		? 'rgba(255, 255, 255, 0.38)'
+		? 'rgba(255, 255, 255, 0.36)'
 		: 'rgba(17, 17, 17, 0.30)'
 	const activeSubColor = isDark
-		? 'rgba(255, 255, 255, 0.78)'
+		? 'rgba(255, 255, 255, 0.76)'
 		: 'rgba(17, 17, 17, 0.68)'
 	const pressedBg = isDark
 		? 'rgba(255, 255, 255, 0.10)'
 		: 'rgba(17, 17, 17, 0.06)'
 
-	const [isVerbatimActive, setIsVerbatimActive] = useState(false)
-	const [isActiveLine, setIsActiveLine] = useState(false)
+	const hasVerbatimSpans =
+		enableVerbatimLyrics &&
+		item.isDynamic &&
+		Boolean(item.spans) &&
+		item.spans.length > 0
+
 	const pressScale = useSharedValue(1)
 	const pressHighlight = useSharedValue(0)
 	const waveOffsetY = useSharedValue(0)
 
-	// 追踪高亮行切换：同步 React 态挂载柔边逐字层 + 触发 AMLL 逐行波浪交错弹性
+	// 纯 UI 线程计算当前行激活态，彻底消除 React setState 跨线程延迟
+	const activeProgress = useDerivedValue(() => {
+		const active = currentHighlightIndex.value === index ? 1 : 0
+		return withTiming(active, {
+			duration: active === 1 ? 150 : 280,
+			easing: Easing.out(Easing.quad),
+		})
+	}, [index])
+
+	// AMLL 轻微逐行涟漪波浪：当前行 0ms 零延迟直达，仅周边 5 行跟随弹性位移
 	useAnimatedReaction(
 		() => currentHighlightIndex.value,
 		(nextIdx, prevIdx) => {
-			const active = nextIdx === index
-			scheduleOnRN(setIsActiveLine, active)
-			scheduleOnRN(
-				setIsVerbatimActive,
-				active &&
-					enableVerbatimLyrics &&
-					item.isDynamic &&
-					Boolean(item.spans) &&
-					item.spans.length > 0,
-			)
-
-			// AMLL 逐行交错涟漪波浪（仅对视口附近 6 行施加轻微弹性冲量，性能极低开销）
-			if (prevIdx !== null && prevIdx !== nextIdx) {
-				const signedDist = index - nextIdx
-				const absDist = Math.abs(signedDist)
-				if (absDist <= 6) {
-					const direction = nextIdx > prevIdx ? 1 : -1
-					const staggerMs = Math.min(absDist * 42, 260)
-					waveOffsetY.set(direction * 7)
-					waveOffsetY.set(withDelay(staggerMs, withSpring(0, AMLL_WAVE_SPRING)))
-				}
+			if (prevIdx === null || prevIdx === nextIdx) return
+			const absDist = Math.abs(index - nextIdx)
+			if (absDist === 0) {
+				waveOffsetY.set(withSpring(0, AMLL_FOCUS_SPRING))
+				return
+			}
+			if (absDist <= 5) {
+				const direction = nextIdx > prevIdx ? 1 : -1
+				const staggerMs = Math.min(absDist * 28, 140)
+				waveOffsetY.set(direction * 5)
+				waveOffsetY.set(withDelay(staggerMs, withSpring(0, AMLL_WAVE_SPRING)))
 			}
 		},
-		[enableVerbatimLyrics, index, item.isDynamic, item.spans],
+		[index],
 	)
 
-	// AMLL 层次景深 + 手动滚动全行清晰透亮 + 左侧锚点厚重弹簧缩放
+	// Apple Music 原生景深层级：当前行 0ms 立即高亮放大，周边行自然淡化；手动滚动时全行清晰可读
 	const containerAnimatedStyle = useAnimatedStyle(() => {
 		const distance = Math.abs(currentHighlightIndex.value - index)
 		const scrolling = isUserScrolling ? isUserScrolling.value : false
-		const staggerMs = scrolling ? 0 : Math.min(distance * 36, 220)
+		const isActive = distance === 0
 
 		let targetOpacity: number
-		if (distance === 0) {
+		if (isActive) {
 			targetOpacity = 1
 		} else if (scrolling) {
-			// 用户拖动浏览歌词时，非当前行立刻透亮以便清晰寻句点跳
-			targetOpacity = distance === 1 ? 0.86 : 0.76
+			targetOpacity = distance === 1 ? 0.84 : 0.74
 		} else if (distance === 1) {
-			targetOpacity = 0.46
+			targetOpacity = 0.42
 		} else if (distance === 2) {
-			targetOpacity = 0.3
+			targetOpacity = 0.28
 		} else if (distance === 3) {
 			targetOpacity = 0.2
 		} else {
-			targetOpacity = 0.13
+			targetOpacity = 0.14
 		}
 
-		// AMLL 以 1.0 为当前行基准，非当前行缩至 0.945~0.91，保证放大不虚化、右侧永不裁切
-		const targetScale =
-			distance === 0
-				? 1.0
+		const targetScale = isActive
+			? 1.0
+			: scrolling
+				? 0.96
 				: distance === 1
-					? 0.945
+					? 0.94
 					: distance === 2
 						? 0.93
-						: 0.915
+						: 0.92
 
 		return {
-			opacity: withDelay(
-				staggerMs,
-				withTiming(targetOpacity, {
-					duration: scrolling ? 200 : 340,
-					easing: Easing.out(Easing.quad),
-				}),
-			),
+			opacity: withTiming(targetOpacity, {
+				duration: isActive || scrolling ? 160 : 300,
+				easing: Easing.out(Easing.quad),
+			}),
 			backgroundColor: pressHighlight.value > 0.05 ? pressedBg : 'transparent',
 			transform: [
 				{ translateY: waveOffsetY.value },
-				{
-					scale: withDelay(
-						staggerMs,
-						withSpring(targetScale, AMLL_SCALE_SPRING),
-					),
-				},
+				{ scale: withSpring(targetScale, AMLL_FOCUS_SPRING) },
 				{ scale: pressScale.value },
 			],
 		}
 	})
+
+	// 普通逐行歌词颜色动画（纯 UI 线程，无任何光晕与延迟）
+	const mainTextAnimatedStyle = useAnimatedStyle(() => ({
+		color: interpolateColor(
+			activeProgress.value,
+			[0, 1],
+			[inactiveColor, activeColor],
+		),
+	}))
+
+	// 翻译 / 罗马音颜色动画
+	const subTextAnimatedStyle = useAnimatedStyle(() => ({
+		color: interpolateColor(
+			activeProgress.value,
+			[0, 1],
+			[inactiveColor, activeSubColor],
+		),
+	}))
 
 	const subText =
 		preferredLyricType === 'romaji'
@@ -529,13 +486,13 @@ export const AppleMusicLyricLineItem = memo(function AppleMusicLyricLineItem({
 	}
 
 	const handlePressIn = () => {
-		pressScale.set(withSpring(0.97, AMLL_PRESS_SPRING))
-		pressHighlight.set(withTiming(1, { duration: 110 }))
+		pressScale.set(withSpring(0.975, AMLL_PRESS_SPRING))
+		pressHighlight.set(withTiming(1, { duration: 100 }))
 	}
 
 	const handlePressOut = () => {
 		pressScale.set(withSpring(1, AMLL_PRESS_SPRING))
-		pressHighlight.set(withTiming(0, { duration: 180 }))
+		pressHighlight.set(withTiming(0, { duration: 160 }))
 	}
 
 	const handlePress = (e: GestureResponderEvent) => {
@@ -550,7 +507,6 @@ export const AppleMusicLyricLineItem = memo(function AppleMusicLyricLineItem({
 	}
 
 	const textStyle = compact ? styles.appleItemTextCompact : styles.appleItemText
-	const spanCount = item.spans?.length ?? 0
 
 	return (
 		<View style={styles.appleItemWrapper}>
@@ -565,44 +521,38 @@ export const AppleMusicLyricLineItem = memo(function AppleMusicLyricLineItem({
 				onPressOut={handlePressOut}
 				onPress={handlePress}
 			>
-				{isVerbatimActive ? (
+				{hasVerbatimSpans ? (
 					<View style={styles.verbatimRow}>
 						{item.spans.map((span, idx) => (
 							<AppleMusicWord
-								// oxlint-disable-next-line react/no-array-index-key
+								// oxlint-disable-next-line eslint/react/no-array-index-key -- spans within a line can repeat text/timestamps
 								key={`${index}_${idx}`}
 								span={span}
-								isLastWord={idx === spanCount - 1}
+								lineIndex={index}
+								currentHighlightIndex={currentHighlightIndex}
 								currentTime={currentTime}
 								baseStyle={textStyle}
 								activeColor={activeColor}
 								inactiveColor={inactiveColor}
-								isDark={isDark}
 							/>
 						))}
 					</View>
 				) : (
-					<Text
-						style={[
-							textStyle,
-							{ color: isActiveLine ? activeColor : inactiveColor },
-							isActiveLine && isDark && styles.activeGlowText,
-						]}
-					>
+					<Animated.Text style={[textStyle, mainTextAnimatedStyle]}>
 						{item.content}
-					</Text>
+					</Animated.Text>
 				)}
 				{subText ? (
-					<Text
+					<Animated.Text
 						style={[
 							compact
 								? styles.appleItemTranslationCompact
 								: styles.appleItemTranslation,
-							{ color: isActiveLine ? activeSubColor : inactiveColor },
+							subTextAnimatedStyle,
 						]}
 					>
 						{subText}
-					</Text>
+					</Animated.Text>
 				) : null}
 			</AnimatedPressable>
 		</View>
@@ -615,7 +565,6 @@ export function computeInterludeGapMs(
 ): { startMs: number; endMs: number } | null {
 	if (!nextLine) return null
 	if (!prevLine) {
-		// 歌曲前奏间奏点（>= 4 秒）
 		if (nextLine.startTime >= 4000) {
 			return { startMs: 300, endMs: nextLine.startTime }
 		}
@@ -639,15 +588,15 @@ const styles = StyleSheet.create({
 	appleItemWrapper: {
 		flexDirection: 'column',
 		alignItems: 'stretch',
-		marginVertical: 9,
-		paddingVertical: 2,
+		marginVertical: 10,
+		paddingVertical: 1,
 	},
 	appleItemButton: {
 		flexDirection: 'column',
 		alignItems: 'flex-start',
-		gap: 6,
-		borderRadius: 14,
-		paddingVertical: 7,
+		gap: 5,
+		borderRadius: 12,
+		paddingVertical: 6,
 		marginHorizontal: 22,
 		paddingHorizontal: 10,
 		alignSelf: 'flex-start',
@@ -663,38 +612,26 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 		alignItems: 'flex-start',
 	},
-	wordOverlay: {
-		...StyleSheet.absoluteFill,
-	},
-	maskClip: {
-		flex: 1,
+	wordHighlightClip: {
+		position: 'absolute',
+		left: 0,
+		top: 0,
+		bottom: 0,
 		overflow: 'hidden',
-	},
-	maskSlider: {
-		flex: 1,
-		flexDirection: 'row',
-	},
-	maskSolid: {
-		height: '100%',
-		backgroundColor: '#000000',
-	},
-	maskFeather: {
-		width: FEATHER_WIDTH,
-		height: '100%',
 	},
 	appleItemText: {
 		textAlign: 'left',
 		fontSize: 28,
-		fontWeight: '800',
-		letterSpacing: -0.35,
-		lineHeight: 37,
+		fontWeight: '700',
+		letterSpacing: -0.3,
+		lineHeight: 36,
 	},
 	appleItemTextCompact: {
 		textAlign: 'left',
 		fontSize: 24,
-		fontWeight: '800',
-		letterSpacing: -0.25,
-		lineHeight: 32,
+		fontWeight: '700',
+		letterSpacing: -0.2,
+		lineHeight: 31,
 	},
 	appleItemTranslation: {
 		textAlign: 'left',
@@ -712,26 +649,16 @@ const styles = StyleSheet.create({
 		lineHeight: 21,
 		marginTop: 2,
 	},
-	activeGlowText: {
-		textShadowColor: 'rgba(255, 255, 255, 0.34)',
-		textShadowOffset: { width: 0, height: 0 },
-		textShadowRadius: 10,
-	},
-	emphasizeHaloText: {
-		textShadowColor: 'rgba(255, 255, 255, 0.72)',
-		textShadowOffset: { width: 0, height: 0 },
-		textShadowRadius: 18,
-	},
 	interludeContainer: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 11,
+		gap: 10,
 		marginHorizontal: 32,
 		overflow: 'visible',
 	},
 	interludeDot: {
-		width: 11,
-		height: 11,
-		borderRadius: 5.5,
+		width: 10,
+		height: 10,
+		borderRadius: 5,
 	},
 })

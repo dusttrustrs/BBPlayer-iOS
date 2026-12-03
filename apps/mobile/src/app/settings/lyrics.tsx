@@ -73,9 +73,6 @@ export default function LyricsSettingsPage() {
 	const enableVerbatimLyrics = useAppStore(
 		(state) => state.settings.enableVerbatimLyrics,
 	)
-	const enableOldSchoolStyleLyric = useAppStore(
-		(state) => state.settings.enableOldSchoolStyleLyric,
-	)
 	const enableAppleStyleLyrics = useAppStore(
 		(state) => state.settings.enableAppleStyleLyrics,
 	)
@@ -260,17 +257,6 @@ export default function LyricsSettingsPage() {
 					/>
 				</View>
 				<View style={styles.settingRow}>
-					<Text>恢复旧版歌词样式</Text>
-					<UniversalSwitch
-						value={enableOldSchoolStyleLyric}
-						onValueChange={() =>
-							setSettings({
-								enableOldSchoolStyleLyric: !enableOldSchoolStyleLyric,
-							})
-						}
-					/>
-				</View>
-				<View style={styles.settingRow}>
 					<View style={{ flex: 1, marginRight: 16 }}>
 						<Text>Apple Music 风格歌词</Text>
 						<Text
@@ -280,7 +266,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							逐行弹簧缩放、逐字浮动高亮与间奏呼吸点效果（关闭旧版样式时生效）
+							逐行弹簧缩放、逐字浮动高亮与间奏呼吸点效果，关闭后使用默认歌词样式
 						</Text>
 					</View>
 					<UniversalSwitch

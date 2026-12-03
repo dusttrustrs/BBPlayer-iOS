@@ -116,7 +116,6 @@ const OLD_KEYS: Record<string, StorageKey> = {
 	SEND_HISTORY: 'send_play_history',
 	SENTRY: 'enable_sentry_report',
 	DEBUG_LOG: 'enable_debug_log',
-	OLD_LYRIC: 'enable_old_school_style_lyric',
 	BG_STYLE: 'player_background_style',
 	PERSIST_POSITION: 'enable_persist_current_position',
 }
@@ -131,7 +130,6 @@ export const useAppStore = create<AppState>()(
 					defaultPlayerMode: 'music',
 					sendPlayHistory: false,
 					enableDebugLog: false,
-					enableOldSchoolStyleLyric: false,
 					playerBackgroundStyle: 'fluid',
 					pureWhiteBackground: false,
 					nowPlayingBarStyle: 'float',
@@ -454,11 +452,6 @@ export const useAppStore = create<AppState>()(
 
 					checkAndSet(OLD_KEYS.SEND_HISTORY, 'sendPlayHistory', 'boolean')
 					checkAndSet(OLD_KEYS.DEBUG_LOG, 'enableDebugLog', 'boolean')
-					checkAndSet(
-						OLD_KEYS.OLD_LYRIC,
-						'enableOldSchoolStyleLyric',
-						'boolean',
-					)
 					checkAndSet(OLD_KEYS.BG_STYLE, 'playerBackgroundStyle', 'string')
 
 					const { migrated: bgStyleMigrated } =

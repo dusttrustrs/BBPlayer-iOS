@@ -2,7 +2,7 @@ import { clearCacheAsync } from '@bbplayer/native'
 import { Orpheus } from '@bbplayer/orpheus'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native'
 import {
 	Appbar,
@@ -13,10 +13,12 @@ import {
 	useTheme,
 } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Svg, { Circle } from 'react-native-svg'
 
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
+import { alert } from '@/components/modals/AlertModal'
 import StorageUsageChart, {
 	type StorageSegment,
 } from '@/features/storage/StorageUsageChart'
@@ -26,6 +28,13 @@ import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionRead
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { type MenuEntry, useMenuActions } from '@/hooks/ui/useMenuActions'
+import {
+	clearIOSAppCache,
+	clearIOSDownloadedSongs,
+	clearIOSLyricsCache,
+	getIOSStorageBreakdown,
+	type IOSStorageBreakdown,
+} from '@/lib/storage/iosStorageStats'
 import { toastAndLogError } from '@/utils/error-handling'
 import { formatBytes } from '@/utils/format'
 import toast from '@/utils/toast'
@@ -36,6 +45,11 @@ const DOWNLOAD_PARALLEL_OPTIONS = [
 	{ value: 3, label: '3 个' },
 	{ value: 6, label: '6 个（最快）' },
 ] as const
+
+const RING_SIZE = 104
+const RING_STROKE = 11
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
 interface UsageItem extends StorageSegment {
 	description: string
@@ -62,6 +76,11 @@ export default function StorageSettingsPage() {
 	const isAndroid = Platform.OS === 'android'
 	const isReady = useScreenTransitionReady()
 	const [isClearing, setIsClearing] = useState(false)
+	const [iosStats, setIosStats] = useState<IOSStorageBreakdown | null>(null)
+	const [iosLoading, setIosLoading] = useState(!isAndroid)
+	const [clearingAction, setClearingAction] = useState<
+		'appCache' | 'lyrics' | 'songs' | null
+	>(null)
 	const openModal = useModalStore((state) => state.open)
 	const setSettings = useAppStore((state) => state.setSettings)
 
@@ -78,6 +97,25 @@ export default function StorageSettingsPage() {
 			},
 		})),
 	)
+
+	const refreshIOSStorage = useCallback(async () => {
+		if (isAndroid) return
+		setIosLoading(true)
+		try {
+			const breakdown = await getIOSStorageBreakdown()
+			setIosStats(breakdown)
+		} catch (e) {
+			toastAndLogError('读取存储占用失败', e, 'StorageSettings')
+		} finally {
+			setIosLoading(false)
+		}
+	}, [isAndroid])
+
+	useEffect(() => {
+		if (!isAndroid && isReady) {
+			void refreshIOSStorage()
+		}
+	}, [isAndroid, isReady, refreshIOSStorage])
 
 	// 等屏幕过渡动画结束后再开始统计，避免遍历磁盘拖慢转场。
 	const {
@@ -152,8 +190,6 @@ export default function StorageSettingsPage() {
 		if (isClearing) return
 		setIsClearing(true)
 		try {
-			// 图片缓存由 expo-image 自己管理；其余运行数据缓存由 native 处理；
-			// Media3 在线播放缓存由 orpheus 处理。
 			const imageCacheCleared = await Image.clearDiskCache()
 			if (!imageCacheCleared) throw new Error('图片磁盘缓存清理失败')
 			await clearCacheAsync()
@@ -181,6 +217,122 @@ export default function StorageSettingsPage() {
 			],
 		)
 	}
+
+	// iOS 存储清理 1：清理软件缓存（无需弹窗确认）
+	const handleClearIOSAppCache = async () => {
+		if (clearingAction) return
+		setClearingAction('appCache')
+		try {
+			const before = iosStats?.cacheBytes ?? 0
+			await clearIOSAppCache()
+			await refreshIOSStorage()
+			toast.success(
+				before > 0
+					? `软件缓存已清理（释放约 ${formatBytes(before)}）`
+					: '软件缓存已清理',
+			)
+		} catch (e) {
+			toastAndLogError('清理软件缓存失败', e, 'StorageSettings')
+		} finally {
+			setClearingAction(null)
+		}
+	}
+
+	// iOS 存储清理 2：清空歌词缓存（1 次弹窗确认）
+	const handleConfirmClearLyrics = () => {
+		if (clearingAction) return
+		alert(
+			'清空歌词缓存',
+			'确定要清空所有本地缓存的歌词文件吗？清空后播放歌曲时将重新在线获取歌词。',
+			[
+				{ text: '取消' },
+				{
+					text: '确认清空',
+					onPress: () => {
+						void (async () => {
+							setClearingAction('lyrics')
+							try {
+								await clearIOSLyricsCache()
+								await refreshIOSStorage()
+								toast.success('歌词缓存已清空')
+							} catch (e) {
+								toastAndLogError('清空歌词缓存失败', e, 'StorageSettings')
+							} finally {
+								setClearingAction(null)
+							}
+						})()
+					},
+				},
+			],
+			{ cancelable: true },
+		)
+	}
+
+	// iOS 存储清理 3：清空缓存歌曲（两次弹窗反复确认）
+	const handleConfirmClearSongs = () => {
+		if (clearingAction) return
+		const sizeHint =
+			iosStats && iosStats.downloadsBytes > 0
+				? `（当前约占用 ${formatBytes(iosStats.downloadsBytes)}）`
+				: ''
+		alert(
+			'清空缓存歌曲',
+			`确定要清空所有已下载和缓存的离线歌曲${sizeHint}吗？此操作无法撤销。`,
+			[
+				{ text: '取消' },
+				{
+					text: '继续',
+					onPress: () => {
+						alert(
+							'再次确认清空缓存歌曲',
+							'清空后所有本地离线音频文件将被永久删除，后续播放需要重新下载。是否确认彻底清空？',
+							[
+								{ text: '取消' },
+								{
+									text: '彻底清空',
+									onPress: () => {
+										void (async () => {
+											setClearingAction('songs')
+											try {
+												await clearIOSDownloadedSongs()
+												await refreshIOSStorage()
+												toast.success('缓存歌曲已全部清空')
+											} catch (e) {
+												toastAndLogError(
+													'清空缓存歌曲失败',
+													e,
+													'StorageSettings',
+												)
+											} finally {
+												setClearingAction(null)
+											}
+										})()
+									},
+								},
+							],
+							{ cancelable: true },
+						)
+					},
+				},
+			],
+			{ cancelable: true },
+		)
+	}
+
+	const iosRatio =
+		iosStats && iosStats.totalDiskBytes > 0
+			? Math.min(1, iosStats.appTotalBytes / iosStats.totalDiskBytes)
+			: 0
+	const iosPercentValue = iosRatio * 100
+	const iosPercentText =
+		iosStats === null
+			? '--'
+			: iosPercentValue > 0 && iosPercentValue < 0.01
+				? '<0.01%'
+				: `${iosPercentValue.toFixed(iosPercentValue >= 10 ? 1 : 2)}%`
+	const visualRingRatio =
+		iosStats && iosStats.appTotalBytes > 0 ? Math.max(iosRatio, 0.025) : 0
+	const ringDashOffset = RING_CIRCUMFERENCE * (1 - visualRingRatio)
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -234,7 +386,7 @@ export default function StorageSettingsPage() {
 
 				{isAndroid ? (
 					<>
-						<SettingsSectionTitle title='存储' />
+						<SettingsSectionTitle title='存储管理' />
 						{isPending ? (
 							<View style={styles.chartPlaceholder}>
 								<Text
@@ -321,11 +473,209 @@ export default function StorageSettingsPage() {
 						</Button>
 					</>
 				) : (
-					<Text
-						style={[styles.unsupported, { color: colors.onSurfaceVariant }]}
-					>
-						存储管理目前仅支持 Android。
-					</Text>
+					<>
+						<SettingsSectionTitle title='存储管理' />
+						<View
+							style={[
+								styles.iosStorageCard,
+								{
+									backgroundColor: colors.elevation.level1,
+									borderColor: colors.outlineVariant,
+								},
+							]}
+						>
+							<View style={styles.ringWrapper}>
+								<Svg
+									width={RING_SIZE}
+									height={RING_SIZE}
+								>
+									<Circle
+										cx={RING_SIZE / 2}
+										cy={RING_SIZE / 2}
+										r={RING_RADIUS}
+										stroke={colors.surfaceVariant}
+										strokeWidth={RING_STROKE}
+										fill='none'
+									/>
+									<Circle
+										cx={RING_SIZE / 2}
+										cy={RING_SIZE / 2}
+										r={RING_RADIUS}
+										stroke={colors.primary}
+										strokeWidth={RING_STROKE}
+										strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+										strokeDashoffset={ringDashOffset}
+										strokeLinecap='round'
+										rotation={-90}
+										origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+										fill='none'
+									/>
+								</Svg>
+								<View
+									style={styles.ringCenter}
+									pointerEvents='none'
+								>
+									<Text
+										variant='titleSmall'
+										style={{ fontWeight: '700', color: colors.primary }}
+									>
+										{iosLoading && !iosStats ? '...' : iosPercentText}
+									</Text>
+									<Text
+										variant='labelSmall'
+										style={{ color: colors.onSurfaceVariant, fontSize: 10 }}
+									>
+										占总存储
+									</Text>
+								</View>
+							</View>
+
+							<View style={styles.iosStorageDesc}>
+								<Text
+									variant='titleMedium'
+									style={{ fontWeight: '700' }}
+								>
+									{iosStats
+										? `BBPlayer 已占用 ${formatBytes(iosStats.appTotalBytes)}`
+										: '正在统计存储占用...'}
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant, lineHeight: 18 }}
+								>
+									{iosStats
+										? `设备总容量 ${formatBytes(iosStats.totalDiskBytes)}，当前剩余可用 ${formatBytes(iosStats.availableDiskBytes)}`
+										: '正在扫描缓存、歌词与离线音频目录'}
+								</Text>
+								{iosStats ? (
+									<View style={styles.iosBreakdownGrid}>
+										<Text
+											variant='bodySmall'
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											软件缓存 {formatBytes(iosStats.cacheBytes)} · 歌词缓存{' '}
+											{formatBytes(iosStats.lyricsBytes)}
+										</Text>
+										<Text
+											variant='bodySmall'
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											缓存歌曲 {formatBytes(iosStats.downloadsBytes)} · 其他数据{' '}
+											{formatBytes(iosStats.otherAppBytes)}
+										</Text>
+									</View>
+								) : null}
+							</View>
+						</View>
+
+						<View style={styles.iosActionList}>
+							<View
+								style={[
+									styles.iosActionCard,
+									{
+										backgroundColor: colors.elevation.level1,
+										borderColor: colors.outlineVariant,
+									},
+								]}
+							>
+								<View style={styles.iosActionInfo}>
+									<Text
+										variant='titleSmall'
+										style={{ fontWeight: '600' }}
+									>
+										清理软件缓存
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										清理封面图片缓存与临时文件，不影响歌单、歌词及已缓存歌曲（点击即刻清理）
+									</Text>
+								</View>
+								<Button
+									mode='contained-tonal'
+									icon='broom'
+									compact
+									loading={clearingAction === 'appCache'}
+									disabled={clearingAction !== null}
+									onPress={() => void handleClearIOSAppCache()}
+								>
+									清理软件缓存
+								</Button>
+							</View>
+
+							<View
+								style={[
+									styles.iosActionCard,
+									{
+										backgroundColor: colors.elevation.level1,
+										borderColor: colors.outlineVariant,
+									},
+								]}
+							>
+								<View style={styles.iosActionInfo}>
+									<Text
+										variant='titleSmall'
+										style={{ fontWeight: '600' }}
+									>
+										清空歌词缓存
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										删除所有已缓存在本地的歌词文件，播放时将重新在线匹配获取
+									</Text>
+								</View>
+								<Button
+									mode='outlined'
+									icon='text-box-remove-outline'
+									compact
+									loading={clearingAction === 'lyrics'}
+									disabled={clearingAction !== null}
+									onPress={handleConfirmClearLyrics}
+								>
+									清空歌词缓存
+								</Button>
+							</View>
+
+							<View
+								style={[
+									styles.iosActionCard,
+									{
+										backgroundColor: colors.elevation.level1,
+										borderColor: colors.outlineVariant,
+									},
+								]}
+							>
+								<View style={styles.iosActionInfo}>
+									<Text
+										variant='titleSmall'
+										style={{ fontWeight: '600' }}
+									>
+										清空缓存歌曲
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										永久删除全部已下载的离线音频文件以释放空间，操作前需两次确认
+									</Text>
+								</View>
+								<Button
+									mode='outlined'
+									icon='music-note-off'
+									textColor={colors.error}
+									compact
+									loading={clearingAction === 'songs'}
+									disabled={clearingAction !== null}
+									onPress={handleConfirmClearSongs}
+								>
+									清空缓存歌曲
+								</Button>
+							</View>
+						</View>
+					</>
 				)}
 			</ScrollView>
 		</View>
@@ -346,7 +696,6 @@ const styles = StyleSheet.create({
 	rowEnd: { alignItems: 'center', flexDirection: 'row', gap: 4 },
 	valueColumn: { alignItems: 'flex-end' },
 	error: { marginTop: 8, textAlign: 'center' },
-	unsupported: { marginTop: 16, textAlign: 'center' },
 	settingRow: {
 		alignItems: 'center',
 		flexDirection: 'row',
@@ -356,5 +705,46 @@ const styles = StyleSheet.create({
 	settingTextContainer: {
 		flex: 1,
 		marginRight: 16,
+	},
+	iosStorageCard: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 16,
+		padding: 16,
+		borderRadius: 16,
+		borderWidth: StyleSheet.hairlineWidth,
+		marginTop: 8,
+	},
+	ringWrapper: {
+		width: RING_SIZE,
+		height: RING_SIZE,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	ringCenter: {
+		position: 'absolute',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	iosStorageDesc: {
+		flex: 1,
+		gap: 4,
+	},
+	iosBreakdownGrid: {
+		marginTop: 4,
+		gap: 2,
+	},
+	iosActionList: {
+		marginTop: 12,
+		gap: 12,
+	},
+	iosActionCard: {
+		borderRadius: 14,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 14,
+		gap: 10,
+	},
+	iosActionInfo: {
+		gap: 4,
 	},
 })

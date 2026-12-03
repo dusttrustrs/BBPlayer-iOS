@@ -1,26 +1,35 @@
 import { Orpheus } from '@bbplayer/orpheus'
 import type { LyricLine } from '@bbplayer/splash'
-import { useCallback, useEffect, useRef } from 'react'
-import { AppState } from 'react-native'
-import { useAnimatedReaction, useSharedValue } from 'react-native-reanimated'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import {
+	type SharedValue,
+	useAnimatedReaction,
+	useSharedValue,
+} from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import playerProgressEmitter from '@/lib/player/progressListener'
-
+/**
+ * 基于 UI 线程高精度平滑进度（120fps）实时同步歌词行索引，彻底消除 JS 定时轮询带来的高亮延迟。
+ */
 export default function useLyricSync(
 	lyrics: LyricLine[],
 	scrollToIndex: (index: number, animated?: boolean) => void,
-	offset: number, // 单位秒
+	offset: number, // 单位秒（与 adjustedCurrentTime = position + offset 保持一致）
 	enabled: boolean,
+	adjustedCurrentTime: SharedValue<number>,
 ) {
-	const currentLyricIndex = useSharedValue(0)
+	const currentLyricIndex = useSharedValue(-1)
 	const isUserScrolling = useSharedValue(false)
-	const isManualScrollingRef = useRef(false)
 	const manualScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
 	)
-	const isActiveRef = useRef(true)
 	const latestJumpRequestRef = useRef(0)
+
+	// 预提取纯数字时间轴数组供 Reanimated worklet 直接零开销二分查找
+	const startTimesMs = useMemo(
+		() => lyrics.map((line) => line.startTime),
+		[lyrics],
+	)
 
 	const onUserScrollStart = useCallback(() => {
 		if (!lyrics.length) return
@@ -28,40 +37,37 @@ export default function useLyricSync(
 			clearTimeout(manualScrollTimeoutRef.current)
 			manualScrollTimeoutRef.current = null
 		}
-		isManualScrollingRef.current = true
 		isUserScrolling.set(true)
 	}, [lyrics.length, isUserScrolling])
 
 	const onUserScrollEnd = useCallback(() => {
 		if (!lyrics.length) return
-		if (manualScrollTimeoutRef.current)
+		if (manualScrollTimeoutRef.current) {
 			clearTimeout(manualScrollTimeoutRef.current)
+		}
 
 		manualScrollTimeoutRef.current = setTimeout(() => {
 			manualScrollTimeoutRef.current = null
-			isManualScrollingRef.current = false
 			isUserScrolling.set(false)
-
-			scrollToIndex(currentLyricIndex.get(), true)
+			const targetIndex = Math.max(0, currentLyricIndex.get())
+			scrollToIndex(targetIndex, true)
 		}, 2000)
 	}, [lyrics.length, scrollToIndex, currentLyricIndex, isUserScrolling])
 
 	const handleJumpToLyric = useCallback(
 		async (index: number) => {
-			if (lyrics.length === 0) return
-			if (!lyrics[index]) return
+			if (lyrics.length === 0 || !lyrics[index]) return
 			const requestId = ++latestJumpRequestRef.current
-			await Orpheus.seekTo(lyrics[index].startTime / 1000 - offset)
+			const targetSec = Math.max(0, lyrics[index].startTime / 1000 - offset)
+			await Orpheus.seekTo(targetSec)
 			if (latestJumpRequestRef.current !== requestId) return
 			if (manualScrollTimeoutRef.current) {
 				clearTimeout(manualScrollTimeoutRef.current)
 				manualScrollTimeoutRef.current = null
 			}
-			isManualScrollingRef.current = false
 			isUserScrolling.set(false)
 			currentLyricIndex.set(index)
 			if (!enabled) return
-			if (isManualScrollingRef.current || manualScrollTimeoutRef.current) return
 			scrollToIndex(index, true)
 		},
 		[
@@ -74,64 +80,59 @@ export default function useLyricSync(
 		],
 	)
 
-	const findIndexForTime = useCallback(
-		(timestamp: number) => {
-			let lo = 0,
-				hi = lyrics.length - 1,
-				ans = 0
+	// UI 线程 60/120fps 实时二分查找当前行，实现 0ms 零延迟切行高亮
+	useAnimatedReaction(
+		() => {
+			if (!enabled || startTimesMs.length === 0) return -1
+			const timeMs = adjustedCurrentTime.value * 1000
+			if (timeMs < startTimesMs[0]) {
+				// 若首句前存在明显前奏（>= 1.2s），前奏阶段不高亮第一行，与 Apple Music / AMLL 一致
+				return startTimesMs[0] >= 1200 ? -1 : 0
+			}
+			let lo = 0
+			let hi = startTimesMs.length - 1
+			let ans = 0
 			while (lo <= hi) {
-				const mid = Math.floor((lo + hi) / 2)
-				if (lyrics[mid].startTime / 1000 <= timestamp) {
+				const mid = (lo + hi) >> 1
+				if (startTimesMs[mid] <= timeMs) {
 					ans = mid
 					lo = mid + 1
 				} else {
 					hi = mid - 1
 				}
 			}
-			return Math.max(0, Math.min(ans, lyrics.length - 1))
+			return ans
 		},
-		[lyrics],
+		(nextIndex) => {
+			if (nextIndex !== currentLyricIndex.value) {
+				currentLyricIndex.set(nextIndex)
+			}
+		},
+		[enabled, startTimesMs, adjustedCurrentTime, currentLyricIndex],
 	)
 
-	// ponytail: animated reaction to scroll on index change without React state
+	// 行索引变化时平滑自动滚动到聚焦位置
 	useAnimatedReaction(
 		() => currentLyricIndex.value,
 		(index, prevIndex) => {
 			if (index === prevIndex) return
-			if (!enabled) return
-			if (isManualScrollingRef.current || manualScrollTimeoutRef.current) return
-			scheduleOnRN(scrollToIndex, index, true)
+			if (!enabled || isUserScrolling.value) return
+			scheduleOnRN(scrollToIndex, Math.max(0, index), true)
 		},
-		[enabled, scrollToIndex],
+		[enabled, scrollToIndex, isUserScrolling],
 	)
 
+	// 切入歌词页或新歌词加载完成时，立即对齐当前行
 	useEffect(() => {
-		const appStateSub = AppState.addEventListener('change', (nextAppState) => {
-			isActiveRef.current = nextAppState === 'active'
+		if (!enabled || lyrics.length === 0) return
+		const idx = Math.max(0, currentLyricIndex.get())
+		const raf = requestAnimationFrame(() => {
+			if (!isUserScrolling.get()) {
+				scrollToIndex(idx, false)
+			}
 		})
-		const handler = playerProgressEmitter.subscribe('progress', (data) => {
-			if (!enabled) return
-
-			const offsetedPosition = data.position + offset
-			if (!isActiveRef.current || offsetedPosition <= 0) return
-			const index = findIndexForTime(offsetedPosition)
-			currentLyricIndex.set(index)
-		})
-		return () => {
-			handler()
-			appStateSub.remove()
-		}
-	}, [enabled, findIndexForTime, offset, currentLyricIndex])
-
-	useEffect(() => {
-		if (!enabled) return
-		void Orpheus.getPosition().then((data) => {
-			const offsetedPosition = data + offset
-			if (!isActiveRef.current || offsetedPosition <= 0) return
-			const index = findIndexForTime(offsetedPosition)
-			currentLyricIndex.set(index)
-		})
-	}, [enabled, findIndexForTime, offset, currentLyricIndex])
+		return () => cancelAnimationFrame(raf)
+	}, [enabled, lyrics, scrollToIndex, currentLyricIndex, isUserScrolling])
 
 	useEffect(() => {
 		return () => {
