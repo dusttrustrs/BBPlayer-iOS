@@ -1,6 +1,7 @@
 import { BootSplashVideoView } from '@bbplayer/native'
+import { File, Paths } from 'expo-file-system'
 import { Image } from 'expo-image'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { StyleSheet, useColorScheme, useWindowDimensions } from 'react-native'
 import { useHideAnimation, type Manifest } from 'react-native-bootsplash'
 import Animated, {
@@ -26,6 +27,79 @@ const bootSplashColors = require('../../boot-splash-colors.json') as {
 
 const logoSource = require('../../assets/bootsplash/logo.png') as number
 
+const FULL_VIDEO_STALL_TIMEOUT_MS = 30_000
+const ASYNC_SKIN_LOAD_TIMEOUT_MS = 1_200
+
+interface BootSplashPreloadPayload {
+	skinId?: string | null
+	video?: string | null
+	card?: string | null
+}
+
+function relocateSandboxUri(uri: string | null | undefined): string | null {
+	if (!uri) return null
+	if (/^https?:\/\//.test(uri)) return uri
+
+	const docsMarker = '/Documents/'
+	const markerIndex = uri.indexOf(docsMarker)
+	if (markerIndex !== -1) {
+		const rawRelative = uri.slice(markerIndex + docsMarker.length)
+		let decodedRelative = rawRelative
+		try {
+			decodedRelative = decodeURIComponent(rawRelative)
+		} catch {
+			// keep raw relative path when not percent-encoded
+		}
+		try {
+			const relocatedFile = new File(Paths.document, decodedRelative)
+			if (relocatedFile.exists) {
+				return relocatedFile.uri
+			}
+		} catch {
+			// fall back to checking original URI
+		}
+	}
+
+	try {
+		if (new File(uri).exists) {
+			return uri
+		}
+	} catch {
+		// file missing or invalid URI
+	}
+	return null
+}
+
+function readBootSplashPreload(activeSkinId: string | null): {
+	video: string | null
+	card: string | null
+} {
+	const raw = storage.getString('boot_splash_preload')
+	if (!raw) return { video: null, card: null }
+
+	if (raw.startsWith('{')) {
+		try {
+			const parsed = JSON.parse(raw) as BootSplashPreloadPayload
+			if (parsed.skinId && activeSkinId && parsed.skinId !== activeSkinId) {
+				return { video: null, card: null }
+			}
+			return {
+				video: relocateSandboxUri(parsed.video),
+				card: relocateSandboxUri(parsed.card),
+			}
+		} catch {
+			return { video: null, card: null }
+		}
+	}
+
+	const pipeIdx = raw.indexOf('|')
+	if (pipeIdx === -1) return { video: null, card: null }
+	return {
+		video: relocateSandboxUri(raw.slice(0, pipeIdx) || null),
+		card: relocateSandboxUri(raw.slice(pipeIdx + 1) || null),
+	}
+}
+
 interface AnimatedBootSplashProps {
 	ready: boolean
 }
@@ -37,6 +111,7 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 	const isDarkMode = useColorScheme() === 'dark'
 	const insets = useSafeAreaInsets()
 	const activeSkin = useActiveSkin()
+	const activeSkinId = useSkinStore((state) => state.activeSkinId)
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
@@ -52,46 +127,84 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 		activeSkin?.bootSplash.items?.[0] ??
 		null
 
-	// 同步 MMKV 预加载 — 绕过 useActiveSkin 的异步 I/O，
-	// 确保 useHideAnimation 的 animate 回调中 bootSplashVideo 不为 null
-	const preloadRaw = storage.getString('boot_splash_preload')
-	let preloadedVideo: string | null = null
-	let preloadedCard: string | null = null
-	if (preloadRaw) {
-		const pipeIdx = preloadRaw.indexOf('|')
-		preloadedVideo = preloadRaw.slice(0, pipeIdx) || null
-		preloadedCard = preloadRaw.slice(pipeIdx + 1) || null
-	}
+	// 同步 MMKV 预加载并自动迁移 iOS 沙盒容器路径，避免更新/重装后绝对路径失效
+	const preloaded = readBootSplashPreload(activeSkinId)
 
+	// 优先保留预加载路径以保证播放中 URI 稳定不重启，缺失时无缝回退至 activeSkin 资产
 	const bootSplashVideo = pureWhiteBackground
 		? null
-		: preloadedVideo && selectedMode === 'video'
-			? preloadedVideo
-			: selectedMode === 'video'
-				? (bootSplashAsset?.video ?? null)
-				: null
+		: selectedMode === 'video'
+			? (preloaded.video ?? bootSplashAsset?.video ?? null)
+			: null
 	const bootSplashAssetCard = pureWhiteBackground
 		? null
-		: preloadedCard || bootSplashAsset?.card || null
+		: (preloaded.card ?? bootSplashAsset?.card ?? null)
+
 	const [visible, setVisible] = useState(true)
 	const [introFinished, setIntroFinished] = useState(false)
-	const [videoEnded, setVideoEnded] = useState(false)
-	const [videoPlaybackRequested, setVideoPlaybackRequested] = useState(false)
+	const [endedVideoUri, setEndedVideoUri] = useState<string | null>(null)
+	const [skinLoadTimedOut, setSkinLoadTimedOut] = useState(false)
+	const fadeStartedRef = useRef(false)
 	const logoTranslateY = useSharedValue(0)
 	const logoScale = useSharedValue(1)
 	const mediaOpacity = useSharedValue(0)
 	const containerOpacity = useSharedValue(1)
 
+	// 将解析好的皮肤开屏资产持续回写到 MMKV，确保下次冷启动立即生效
 	useEffect(() => {
-		setVideoEnded(!bootSplashVideo)
-	}, [bootSplashVideo])
+		if (!activeSkinId || !bootSplashAsset) return
+		const nextVideo =
+			selectedMode === 'video' ? (bootSplashAsset.video ?? null) : null
+		const nextCard = bootSplashAsset.card ?? null
+		storage.set(
+			'boot_splash_preload',
+			JSON.stringify({
+				skinId: activeSkinId,
+				video: nextVideo,
+				card: nextCard,
+			}),
+		)
+	}, [
+		activeSkinId,
+		bootSplashAsset,
+		bootSplashAsset?.card,
+		bootSplashAsset?.video,
+		selectedMode,
+	])
 
-	// 安全兜底：即使视频卡住，最多等 3s 也强制淡出
+	const waitingForAsyncSkinVideo = Boolean(
+		!pureWhiteBackground &&
+		activeSkinId &&
+		selectedMode === 'video' &&
+		playFullAnimation &&
+		!bootSplashVideo &&
+		!activeSkin &&
+		!skinLoadTimedOut,
+	)
+
+	// 若冷启动时 MMKV 尚未缓存预加载路径，最多等待异步皮肤配置加载完成
 	useEffect(() => {
-		if (!introFinished || !bootSplashVideo) return
-		const timer = setTimeout(() => setVideoEnded(true), 3000)
+		if (!waitingForAsyncSkinVideo) return
+		const timer = setTimeout(
+			() => setSkinLoadTimedOut(true),
+			ASYNC_SKIN_LOAD_TIMEOUT_MS,
+		)
 		return () => clearTimeout(timer)
-	}, [introFinished, bootSplashVideo])
+	}, [waitingForAsyncSkinVideo])
+
+	const isCurrentVideoEnded = Boolean(
+		bootSplashVideo && endedVideoUri === bootSplashVideo,
+	)
+
+	// 完整播放模式下的防卡死兜底（仅在极端解码异常超过 30 秒时强制放行，不提前截断正常开屏动画）
+	useEffect(() => {
+		if (!playFullAnimation || !bootSplashVideo || isCurrentVideoEnded) return
+		const timer = setTimeout(
+			() => setEndedVideoUri(bootSplashVideo),
+			FULL_VIDEO_STALL_TIMEOUT_MS,
+		)
+		return () => clearTimeout(timer)
+	}, [bootSplashVideo, isCurrentVideoEnded, playFullAnimation])
 
 	const { container, logo } = useHideAnimation({
 		manifest: bootSplashManifest,
@@ -122,16 +235,16 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 					easing: Easing.out(Easing.quad),
 				}),
 			)
-			if (bootSplashVideo) {
-				scheduleOnRN(setVideoPlaybackRequested, true)
-			}
 		},
 	})
 
 	useEffect(() => {
+		if (fadeStartedRef.current) return
 		if (!ready || !introFinished) return
-		if (playFullAnimation && bootSplashVideo && !videoEnded) return
+		if (waitingForAsyncSkinVideo) return
+		if (playFullAnimation && bootSplashVideo && !isCurrentVideoEnded) return
 
+		fadeStartedRef.current = true
 		containerOpacity.set(
 			withTiming(0, { duration: 280 }, (finished) => {
 				if (finished) scheduleOnRN(setVisible, false)
@@ -141,9 +254,10 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 		bootSplashVideo,
 		containerOpacity,
 		introFinished,
+		isCurrentVideoEnded,
 		playFullAnimation,
 		ready,
-		videoEnded,
+		waitingForAsyncSkinVideo,
 	])
 
 	const logoStyle = useAnimatedStyle(() => ({
@@ -195,10 +309,11 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 							},
 						]}
 						contentFit='cover'
-						autoPlay={videoPlaybackRequested}
+						autoPlay
+						loop={false}
 						muted
-						onPlaybackEnd={() => setVideoEnded(true)}
-						onPlaybackError={() => setVideoEnded(true)}
+						onPlaybackEnd={() => setEndedVideoUri(bootSplashVideo)}
+						onPlaybackError={() => setEndedVideoUri(bootSplashVideo)}
 					/>
 				) : null}
 			</Animated.View>

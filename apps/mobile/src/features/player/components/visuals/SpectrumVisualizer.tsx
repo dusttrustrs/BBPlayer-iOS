@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated'
 
+import useAppStore from '@/hooks/stores/useAppStore'
+
 interface SpectrumVisualizerProps {
 	isPlaying: boolean
 	color?: string
@@ -27,7 +29,7 @@ const SMOOTHING_FACTOR = 0.3
 const GAP = 4
 export const SPECTRUM_CANVAS_PADDING = MAX_BAR_HEIGHT + GAP + 4
 
-// 预计算严格递增的音乐频段查找表（聚焦 43 Hz ~ 8.5 kHz 核心能量区：顶部低频逐 bin 精细分布，下半圆中高频避开 AAC 截断死区）
+// 新版：预计算严格递增的音乐频段查找表（聚焦 43 Hz ~ 8.5 kHz 核心能量区，配合高频倾斜补偿使全圆频谱均衡跃动）
 const MIN_MUSICAL_BIN = 1
 const MAX_MUSICAL_BIN = Math.max(
 	MIN_MUSICAL_BIN + HALF_BAR_COUNT,
@@ -44,13 +46,24 @@ const mapBandIndexToBin = (idx: number) => {
 	)
 }
 
-const SPECTRUM_BANDS = Array.from({ length: HALF_BAR_COUNT }, (_, i) => {
+const MODERN_SPECTRUM_BANDS = Array.from({ length: HALF_BAR_COUNT }, (_, i) => {
 	const t = i / (HALF_BAR_COUNT - 1)
 	const startBin = Math.min(MAX_MUSICAL_BIN - 1, mapBandIndexToBin(i))
 	const endBin = Math.max(startBin + 1, mapBandIndexToBin(i + 1))
-	// 补偿音乐自然粉红噪声斜率（高频每倍频程衰减 ~3dB），确保下半圆频谱与上半圆同等跃动
 	const trebleTiltDb = t * 14
 	return { startBin, endBin, trebleTiltDb }
+})
+
+// 旧版：预计算经典二次映射频段查找表（还原原版音频频谱分布与动态表现）
+const LEGACY_SPECTRUM_BANDS = Array.from({ length: HALF_BAR_COUNT }, (_, i) => {
+	const t = i / (HALF_BAR_COUNT - 1)
+	const startBin = Math.floor(t * t * (SPECTRUM_SIZE - 1))
+	const tNext = (i + 1) / (HALF_BAR_COUNT - 1)
+	const endBin = Math.max(
+		Math.floor(tNext * tNext * (SPECTRUM_SIZE - 1)),
+		startBin + 1,
+	)
+	return { startBin, endBin }
 })
 
 export const SpectrumVisualizer = ({
@@ -59,6 +72,9 @@ export const SpectrumVisualizer = ({
 	size,
 	verticalVisibleSpan,
 }: SpectrumVisualizerProps) => {
+	const spectrumStyle = useAppStore(
+		(s) => s.settings.spectrumVisualizerStyle ?? 'legacy',
+	)
 	const frequencyData = useSharedValue<Float32Array>(
 		new Float32Array(BAR_COUNT).fill(0),
 	)
@@ -123,6 +139,7 @@ export const SpectrumVisualizer = ({
 		const TARGET_FPS = 30
 		const FRAME_INTERVAL = 1000 / TARGET_FPS
 		const DECAY_FACTOR = 0.9
+		const useModernSpectrum = spectrumStyle === 'modern'
 
 		const animate = (timestamp: number) => {
 			if (!isAppActive) return
@@ -140,30 +157,49 @@ export const SpectrumVisualizer = ({
 					Orpheus.updateSpectrumData(rawData)
 
 					for (let i = 0; i < HALF_BAR_COUNT; i++) {
-						const { startBin, endBin, trebleTiltDb } = SPECTRUM_BANDS[i]
-
-						let sum = 0
-						let peak = 0
-						let count = 0
-						for (let j = startBin; j < endBin && j < SPECTRUM_SIZE; j++) {
-							const sample = rawData[j]
-							sum += sample
-							if (sample > peak) peak = sample
-							count++
-						}
-
 						let val = 0
-						if (count > 0) {
-							const magnitude = peak * 0.72 + (sum / count) * 0.28
-							const db = 20 * Math.log10(magnitude + 0.0001) + trebleTiltDb
-							const minDb = -62
-							const maxDb = -6
-							val = (db - minDb) / (maxDb - minDb)
-						}
 
-						if (val < 0) val = 0
-						else if (val > 1.0) val = 1.0
-						else val = Math.pow(val, 0.92)
+						if (useModernSpectrum) {
+							const { startBin, endBin, trebleTiltDb } =
+								MODERN_SPECTRUM_BANDS[i]
+							let sum = 0
+							let peak = 0
+							let count = 0
+							for (let j = startBin; j < endBin && j < SPECTRUM_SIZE; j++) {
+								const sample = rawData[j]
+								sum += sample
+								if (sample > peak) peak = sample
+								count++
+							}
+
+							if (count > 0) {
+								const magnitude = peak * 0.72 + (sum / count) * 0.28
+								const db = 20 * Math.log10(magnitude + 0.0001) + trebleTiltDb
+								val = (db + 62) / 56
+							}
+
+							if (val < 0) val = 0
+							else if (val > 1.0) val = 1.0
+							else val = Math.pow(val, 0.92)
+						} else {
+							const { startBin, endBin } = LEGACY_SPECTRUM_BANDS[i]
+							let sum = 0
+							let count = 0
+							for (let j = startBin; j < endBin && j < SPECTRUM_SIZE; j++) {
+								sum += rawData[j]
+								count++
+							}
+
+							if (count > 0) {
+								// 还原旧版频谱归一化尺度，保持与原版完全一致的视觉律动
+								const magnitude = (sum / count) * 0.25
+								const db = 20 * Math.log10(magnitude + 0.0001)
+								val = (db + 60) / 60
+							}
+
+							if (val < 0) val = 0
+							else if (val > 1.0) val = 1.0
+						}
 
 						const mirrorIdx = BAR_COUNT - 1 - i
 
@@ -218,7 +254,7 @@ export const SpectrumVisualizer = ({
 				cancelAnimationFrame(animationFrameId)
 			}
 		}
-	}, [frequencyData, isPlaying, isAppActive])
+	}, [frequencyData, isPlaying, isAppActive, spectrumStyle])
 
 	const containerSize = size + SPECTRUM_CANVAS_PADDING * 2
 	const overflowEachSide =

@@ -39,7 +39,6 @@ import type {
 } from '@/lib/theme/types'
 import { assetFeaturesFromManifest } from '@/lib/theme/types'
 import { storage } from '@/utils/mmkv'
-import toast from '@/utils/toast'
 
 import CustomHeaderModal from './CustomHeaderModal'
 
@@ -125,6 +124,9 @@ export default function MyThemesContent({
 	const enabledTabBarIcons = useSkinStore(
 		(state) => state.enabledTabBarIcons ?? DEFAULT_HOME_TAB_TOGGLES,
 	)
+	const tabBarIconSilhouette = useSkinStore(
+		(state) => state.tabBarIconSilhouette ?? false,
+	)
 	const installedSkins = useSkinStore(
 		(state) => state.installedSkins ?? EMPTY_INSTALLED_SKINS,
 	)
@@ -175,10 +177,17 @@ export default function MyThemesContent({
 		const resolvedAsset = activeSkin?.bootSplash.items?.find(
 			(i) => i.id === item.id,
 		)
-		const cardPath = resolvedAsset?.card ?? ''
+		const cardPath = resolvedAsset?.card ?? null
 		const videoPath =
-			item.video && mode === 'video' ? (resolvedAsset?.video ?? '') : ''
-		storage.set('boot_splash_preload', `${videoPath}|${cardPath}`)
+			item.video && mode === 'video' ? (resolvedAsset?.video ?? null) : null
+		storage.set(
+			'boot_splash_preload',
+			JSON.stringify({
+				skinId: activeSkinId,
+				video: videoPath,
+				card: cardPath,
+			}),
+		)
 	}
 
 	const activeInstalledSkin = installedSkins.find(
@@ -255,7 +264,8 @@ export default function MyThemesContent({
 											: colors.outlineVariant,
 									},
 								]}
-								onPress={() =>
+								onPress={() => {
+									storage.remove('boot_splash_preload')
 									setSkinSettings({
 										activeAvatarFrameIndex: 0,
 										activeLoadingIndex: 0,
@@ -264,7 +274,7 @@ export default function MyThemesContent({
 										activeSkinIndex: 0,
 										activeThumbUpIndex: 0,
 									})
-								}
+								}}
 							>
 								{coverUri ? (
 									<Image
@@ -343,6 +353,7 @@ export default function MyThemesContent({
 									: customHeaderUnified,
 							)}
 							enabledTabBarIcons={enabledTabBarIcons}
+							tabBarIconSilhouette={tabBarIconSilhouette}
 							onToggleHeaderTab={(tabKey) => {
 								const nextVal = !(headerEnabledTabs[tabKey] ?? true)
 								setSkinSettings({
@@ -368,34 +379,31 @@ export default function MyThemesContent({
 									},
 								})
 							}}
+							onToggleTabBarIconSilhouette={(value) => {
+								setSkinSettings({ tabBarIconSilhouette: value })
+							}}
 							onSelectAvatarFrame={(index) =>
-								setSkinSettings({ activeAvatarFrameIndex: index })
+								setSkinSettings({
+									activeAvatarFrameIndex:
+										activeAvatarFrameIndex === index ? -1 : index,
+								})
 							}
 							onSelectLoading={(index) =>
-								setSkinSettings({ activeLoadingIndex: index })
+								setSkinSettings({
+									activeLoadingIndex: activeLoadingIndex === index ? -1 : index,
+								})
 							}
 							onSelectPlayIcon={(index) =>
-								setSkinSettings({ activePlayIconIndex: index })
+								setSkinSettings({
+									activePlayIconIndex:
+										activePlayIconIndex === index ? -1 : index,
+								})
 							}
 							onSelectThumbUp={(index) =>
-								setSkinSettings({ activeThumbUpIndex: index })
+								setSkinSettings({
+									activeThumbUpIndex: activeThumbUpIndex === index ? -1 : index,
+								})
 							}
-							onDisablePlayIcon={() => {
-								setSkinSettings({ activePlayIconIndex: -1 })
-								toast.success('已关闭显示滑块')
-							}}
-							onDisableThumbUp={() => {
-								setSkinSettings({ activeThumbUpIndex: -1 })
-								toast.success('已关闭显示点赞动画')
-							}}
-							onDisableLoading={() => {
-								setSkinSettings({ activeLoadingIndex: -1 })
-								toast.success('已关闭显示刷新动画')
-							}}
-							onDisableAvatarFrame={() => {
-								setSkinSettings({ activeAvatarFrameIndex: -1 })
-								toast.success('已关闭显示头像框')
-							}}
 							skin={activeInstalledSkin}
 							activeSkin={activeSkin}
 						/>
@@ -487,11 +495,27 @@ export default function MyThemesContent({
 					</View>
 					<UniversalSwitch
 						value={playFullSkinBootSplashAnimation}
-						onValueChange={(value) =>
+						onValueChange={(value) => {
 							setSkinSettings({
 								playFullSkinBootSplashAnimation: value,
 							})
-						}
+							if (selectedBootSplashAsset) {
+								const cardPath = selectedBootSplashAsset.card ?? null
+								const videoPath =
+									selectedBootSplashAsset.video &&
+									selectedSkinBootSplashMode === 'video'
+										? selectedBootSplashAsset.video
+										: null
+								storage.set(
+									'boot_splash_preload',
+									JSON.stringify({
+										skinId: activeSkinId,
+										video: videoPath,
+										card: cardPath,
+									}),
+								)
+							}
+						}}
 					/>
 				</View>
 			) : null}
@@ -695,18 +719,16 @@ function InstalledAssetSections({
 	customHeaderPreviewUri,
 	hasAnyCustomHeader,
 	enabledTabBarIcons,
+	tabBarIconSilhouette,
 	onToggleHeaderTab,
 	onSelectDefaultHeader,
 	onOpenCustomHeaderModal,
 	onToggleTabBarIcon,
+	onToggleTabBarIconSilhouette,
 	onSelectAvatarFrame,
 	onSelectLoading,
 	onSelectPlayIcon,
 	onSelectThumbUp,
-	onDisablePlayIcon,
-	onDisableThumbUp,
-	onDisableLoading,
-	onDisableAvatarFrame,
 	skin,
 	activeSkin,
 }: {
@@ -722,18 +744,16 @@ function InstalledAssetSections({
 	customHeaderPreviewUri: string | null
 	hasAnyCustomHeader: boolean
 	enabledTabBarIcons: HomeTabToggleMap
+	tabBarIconSilhouette: boolean
 	onToggleHeaderTab: (tabKey: HomeTabKey) => void
 	onSelectDefaultHeader: (index: number) => void
 	onOpenCustomHeaderModal: () => void
 	onToggleTabBarIcon: (tabKey: HomeTabKey) => void
+	onToggleTabBarIconSilhouette: (value: boolean) => void
 	onSelectAvatarFrame: (index: number) => void
 	onSelectLoading: (index: number) => void
 	onSelectPlayIcon: (index: number) => void
 	onSelectThumbUp: (index: number) => void
-	onDisablePlayIcon?: () => void
-	onDisableThumbUp?: () => void
-	onDisableLoading?: () => void
-	onDisableAvatarFrame?: () => void
 	skin: InstalledSkinMeta
 }) {
 	const colors = useTheme().colors
@@ -1039,6 +1059,13 @@ function InstalledAssetSections({
 												style={styles.tabDecorationIconImage}
 												contentFit='contain'
 												cachePolicy='memory-disk'
+												tintColor={
+													tabBarIconSilhouette
+														? enabled
+															? colors.primary
+															: colors.onSurfaceVariant
+														: undefined
+												}
 											/>
 										) : (
 											<Icon
@@ -1089,13 +1116,34 @@ function InstalledAssetSections({
 							)
 						})}
 					</View>
+					<View
+						style={[
+							styles.tabSilhouetteRow,
+							{
+								backgroundColor: colors.elevation.level1,
+								borderColor: colors.outlineVariant,
+							},
+						]}
+					>
+						<View style={styles.settingTextContainer}>
+							<Text variant='bodyMedium'>底栏图标剪影模式</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								开启后底栏装扮图标仅显示单色剪影并跟随主题色着色；关闭则保持新版原彩图标
+							</Text>
+						</View>
+						<UniversalSwitch
+							value={tabBarIconSilhouette}
+							onValueChange={onToggleTabBarIconSilhouette}
+						/>
+					</View>
 				</View>
 			) : null}
 
 			<AssetStrip
 				title='滑块'
-				onDisable={onDisablePlayIcon}
-				disableActive={activePlayIconIndex === -1}
 				items={(assets?.play_icons ?? []).map((_item, index) => ({
 					id: `play-icon-${_item.id}-${index}`,
 					name: _item.name ?? `滑块 ${index + 1}`,
@@ -1107,8 +1155,6 @@ function InstalledAssetSections({
 			/>
 			<AssetStrip
 				title='点赞动画'
-				onDisable={onDisableThumbUp}
-				disableActive={activeThumbUpIndex === -1}
 				items={(assets?.thumbups ?? []).map((_item, index) => ({
 					id: `thumbup-${_item.id}-${index}`,
 					name: _item.name ?? `点赞动画 ${index + 1}`,
@@ -1120,8 +1166,6 @@ function InstalledAssetSections({
 			/>
 			<AssetStrip
 				title='刷新动画'
-				onDisable={onDisableLoading}
-				disableActive={activeLoadingIndex === -1}
 				items={(assets?.loadings ?? []).map((_item, index) => ({
 					id: `loading-${_item.id}-${index}`,
 					name: _item.name ?? `刷新动画 ${index + 1}`,
@@ -1137,8 +1181,6 @@ function InstalledAssetSections({
 			/>
 			<AssetStrip
 				title='头像框'
-				onDisable={onDisableAvatarFrame}
-				disableActive={activeAvatarFrameIndex === -1}
 				items={(assets?.avatar_frames ?? []).map((_item, index) => ({
 					id: `avatar-${_item.id}-${index}`,
 					name: _item.name ?? `头像框 ${index + 1}`,
@@ -1154,13 +1196,10 @@ function InstalledAssetSections({
 
 function AssetStrip({
 	compact,
-	disableActive,
 	items,
-	onDisable,
 	title,
 }: {
 	compact?: boolean
-	disableActive?: boolean
 	items: Array<{
 		id: string
 		name: string
@@ -1168,7 +1207,6 @@ function AssetStrip({
 		selected?: boolean
 		uri: string | null
 	}>
-	onDisable?: () => void
 	title: string
 }) {
 	const colors = useTheme().colors
@@ -1178,27 +1216,12 @@ function AssetStrip({
 		<View style={styles.assetStrip}>
 			<View style={styles.assetStripHeader}>
 				<Text variant='titleSmall'>{title}</Text>
-				<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-					<Text
-						variant='bodySmall'
-						style={{ color: colors.onSurfaceVariant }}
-					>
-						{items.length}
-					</Text>
-					{onDisable ? (
-						<Pressable
-							onPress={onDisable}
-							disabled={disableActive}
-							hitSlop={8}
-						>
-							<Icon
-								source='trash-can-outline'
-								size={18}
-								color={disableActive ? colors.onSurfaceVariant : colors.error}
-							/>
-						</Pressable>
-					) : null}
-				</View>
+				<Text
+					variant='bodySmall'
+					style={{ color: colors.onSurfaceVariant }}
+				>
+					点击切换开启/关闭
+				</Text>
 			</View>
 			<ScrollView
 				horizontal
@@ -1208,7 +1231,13 @@ function AssetStrip({
 				{items.map((item) => (
 					<Pressable
 						key={item.id}
-						style={compact ? styles.assetTileCompact : styles.assetTile}
+						accessibilityRole='switch'
+						accessibilityState={{ checked: Boolean(item.selected) }}
+						accessibilityLabel={item.name}
+						style={({ pressed }) => [
+							compact ? styles.assetTileCompact : styles.assetTile,
+							{ opacity: pressed ? 0.75 : 1 },
+						]}
 						onPress={item.onPress}
 					>
 						<View
@@ -1220,6 +1249,7 @@ function AssetStrip({
 									borderColor: item.selected
 										? colors.primary
 										: colors.outlineVariant,
+									opacity: item.selected ? 1 : 0.6,
 								},
 							]}
 						>
@@ -1249,7 +1279,11 @@ function AssetStrip({
 						<Text
 							variant='bodySmall'
 							numberOfLines={1}
-							style={item.selected ? { color: colors.primary } : undefined}
+							style={
+								item.selected
+									? { color: colors.primary }
+									: { color: colors.onSurfaceVariant }
+							}
 						>
 							{item.name}
 						</Text>
@@ -1626,6 +1660,16 @@ const styles = StyleSheet.create({
 		borderRadius: 9,
 		alignItems: 'center',
 		justifyContent: 'center',
+	},
+	tabSilhouetteRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		borderRadius: 12,
+		borderWidth: StyleSheet.hairlineWidth,
+		marginTop: 2,
 	},
 	assetStripContent: {
 		gap: 10,

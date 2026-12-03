@@ -125,6 +125,7 @@ export function FloatingTabBar({
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((s) => s.activeSkinIndex)
 	const enabledTabBarIcons = useSkinStore((s) => s.enabledTabBarIcons)
+	const tabBarIconSilhouette = useSkinStore((s) => s.tabBarIconSilhouette)
 	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
 	const skinIcons = activeSkin?.skins[safeSkinIndex]?.tabBar.icons
 
@@ -293,6 +294,7 @@ export function FloatingTabBar({
 									source={{ uri: skinIconUri }}
 									style={styles.skinIcon}
 									contentFit='contain'
+									tintColor={tabBarIconSilhouette ? tintColor : undefined}
 								/>
 							) : (
 								<Icon

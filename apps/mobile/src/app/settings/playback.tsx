@@ -8,6 +8,7 @@ import { useState } from 'react'
 import {
 	PermissionsAndroid,
 	Platform,
+	Pressable,
 	ScrollView,
 	StyleSheet,
 	View,
@@ -73,6 +74,9 @@ export default function PlaybackSettingsPage() {
 	)
 	const rotatePlayerCover = useAppStore(
 		(state) => state.settings.rotatePlayerCover ?? false,
+	)
+	const spectrumVisualizerStyle = useAppStore(
+		(state) => state.settings.spectrumVisualizerStyle ?? 'legacy',
 	)
 	const enableWavyProgressBar = useAppStore(
 		(state) => state.settings.enableWavyProgressBar ?? true,
@@ -330,12 +334,57 @@ export default function PlaybackSettingsPage() {
 				<SettingsSectionTitle title='播放器' />
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>显示音频频谱</Text>
+						<View style={styles.settingTitleWithChips}>
+							<Text>显示音频频谱</Text>
+							<View style={styles.spectrumStyleChipGroup}>
+								{(
+									[
+										{ key: 'legacy', label: '旧版' },
+										{ key: 'modern', label: '新版' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = spectrumVisualizerStyle === key
+									return (
+										<Pressable
+											key={key}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() =>
+												setSettings({ spectrumVisualizerStyle: key })
+											}
+											style={[
+												styles.spectrumStyleChip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							在播放器封面周围显示实时音频频谱
+							在播放器封面周围显示实时音频频谱（默认旧版样式，可切换新版全圆频谱）
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -501,6 +550,24 @@ const styles = StyleSheet.create({
 	settingTextContainer: {
 		flex: 1,
 		marginRight: 16,
+	},
+	settingTitleWithChips: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		flexWrap: 'wrap',
+		gap: 8,
+		marginBottom: 2,
+	},
+	spectrumStyleChipGroup: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+	},
+	spectrumStyleChip: {
+		paddingHorizontal: 9,
+		paddingVertical: 3,
+		borderRadius: 999,
+		borderWidth: 1,
 	},
 	touchableRow: {
 		marginTop: 12,
