@@ -62,7 +62,7 @@ function SearchPageContent() {
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
 	const haveTrack = useCurrentTrack()
-	const headerForegroundColor = useSkinForegroundColor()
+	const headerForegroundColor = useSkinForegroundColor('search')
 	const [searchQuery, setSearchQuery] = useState('')
 	const deferredSearchQuery = useDeferredValue(searchQuery)
 	const [searchHistory, setSearchHistory] =
@@ -267,7 +267,10 @@ function SearchPageContent() {
 				tab='search'
 				headHeight={insets.top + 116}
 			/>
-			<SkinAppbarBackground height={insets.top + 100} />
+			<SkinAppbarBackground
+				tab='search'
+				height={insets.top + 100}
+			/>
 			{searchFocused && (
 				<Pressable
 					style={StyleSheet.absoluteFill}

@@ -4,8 +4,7 @@ import { StyleSheet, View } from 'react-native'
 import { useTheme } from 'react-native-paper'
 
 import useAppStore from '@/hooks/stores/useAppStore'
-import useSkinStore from '@/hooks/stores/useSkinStore'
-import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import { useTabHeaderImage } from '@/hooks/theme/useTabHeaderImage'
 import { resolveCustomBackgroundUri } from '@/lib/theme/customBackground'
 
 import { SKIN_APPBAR_FADE_HEIGHT } from './SkinAppbarBackground'
@@ -31,11 +30,8 @@ const TabCustomBackground = memo(function TabCustomBackground({
 		return state.settings.customBackgroundMy
 	})
 
-	const activeSkin = useActiveSkin()
-	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
-	const hasHeadSkin = Boolean(
-		activeSkin?.skins[activeSkinIndex]?.background.head,
-	)
+	const { uri: headerUri } = useTabHeaderImage(tab)
+	const hasHeadSkin = Boolean(headerUri)
 
 	const resolvedUri = useMemo(
 		() => resolveCustomBackgroundUri(savedValue),

@@ -1,6 +1,6 @@
 import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Dialog, Icon, Portal, Text, useTheme } from 'react-native-paper'
 
 import AnimatedModalOverlay from '@/components/common/AnimatedModalOverlay'
@@ -223,167 +223,179 @@ export default function CustomBackgroundModal({
 				}}
 			>
 				<Dialog.Title>选择背景图片</Dialog.Title>
-				<Dialog.Content style={styles.content}>
-					<View style={styles.switchRow}>
-						<View style={styles.switchTextWrap}>
-							<Text
-								variant='titleSmall'
-								style={styles.switchTitle}
-							>
-								独立主页背景
-							</Text>
-							<Text
-								variant='bodySmall'
-								style={[styles.switchDesc, { color: colors.onSurfaceVariant }]}
-							>
-								分别为「搜索」、「音乐库」和「我的」设置不同的专属背景图；关闭后统一使用同一张背景图
-							</Text>
+				<Dialog.Content style={styles.contentWrapper}>
+					<ScrollView
+						showsVerticalScrollIndicator={false}
+						bounces={false}
+						contentContainerStyle={styles.content}
+					>
+						<View style={styles.switchRow}>
+							<View style={styles.switchTextWrap}>
+								<Text
+									variant='titleSmall'
+									style={styles.switchTitle}
+								>
+									独立主页背景
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={[
+										styles.switchDesc,
+										{ color: colors.onSurfaceVariant },
+									]}
+								>
+									分别为「搜索」、「音乐库」和「我的」设置不同的专属背景图；关闭后统一使用同一张背景图
+								</Text>
+							</View>
+							<UniversalSwitch
+								value={separateTabs}
+								onValueChange={setSeparateTabs}
+								testID='custom-bg-separate-switch'
+							/>
 						</View>
-						<UniversalSwitch
-							value={separateTabs}
-							onValueChange={setSeparateTabs}
-							testID='custom-bg-separate-switch'
-						/>
-					</View>
 
-					<View style={styles.switchRow}>
-						<View style={styles.switchTextWrap}>
-							<Text
-								variant='titleSmall'
-								style={styles.switchTitle}
-							>
-								主页背景取色
-							</Text>
-							<Text
-								variant='bodySmall'
-								style={[styles.switchDesc, { color: colors.onSurfaceVariant }]}
-							>
-								开启后，「搜索」、「音乐库」、「我的」及下方悬浮播放器将自动提取当前页背景图的主色调作为主题色，其他界面仍保持自定义主题色
-							</Text>
+						<View style={styles.switchRow}>
+							<View style={styles.switchTextWrap}>
+								<Text
+									variant='titleSmall'
+									style={styles.switchTitle}
+								>
+									主页背景取色
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={[
+										styles.switchDesc,
+										{ color: colors.onSurfaceVariant },
+									]}
+								>
+									开启后，「搜索」、「音乐库」、「我的」及底部导航栏、悬浮播放器将自动提取当前页背景图的主色调作为主题色，其他界面仍保持自定义主题色
+								</Text>
+							</View>
+							<UniversalSwitch
+								value={tabBgThemeColor}
+								onValueChange={setTabBgThemeColor}
+								testID='custom-bg-theme-color-switch'
+							/>
 						</View>
-						<UniversalSwitch
-							value={tabBgThemeColor}
-							onValueChange={setTabBgThemeColor}
-							testID='custom-bg-theme-color-switch'
-						/>
-					</View>
 
-					{separateTabs ? (
-						<View style={styles.threeGrid}>
-							{TAB_SLOTS.map(({ key, label }) => {
-								const uri = pickedSlots[key]
-								return (
-									<View
-										key={key}
-										style={styles.slotColumn}
-									>
-										<Pressable
-											accessibilityRole='button'
-											accessibilityLabel={`选择${label}界面背景图片`}
-											onPress={() => void handlePickSlot(key)}
-											style={({ pressed }) => [
-												styles.pickerBox,
-												{
-													backgroundColor: colors.elevation.level2,
-													borderColor: uri
-														? colors.primary
-														: colors.outlineVariant,
-													opacity: pressed ? 0.8 : 1,
-												},
-											]}
+						{separateTabs ? (
+							<View style={styles.threeGrid}>
+								{TAB_SLOTS.map(({ key, label }) => {
+									const uri = pickedSlots[key]
+									return (
+										<View
+											key={key}
+											style={styles.slotColumn}
 										>
-											{uri ? (
-												<>
-													<Image
-														source={{ uri }}
-														style={StyleSheet.absoluteFill}
-														contentFit='cover'
-													/>
-													<Pressable
-														hitSlop={8}
-														style={styles.clearBadge}
-														onPress={(e) => {
-															e.stopPropagation()
-															setPickedSlots((prev) => ({
-																...prev,
-																[key]: null,
-															}))
-														}}
-													>
-														<Icon
-															source='close'
-															size={14}
-															color='#FFFFFF'
+											<Pressable
+												accessibilityRole='button'
+												accessibilityLabel={`选择${label}界面背景图片`}
+												onPress={() => void handlePickSlot(key)}
+												style={({ pressed }) => [
+													styles.pickerBox,
+													{
+														backgroundColor: colors.elevation.level2,
+														borderColor: uri
+															? colors.primary
+															: colors.outlineVariant,
+														opacity: pressed ? 0.8 : 1,
+													},
+												]}
+											>
+												{uri ? (
+													<>
+														<Image
+															source={{ uri }}
+															style={StyleSheet.absoluteFill}
+															contentFit='cover'
 														/>
-													</Pressable>
-												</>
-											) : (
-												<Icon
-													source='plus'
-													size={28}
-													color={colors.onSurfaceVariant}
-												/>
-											)}
-										</Pressable>
-										<Text
-											variant='bodyMedium'
-											style={[styles.slotLabel, { color: colors.onSurface }]}
-										>
-											{label}
-										</Text>
-									</View>
-								)
-							})}
-						</View>
-					) : (
-						<View style={styles.singleContainer}>
-							<Pressable
-								accessibilityRole='button'
-								accessibilityLabel='选择全局主页背景图片'
-								onPress={() => void handlePickUnified()}
-								style={({ pressed }) => [
-									styles.singlePickerBox,
-									{
-										backgroundColor: colors.elevation.level2,
-										borderColor: pickedUnified
-											? colors.primary
-											: colors.outlineVariant,
-										opacity: pressed ? 0.8 : 1,
-									},
-								]}
-							>
-								{pickedUnified ? (
-									<>
-										<Image
-											source={{ uri: pickedUnified }}
-											style={StyleSheet.absoluteFill}
-											contentFit='cover'
-										/>
-										<Pressable
-											hitSlop={8}
-											style={styles.clearBadge}
-											onPress={(e) => {
-												e.stopPropagation()
-												setPickedUnified(null)
-											}}
-										>
-											<Icon
-												source='close'
-												size={14}
-												color='#FFFFFF'
+														<Pressable
+															hitSlop={8}
+															style={styles.clearBadge}
+															onPress={(e) => {
+																e.stopPropagation()
+																setPickedSlots((prev) => ({
+																	...prev,
+																	[key]: null,
+																}))
+															}}
+														>
+															<Icon
+																source='close'
+																size={14}
+																color='#FFFFFF'
+															/>
+														</Pressable>
+													</>
+												) : (
+													<Icon
+														source='plus'
+														size={28}
+														color={colors.onSurfaceVariant}
+													/>
+												)}
+											</Pressable>
+											<Text
+												variant='bodyMedium'
+												style={[styles.slotLabel, { color: colors.onSurface }]}
+											>
+												{label}
+											</Text>
+										</View>
+									)
+								})}
+							</View>
+						) : (
+							<View style={styles.singleContainer}>
+								<Pressable
+									accessibilityRole='button'
+									accessibilityLabel='选择全局主页背景图片'
+									onPress={() => void handlePickUnified()}
+									style={({ pressed }) => [
+										styles.singlePickerBox,
+										{
+											backgroundColor: colors.elevation.level2,
+											borderColor: pickedUnified
+												? colors.primary
+												: colors.outlineVariant,
+											opacity: pressed ? 0.8 : 1,
+										},
+									]}
+								>
+									{pickedUnified ? (
+										<>
+											<Image
+												source={{ uri: pickedUnified }}
+												style={StyleSheet.absoluteFill}
+												contentFit='cover'
 											/>
-										</Pressable>
-									</>
-								) : (
-									<Icon
-										source='plus'
-										size={32}
-										color={colors.onSurfaceVariant}
-									/>
-								)}
-							</Pressable>
-						</View>
-					)}
+											<Pressable
+												hitSlop={8}
+												style={styles.clearBadge}
+												onPress={(e) => {
+													e.stopPropagation()
+													setPickedUnified(null)
+												}}
+											>
+												<Icon
+													source='close'
+													size={14}
+													color='#FFFFFF'
+												/>
+											</Pressable>
+										</>
+									) : (
+										<Icon
+											source='plus'
+											size={32}
+											color={colors.onSurfaceVariant}
+										/>
+									)}
+								</Pressable>
+							</View>
+						)}
+					</ScrollView>
 				</Dialog.Content>
 				<Dialog.Actions style={styles.actions}>
 					<Button
@@ -408,6 +420,9 @@ export default function CustomBackgroundModal({
 }
 
 const styles = StyleSheet.create({
+	contentWrapper: {
+		flexShrink: 1,
+	},
 	content: {
 		gap: 16,
 		paddingTop: 4,

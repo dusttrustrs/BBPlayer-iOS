@@ -4,27 +4,23 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { memo } from 'react'
 import { StyleSheet, View } from 'react-native'
 
-import useAppStore from '@/hooks/stores/useAppStore'
-import useSkinStore from '@/hooks/stores/useSkinStore'
-import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import { useTabHeaderImage } from '@/hooks/theme/useTabHeaderImage'
+
+import type { HomeTabKey } from './TabCustomBackground'
 
 export const SKIN_APPBAR_FADE_HEIGHT = 56
 
 interface SkinAppbarBackgroundProps {
 	height: number
+	tab?: HomeTabKey
 }
 
 const SkinAppbarBackground = memo(function SkinAppbarBackground({
 	height,
+	tab = 'search',
 }: SkinAppbarBackgroundProps) {
-	const activeSkin = useActiveSkin()
-	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
-
-	const head = activeSkin?.skins[activeSkinIndex]?.background.head
-	if (!head || pureWhiteBackground) return null
+	const { uri: head } = useTabHeaderImage(tab)
+	if (!head) return null
 
 	return (
 		<View

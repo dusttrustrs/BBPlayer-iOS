@@ -6,6 +6,18 @@ import { installedSkinToMeta } from '@/lib/theme/types'
 import { zustandStorage } from '@/utils/mmkv'
 
 export type SkinBootSplashMode = 'poster' | 'video'
+export type SkinHeaderSourceMode = 'skin' | 'custom'
+export type HomeTabToggleMap = {
+	search: boolean
+	library: boolean
+	my: boolean
+}
+
+export const DEFAULT_HOME_TAB_TOGGLES: HomeTabToggleMap = {
+	search: true,
+	library: true,
+	my: true,
+}
 
 export interface SkinSettingsUpdate {
 	activeAvatarFrameIndex?: number
@@ -14,6 +26,14 @@ export interface SkinSettingsUpdate {
 	activeSkinId?: string | null
 	activeSkinIndex?: number
 	activeThumbUpIndex?: number
+	customHeaderLibrary?: string | null
+	customHeaderMy?: string | null
+	customHeaderSearch?: string | null
+	customHeaderSeparateTabs?: boolean
+	customHeaderUnified?: string | null
+	enabledTabBarIcons?: HomeTabToggleMap
+	headerEnabledTabs?: HomeTabToggleMap
+	headerSourceMode?: SkinHeaderSourceMode
 	playFullSkinBootSplashAnimation?: boolean
 	selectedSkinBootSplashAssetId?: string | null
 	selectedSkinBootSplashMode?: SkinBootSplashMode
@@ -30,6 +50,14 @@ interface SkinStoreState {
 	activeSkinIndex: number
 	activeThumbUpIndex: number
 	addInstalledSkin: (skin: InstalledSkin) => void
+	customHeaderLibrary: string | null
+	customHeaderMy: string | null
+	customHeaderSearch: string | null
+	customHeaderSeparateTabs: boolean
+	customHeaderUnified: string | null
+	enabledTabBarIcons: HomeTabToggleMap
+	headerEnabledTabs: HomeTabToggleMap
+	headerSourceMode: SkinHeaderSourceMode
 	installedSkins: InstalledSkinMeta[]
 	playFullSkinBootSplashAnimation: boolean
 	removeInstalledSkin: (id: string) => void
@@ -52,6 +80,14 @@ const useSkinStore = create<SkinStoreState>()(
 			activeSkinId: null,
 			activeSkinIndex: 0,
 			activeThumbUpIndex: 0,
+			customHeaderLibrary: null,
+			customHeaderMy: null,
+			customHeaderSearch: null,
+			customHeaderSeparateTabs: false,
+			customHeaderUnified: null,
+			enabledTabBarIcons: { ...DEFAULT_HOME_TAB_TOGGLES },
+			headerEnabledTabs: { ...DEFAULT_HOME_TAB_TOGGLES },
+			headerSourceMode: 'skin',
 			installedSkins: [],
 			playFullSkinBootSplashAnimation: false,
 			selectedSkinBootSplashAssetId: null,
@@ -121,6 +157,14 @@ const useSkinStore = create<SkinStoreState>()(
 				activeSkinId: state.activeSkinId,
 				activeSkinIndex: state.activeSkinIndex,
 				activeThumbUpIndex: state.activeThumbUpIndex,
+				customHeaderLibrary: state.customHeaderLibrary,
+				customHeaderMy: state.customHeaderMy,
+				customHeaderSearch: state.customHeaderSearch,
+				customHeaderSeparateTabs: state.customHeaderSeparateTabs,
+				customHeaderUnified: state.customHeaderUnified,
+				enabledTabBarIcons: state.enabledTabBarIcons,
+				headerEnabledTabs: state.headerEnabledTabs,
+				headerSourceMode: state.headerSourceMode,
 				installedSkins: state.installedSkins,
 				playFullSkinBootSplashAnimation: state.playFullSkinBootSplashAnimation,
 				selectedSkinBootSplashAssetId: state.selectedSkinBootSplashAssetId,
@@ -143,6 +187,20 @@ const useSkinStore = create<SkinStoreState>()(
 					activePlayIconIndex: persisted.activePlayIconIndex ?? 0,
 					activeSkinIndex: persisted.activeSkinIndex ?? 0,
 					activeThumbUpIndex: persisted.activeThumbUpIndex ?? 0,
+					customHeaderLibrary: persisted.customHeaderLibrary ?? null,
+					customHeaderMy: persisted.customHeaderMy ?? null,
+					customHeaderSearch: persisted.customHeaderSearch ?? null,
+					customHeaderSeparateTabs: persisted.customHeaderSeparateTabs ?? false,
+					customHeaderUnified: persisted.customHeaderUnified ?? null,
+					enabledTabBarIcons: {
+						...DEFAULT_HOME_TAB_TOGGLES,
+						...persisted.enabledTabBarIcons,
+					},
+					headerEnabledTabs: {
+						...DEFAULT_HOME_TAB_TOGGLES,
+						...persisted.headerEnabledTabs,
+					},
+					headerSourceMode: persisted.headerSourceMode ?? 'skin',
 					playFullSkinBootSplashAnimation:
 						persisted.playFullSkinBootSplashAnimation ?? false,
 					selectedSkinBootSplashMode:
