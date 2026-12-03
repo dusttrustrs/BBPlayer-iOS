@@ -30,6 +30,10 @@ export interface NowPlayingBarPageState {
 	bottomTabBarHeight: number
 	/** Modal 打开后仍用于维持其底层 Tab 页的播放条位置。 */
 	retainedBottomTabBarHeight: number
+	/** 当前聚焦主页面（「搜索」「音乐库」「我的」）提取到的背景图主色调（开启「主页背景取色」时生效）。 */
+	tabThemePrimaryColor: string | null
+	/** Modal 打开时保留底层 Tab 页的背景取色主色调。 */
+	retainedTabThemePrimaryColor: string | null
 }
 
 // 页面展示状态只在当前运行期间有效，不持久化。
@@ -39,4 +43,6 @@ export const nowPlayingBarStore$ = observable<NowPlayingBarPageState>({
 	backgroundColor: undefined,
 	bottomTabBarHeight: 0,
 	retainedBottomTabBarHeight: 0,
+	tabThemePrimaryColor: null,
+	retainedTabThemePrimaryColor: null,
 })

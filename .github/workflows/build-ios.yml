@@ -2382,8 +2382,76 @@ jobs:
             }
             console.log("✅ 已校验 ExpoOrpheusModule.swift 包含 setAppVolume / getAppVolume 与 v2.9.0 音质/均衡器接口");
 
-            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + 热切换方法
+            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + DASH 资源加载代理与静默降级兜底 + 热切换方法
             pm = fs.readFileSync(pmPath, "utf8");
+            const loadIdPropAnchor = "    private var currentLoadId: UInt64 = 0";
+            if (!pm.includes("struct PlaybackFallbackContext")) {
+              if (!pm.includes(loadIdPropAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 currentLoadId 锚点");
+              }
+              pm = pm.replace(
+                loadIdPropAnchor,
+                [
+                  "    private var currentLoadId: UInt64 = 0",
+                  "",
+                  "    private struct PlaybackFallbackContext {",
+                  "        let loadId: UInt64",
+                  "        let bvid: String",
+                  "        let cid: String",
+                  "        let trackId: String?",
+                  "        let startPosition: Double?",
+                  "        let headers: [String: String]",
+                  "        var remainingUrls: [(url: String, mimeType: String?)]",
+                  "        var triedDurlFallback: Bool",
+                  "    }",
+                  "",
+                  "    private var activeFallbackContext: PlaybackFallbackContext?",
+                  "    private var activeDashLoader: BilibiliDashResourceLoader?",
+                ].join("\n")
+              );
+            }
+
+            const failedBranchAnchor = [
+              "                } else if status == .failed {",
+              "                    let errorMsg = self.player.currentItem?.error?.localizedDescription ?? \"unknown error\"",
+              "                    self.stateLock.lock()",
+              "                    self.cachedIsPlaying = false",
+              "                    self.stateLock.unlock()",
+              "                    self.onPlayerError?(errorMsg)",
+              "                    self.onPlaybackStateChanged?(.idle)",
+              "                    self.onIsPlayingChanged?(false)",
+              "                }",
+            ].join("\n");
+            if (!pm.includes("attemptPlaybackFallbackOnMain")) {
+              if (!pm.includes(failedBranchAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 status == .failed 锚点");
+              }
+              pm = pm.replace(
+                failedBranchAnchor,
+                [
+                  "                } else if status == .failed {",
+                  "                    if self.attemptPlaybackFallbackOnMain() {",
+                  "                        return",
+                  "                    }",
+                  "                    let err = self.player.currentItem?.error as NSError?",
+                  "                    let errorMsg: String",
+                  "                    if let err = err {",
+                  "                        errorMsg = \"\\(err.localizedDescription) (\\(err.domain):\\(err.code))\"",
+                  "                    } else {",
+                  "                        errorMsg = \"unknown error\"",
+                  "                    }",
+                  "                    AudioQualityManager.shared.recordError(errorMsg)",
+                  "                    self.stateLock.lock()",
+                  "                    self.cachedIsPlaying = false",
+                  "                    self.stateLock.unlock()",
+                  "                    self.onPlayerError?(errorMsg)",
+                  "                    self.onPlaybackStateChanged?(.idle)",
+                  "                    self.onIsPlayingChanged?(false)",
+                  "                }",
+                ].join("\n")
+              );
+            }
+
             const tapAnchor = "        if GeneralStorage.shared.isSpectrumVisualizerEnabled {";
             if (!pm.includes("EqualizerDsp.shared.isEnabled")) {
               if (!pm.includes(tapAnchor)) {
@@ -2394,6 +2462,58 @@ jobs:
                 "        if GeneralStorage.shared.isSpectrumVisualizerEnabled || EqualizerDsp.shared.isEnabled {"
               );
             }
+
+            const loadAvAnchor = [
+              "    private func loadAvPlayerItem(url: String, headers: [String: String]?, startPosition: Double? = nil, loadId: UInt64) {",
+              "        guard isLoadIdCurrent(loadId), let nsUrl = URL(string: url) else {",
+              "            return",
+              "        }",
+              "",
+              "        let asset: AVURLAsset",
+              "        if let headers = headers {",
+              "            let options = [\"AVURLAssetHTTPHeaderFieldsKey\": headers]",
+              "            asset = AVURLAsset(url: nsUrl, options: options)",
+              "        } else {",
+              "            asset = AVURLAsset(url: nsUrl)",
+              "        }",
+            ].join("\n");
+            if (!pm.includes("BilibiliDashResourceLoader.shouldIntercept")) {
+              if (!pm.includes(loadAvAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 loadAvPlayerItem 锚点");
+              }
+              pm = pm.replace(
+                loadAvAnchor,
+                [
+                  "    private func loadAvPlayerItem(url: String, headers: [String: String]?, mimeType: String? = nil, startPosition: Double? = nil, loadId: UInt64) {",
+                  "        guard isLoadIdCurrent(loadId), let nsUrl = URL(string: url) else {",
+                  "            return",
+                  "        }",
+                  "",
+                  "        stateLock.lock()",
+                  "        let prevLoader = activeDashLoader",
+                  "        activeDashLoader = nil",
+                  "        stateLock.unlock()",
+                  "        prevLoader?.invalidate()",
+                  "",
+                  "        let asset: AVURLAsset",
+                  "        if BilibiliDashResourceLoader.shouldIntercept(url: nsUrl, mimeType: mimeType),",
+                  "           let customUrl = BilibiliDashResourceLoader.makeCustomSchemeUrl(from: nsUrl) {",
+                  "            let loader = BilibiliDashResourceLoader(headers: headers)",
+                  "            stateLock.lock()",
+                  "            activeDashLoader = loader",
+                  "            stateLock.unlock()",
+                  "            asset = AVURLAsset(url: customUrl)",
+                  "            asset.resourceLoader.setDelegate(loader, queue: loader.queue)",
+                  "        } else if let headers = headers {",
+                  "            let options = [\"AVURLAssetHTTPHeaderFieldsKey\": headers]",
+                  "            asset = AVURLAsset(url: nsUrl, options: options)",
+                  "        } else {",
+                  "            asset = AVURLAsset(url: nsUrl)",
+                  "        }",
+                ].join("\n")
+              );
+            }
+
             const biliPlayAnchor = [
               "        BilibiliApi.shared.getPlayUrl(bvid: bvid, cid: cid) { [weak self] result in",
               "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
@@ -2421,10 +2541,28 @@ jobs:
                   "                    \"Referer\": \"https://www.bilibili.com/\",",
                   "                    \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
                   "                ]",
-                  "                self.loadAvPlayerItem(url: resolved.url, headers: headers, startPosition: startPosition, loadId: loadId)",
+                  "                var remaining: [(url: String, mimeType: String?)] = resolved.backupUrls.map { ($0, resolved.mimeType) }",
+                  "                if let fb = resolved.fallbackUrl, !fb.isEmpty, fb != resolved.url, !remaining.contains(where: { $0.url == fb }) {",
+                  "                    remaining.append((fb, \"audio/mp4a-latm\"))",
+                  "                }",
+                  "                let isAlreadyDurl = (resolved.qualityInfo[\"actualKind\"] as? String) == \"durl\"",
+                  "                self.stateLock.lock()",
+                  "                self.activeFallbackContext = PlaybackFallbackContext(",
+                  "                    loadId: loadId,",
+                  "                    bvid: bvid,",
+                  "                    cid: cid,",
+                  "                    trackId: currentTrackId,",
+                  "                    startPosition: startPosition,",
+                  "                    headers: headers,",
+                  "                    remainingUrls: remaining,",
+                  "                    triedDurlFallback: isAlreadyDurl",
+                  "                )",
+                  "                self.stateLock.unlock()",
+                  "                self.loadAvPlayerItem(url: resolved.url, headers: headers, mimeType: resolved.mimeType, startPosition: startPosition, loadId: loadId)",
                 ].join("\n")
               );
             }
+
             if (!pm.includes("func refreshAudioTapForCurrentItem()")) {
               const appVolGetterAnchor = [
                 "    func getAppVolume() -> Float {",
@@ -2439,6 +2577,48 @@ jobs:
               pm = pm.replace(
                 appVolGetterAnchor,
                 appVolGetterAnchor + "\n\n" + [
+                  "    private func attemptPlaybackFallbackOnMain() -> Bool {",
+                  "        stateLock.lock()",
+                  "        guard var ctx = activeFallbackContext, ctx.loadId == currentLoadId else {",
+                  "            stateLock.unlock()",
+                  "            return false",
+                  "        }",
+                  "        if !ctx.remainingUrls.isEmpty {",
+                  "            let next = ctx.remainingUrls.removeFirst()",
+                  "            activeFallbackContext = ctx",
+                  "            stateLock.unlock()",
+                  "            onPlaybackStateChanged?(.buffering)",
+                  "            loadAvPlayerItem(url: next.url, headers: ctx.headers, mimeType: next.mimeType, startPosition: ctx.startPosition, loadId: ctx.loadId)",
+                  "            return true",
+                  "        }",
+                  "        if !ctx.triedDurlFallback {",
+                  "            ctx.triedDurlFallback = true",
+                  "            activeFallbackContext = ctx",
+                  "            stateLock.unlock()",
+                  "            onPlaybackStateChanged?(.buffering)",
+                  "            BilibiliApi.shared.getPlayUrl(bvid: ctx.bvid, cid: ctx.cid) { [weak self] result in",
+                  "                guard let self = self, self.isLoadIdCurrent(ctx.loadId) else { return }",
+                  "                switch result {",
+                  "                case .success(let mp4Url):",
+                  "                    AudioQualityManager.shared.recordDurlFallback(url: mp4Url, trackId: ctx.trackId)",
+                  "                    self.loadAvPlayerItem(url: mp4Url, headers: ctx.headers, mimeType: nil, startPosition: ctx.startPosition, loadId: ctx.loadId)",
+                  "                case .failure(let err):",
+                  "                    AudioQualityManager.shared.recordError(err.localizedDescription)",
+                  "                    self.performOnMain {",
+                  "                        guard self.isLoadIdCurrent(ctx.loadId) else { return }",
+                  "                        self.onPlayerError?(err.localizedDescription)",
+                  "                        self.onPlaybackStateChanged?(.idle)",
+                  "                        self.onIsPlayingChanged?(false)",
+                  "                    }",
+                  "                }",
+                  "            }",
+                  "            return true",
+                  "        }",
+                  "        activeFallbackContext = nil",
+                  "        stateLock.unlock()",
+                  "        return false",
+                  "    }",
+                  "",
                   "    func refreshAudioTapForCurrentItem() {",
                   "        performOnMain { [weak self] in",
                   "            guard let self = self, let item = self.player.currentItem else { return }",
@@ -2482,7 +2662,7 @@ jobs:
               );
             }
             fs.writeFileSync(pmPath, pm, "utf8");
-            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap、5 档音质选择与热切换支持");
+            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 DASH 资源加载代理、多级静默降级兜底、均衡器 Tap 与热切换支持");
           '
           node -e '
             const fs = require("fs");

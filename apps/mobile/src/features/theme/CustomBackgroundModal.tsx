@@ -258,7 +258,7 @@ export default function CustomBackgroundModal({
 								variant='bodySmall'
 								style={[styles.switchDesc, { color: colors.onSurfaceVariant }]}
 							>
-								开启后，「搜索」、「音乐库」和「我的」自动提取各自背景图的主色调作为当前页主题色，其他界面仍保持自定义主题色
+								开启后，「搜索」、「音乐库」、「我的」及下方悬浮播放器将自动提取当前页背景图的主色调作为主题色，其他界面仍保持自定义主题色
 							</Text>
 						</View>
 						<UniversalSwitch

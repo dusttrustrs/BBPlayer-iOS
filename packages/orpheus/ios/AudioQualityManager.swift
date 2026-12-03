@@ -15,6 +15,7 @@ final class AudioQualityManager {
 
     struct ResolvedStream {
         let url: String
+        let backupUrls: [String]
         let fallbackUrl: String?
         let qualityInfo: [String: Any]
         let host: String
@@ -99,6 +100,34 @@ final class AudioQualityManager {
         lastErrorMessage = message
         errorCount += 1
         lock.unlock()
+    }
+
+    func recordDurlFallback(url: String, trackId: String?) {
+        let pref = preferredQuality
+        let host = URL(string: url)?.host ?? "bilivideo.com"
+        lock.lock()
+        let prevAvailable = (currentQualityInfo?["availableQualities"] as? [String]) ?? []
+        let prevBandwidths = (currentQualityInfo?["qualityBandwidths"] as? [String: Int64]) ?? [:]
+        let info: [String: Any] = [
+            "preferredQuality": pref,
+            "actualKind": "durl",
+            "actualStreamId": NSNull(),
+            "codecs": "mp4a.40.2",
+            "bandwidth": NSNull(),
+            "isFallback": true,
+            "isFromDownloadCache": false,
+            "availableQualities": prevAvailable,
+            "qualityBandwidths": prevBandwidths
+        ]
+        currentTrackId = trackId ?? currentTrackId
+        currentQualityInfo = info
+        currentSourceHost = host
+        currentMimeType = "audio/mp4a-latm"
+        currentCodecs = "mp4a.40.2"
+        currentBitrateBps = nil
+        isLocalPlayback = false
+        lock.unlock()
+        emitQuality(info)
     }
 
     func clearForStop() {
@@ -280,6 +309,14 @@ final class AudioQualityManager {
             ]
             let host = URL(string: chosen.url)?.host ?? "bilivideo.com"
             let safeBackup = candidatesByKey["high"]?.url ?? candidatesByKey["standard"]?.url ?? durlFallback
+            let backupMirrors = chosen.backups.filter { !$0.isEmpty && $0 != chosen.url && !isMcdnUrl($0) }
+            var uniqueBackups: [String] = []
+            for mirror in backupMirrors {
+                if !uniqueBackups.contains(mirror) {
+                    uniqueBackups.append(mirror)
+                }
+                if uniqueBackups.count >= 2 { break }
+            }
 
             lock.lock()
             currentTrackId = trackId
@@ -294,6 +331,7 @@ final class AudioQualityManager {
 
             return ResolvedStream(
                 url: chosen.url,
+                backupUrls: uniqueBackups,
                 fallbackUrl: safeBackup != chosen.url ? safeBackup : durlFallback,
                 qualityInfo: info,
                 host: host,
@@ -327,6 +365,7 @@ final class AudioQualityManager {
 
             return ResolvedStream(
                 url: mp4Url,
+                backupUrls: [],
                 fallbackUrl: nil,
                 qualityInfo: info,
                 host: host,
