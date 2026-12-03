@@ -10,7 +10,6 @@ export interface AppStorageSchema {
 	'download-manager-storage-v2': string
 	'player-storage-full': string
 	wbi_keys: string
-	enable_old_school_style_lyric: boolean
 	player_background_style: 'gradient' | 'md3' | 'streamer'
 	now_playing_bar_style: 'float' | 'bottom'
 	enable_persist_current_position: boolean

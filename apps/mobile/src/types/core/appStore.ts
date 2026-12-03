@@ -5,7 +5,6 @@ interface Settings {
 	podcastSubtitleLanguage?: string
 	sendPlayHistory: boolean
 	enableDebugLog: boolean
-	enableOldSchoolStyleLyric: boolean
 	playerBackgroundStyle: 'gradient' | 'fluid'
 	pureWhiteBackground: boolean
 	nowPlayingBarStyle: 'float' | 'bottom'

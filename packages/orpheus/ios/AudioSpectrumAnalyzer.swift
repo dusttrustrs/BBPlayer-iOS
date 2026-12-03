@@ -11,6 +11,7 @@ class AudioSpectrumAnalyzer {
     
     // Buffers and Setup
     private var fftSetup: vDSP_DFT_Setup?
+    private let hannWindow: [Float]
     
     // Safe data storage ensuring thread safety (Tap runs on audio thread)
     private var frequencyData = [Float](repeating: 0, count: 512) // fftSize / 2
@@ -18,6 +19,9 @@ class AudioSpectrumAnalyzer {
     
     private init() {
         fftSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(fftSize), vDSP_DFT_Direction.FORWARD)
+        var window = [Float](repeating: 0, count: fftSize)
+        vDSP_hann_window(&window, vDSP_Length(fftSize), Int32(vDSP_HANN_NORM))
+        hannWindow = window
     }
     
     deinit {
@@ -89,7 +93,7 @@ class AudioSpectrumAnalyzer {
         var imagOut = [Float](repeating: 0, count: fftSize)
 
         for i in 0..<captureSize {
-            realIn[i] = floatPointer[i]
+            realIn[i] = floatPointer[i] * hannWindow[i]
         }
 
         vDSP_DFT_Execute(setup, &realIn, &imagIn, &realOut, &imagOut)
@@ -104,13 +108,14 @@ class AudioSpectrumAnalyzer {
         }
 
         var normalized = [Float](repeating: 0, count: fftSize)
-        var scale = 1.0 / Float(fftSize)
+        // 补偿单边 FFT 与 Hann 窗相干衰减（4.0 / fftSize），对齐 Android 频谱动态范围
+        var scale = 4.0 / Float(fftSize)
         vDSP_vsmul(magnitudes, 1, &scale, &normalized, 1, vDSP_Length(fftSize))
 
         let validCount = fftSize / 2
         if lock.try() {
             for i in 0..<validCount {
-                frequencyData[i] = normalized[i]
+                frequencyData[i] = max(normalized[i], frequencyData[i] * 0.65)
             }
             lock.unlock()
         }

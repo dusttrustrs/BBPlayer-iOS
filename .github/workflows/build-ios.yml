@@ -4,9 +4,9 @@ on:
   workflow_dispatch: # 支持在 GitHub Actions 页面手动一键触发构建
     inputs:
       release_version:
-        description: '应用版本号（x.y.z，例如 1.2.3）'
+        description: '应用版本号（x.y.z，例如 1.3.0）'
         required: true
-        default: '1.2.3'
+        default: '1.3.0'
         type: string
   push:
     branches:
@@ -34,7 +34,7 @@ jobs:
     env:
       APP_VARIANT: production
       EXPO_NO_TELEMETRY: '1'
-      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.2.3' }}
+      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.3.0' }}
 
     steps:
       - name: 🏗️ 检出代码
@@ -3299,6 +3299,7 @@ jobs:
             "  waveTopColor?: string",
             "  waveMidColor?: string",
             "  waveBottomColor?: string",
+            "  useAppIconInDynamicIsland?: boolean",
             "}",
             "",
             "export function NowPlayingWidgetLayout(props: NowPlayingProps): LiveActivityLayout {",
@@ -3379,6 +3380,7 @@ jobs:
             "import { useCallback, useEffect, useRef } from 'react'",
             "import { AppState, Platform } from 'react-native'",
             "import { Orpheus } from '@bbplayer/orpheus'",
+            "import { useAppStore } from '@/hooks/stores/useAppStore'",
             "import { usePlayerStore } from '@/hooks/stores/usePlayerStore'",
             "import { NowPlayingActivity, type NowPlayingProps } from './NowPlayingActivity'",
             "",
@@ -3397,6 +3399,11 @@ jobs:
             "let lastHeartbeatTs = 0",
             "const coverCache = new Map<string, CoverPayload>()",
             "const inflightCoverMap = new Map<string, Promise<CoverPayload>>()",
+            "",
+            "function shouldUseAppIconInDynamicIsland(): boolean {",
+            "  const settings = useAppStore.getState().settings",
+            "  return Boolean(settings.enableSystemMediaControl ?? !settings.allowSimultaneousPlayback)",
+            "}",
             "",
             "function enqueueSync(task: () => Promise<void>) {",
             "  syncPromise = syncPromise.catch(() => {}).then(task)",
@@ -3479,7 +3486,7 @@ jobs:
             "}",
             "",
             "async function pushPropsToSingleActivity(props: NowPlayingProps, force = false) {",
-            "  const sig = `${props.title}|${props.artist}|${props.isPlaying ? 1 : 0}|${props.phase ?? 0}|${props.waveTopColor ?? ''}|${props.waveMidColor ?? ''}|${props.waveBottomColor ?? ''}|${props.coverPath ?? ''}|${(props.coverBase64 ?? '').slice(0, 24)}:${(props.coverBase64 ?? '').length}`",
+            "  const sig = `${props.title}|${props.artist}|${props.isPlaying ? 1 : 0}|${props.phase ?? 0}|${props.useAppIconInDynamicIsland ? 1 : 0}|${props.waveTopColor ?? ''}|${props.waveMidColor ?? ''}|${props.waveBottomColor ?? ''}|${props.coverPath ?? ''}|${(props.coverBase64 ?? '').slice(0, 24)}:${(props.coverBase64 ?? '').length}`",
             "  let instances = NowPlayingActivity.getInstances()",
             "",
             "  if (instances.length > 1) {",
@@ -3533,6 +3540,7 @@ jobs:
             "export function NowPlayingActivityBridge() {",
             "  const internalTrack = usePlayerStore((state) => state.internalTrack)",
             "  const orpheusTrack = usePlayerStore((state) => state.orpheusTrack)",
+            "  const useAppIconInDynamicIsland = useAppStore((state) => Boolean(state.settings.enableSystemMediaControl ?? !state.settings.allowSimultaneousPlayback))",
             "  const isMountedRef = useRef(true)",
             "",
             "  const syncNowPlaying = useCallback((force = false, phaseOverride?: number) => {",
@@ -3599,6 +3607,7 @@ jobs:
             "          waveTopColor: coverPayload.waveTopColor,",
             "          waveMidColor: coverPayload.waveMidColor,",
             "          waveBottomColor: coverPayload.waveBottomColor,",
+            "          useAppIconInDynamicIsland: shouldUseAppIconInDynamicIsland(),",
             "        }",
             "",
             "        await pushPropsToSingleActivity(props, force)",
@@ -3652,10 +3661,10 @@ jobs:
             "    }",
             "  }, [syncNowPlaying])",
             "",
-            "  // 3. 状态变化同步",
+            "  // 3. 状态变化同步（含控制中心联动开关即时切换灵动岛图标）",
             "  useEffect(() => {",
             "    syncNowPlaying()",
-            "  }, [internalTrack, orpheusTrack, syncNowPlaying])",
+            "  }, [internalTrack, orpheusTrack, useAppIconInDynamicIsland, syncNowPlaying])",
             "",
             "  // 4. 事件监听防线：切歌与播放状态变化即刻同步",
             "  useEffect(() => {",
@@ -3724,6 +3733,7 @@ jobs:
             "          waveTopColor: coverPayload.waveTopColor,",
             "          waveMidColor: coverPayload.waveMidColor,",
             "          waveBottomColor: coverPayload.waveBottomColor,",
+            "          useAppIconInDynamicIsland: shouldUseAppIconInDynamicIsland(),",
             "        }",
             "        await instances[0].update(props).catch(() => undefined)",
             "      } catch {",
@@ -4118,7 +4128,7 @@ jobs:
           const path = require("path");
           let releaseVersion = (process.env.RELEASE_VERSION || "").trim().replace(/^v/i, "").split("-")[0];
           if (!/^\d+\.\d+\.\d+$/.test(releaseVersion)) {
-            releaseVersion = "1.2.3";
+            releaseVersion = "1.3.0";
           }
           const iosRoot = path.resolve("ios");
           const walk = (dir, result = []) => {
@@ -4263,7 +4273,24 @@ jobs:
         run: |
           node << 'EOF'
           const fs = require("fs");
+          const os = require("os");
           const path = require("path");
+          const { execFileSync } = require("child_process");
+
+          let appIconBase64 = "";
+          const iconSrc = path.resolve("apps/mobile/assets/images/icon.png");
+          if (fs.existsSync(iconSrc)) {
+            try {
+              const tmpIcon = path.join(os.tmpdir(), "bbplayer-live-icon-96.png");
+              execFileSync("sips", ["-s", "format", "png", "-z", "96", "96", iconSrc, "--out", tmpIcon], { stdio: "ignore" });
+              appIconBase64 = fs.readFileSync(tmpIcon).toString("base64");
+              try { fs.unlinkSync(tmpIcon); } catch (_) {}
+              console.log(`✅ 已生成 96x96 BBPlayer 灵动岛图标 Base64 (${appIconBase64.length} chars)`);
+            } catch (e) {
+              console.warn("⚠️ 压缩灵动岛图标失败，降级使用原始 icon.png:", e.message);
+              appIconBase64 = fs.readFileSync(iconSrc).toString("base64");
+            }
+          }
 
           const targetSwiftPath = path.resolve("apps/mobile/ios/ExpoWidgetsTarget/index.swift");
           const liveActivitySwift = [
@@ -4272,6 +4299,8 @@ jobs:
             "import ActivityKit",
             "import UIKit",
             "import Foundation",
+            "",
+            `private let bbplayerAppIconBase64: String = "${appIconBase64}"`,
             "",
             "struct LiveActivityAttributes: ActivityAttributes {",
             "  var url: String?",
@@ -4301,6 +4330,7 @@ jobs:
             "  var waveTopColor: String?",
             "  var waveMidColor: String?",
             "  var waveBottomColor: String?",
+            "  var useAppIconInDynamicIsland: Bool?",
             "}",
             "",
             "private func parseHexColor(_ hex: String?, fallback: Color) -> Color {",
@@ -4315,6 +4345,54 @@ jobs:
             "  let g = Double((rgb >> 8) & 0xFF) / 255.0",
             "  let b = Double(rgb & 0xFF) / 255.0",
             "  return Color(red: r, green: g, blue: b)",
+            "}",
+            "",
+            "@available(iOS 16.1, iOSApplicationExtension 16.1, *)",
+            "struct BBPlayerAppIconView: View {",
+            "  var size: CGFloat = 40",
+            "  var cornerRadius: CGFloat = 9",
+            "  var isCircular: Bool = false",
+            "  var iconSize: CGFloat = 18",
+            "  var accentColor: Color = Color(red: 251/255, green: 114/255, blue: 153/255)",
+            "",
+            "  private static let cachedIconImage: UIImage? = {",
+            "    guard !bbplayerAppIconBase64.isEmpty,",
+            "          let data = Data(base64Encoded: bbplayerAppIconBase64, options: .ignoreUnknownCharacters) else {",
+            "      return nil",
+            "    }",
+            "    return UIImage(data: data)",
+            "  }()",
+            "",
+            "  var body: some View {",
+            "    if let uiImage = Self.cachedIconImage {",
+            "      if isCircular {",
+            "        Image(uiImage: uiImage)",
+            "          .resizable()",
+            "          .scaledToFill()",
+            "          .frame(width: size, height: size)",
+            "          .clipShape(Circle())",
+            "      } else {",
+            "        Image(uiImage: uiImage)",
+            "          .resizable()",
+            "          .scaledToFill()",
+            "          .frame(width: size, height: size)",
+            "          .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))",
+            "      }",
+            "    } else {",
+            "      ZStack {",
+            "        if isCircular {",
+            "          Circle().fill(accentColor.opacity(0.25))",
+            "        } else {",
+            "          RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)",
+            "            .fill(accentColor.opacity(0.25))",
+            "        }",
+            "        Image(systemName: \"music.note\")",
+            "          .font(.system(size: iconSize, weight: .semibold))",
+            "          .foregroundColor(accentColor)",
+            "      }",
+            "      .frame(width: size, height: size)",
+            "    }",
+            "  }",
             "}",
             "",
             "@available(iOS 16.1, iOSApplicationExtension 16.1, *)",
@@ -4445,6 +4523,7 @@ jobs:
             "      let bottomColor = parseHexColor(props.waveBottomColor, fallback: defaultBottomColor)",
             "",
             "      HStack(spacing: 12) {",
+            "        // 通知中心与锁屏实时活动始终显示当前歌曲封面",
             "        LiveCoverArtworkView(",
             "          coverPath: props.coverPath,",
             "          coverBase64: props.coverBase64,",
@@ -4491,21 +4570,34 @@ jobs:
             "      let artist = props.artist ?? \"BBPlayer\"",
             "      let isPlaying = props.isPlaying ?? true",
             "      let phase = props.phase ?? 0",
+            "      let useAppIcon = props.useAppIconInDynamicIsland ?? false",
             "      let topColor = parseHexColor(props.waveTopColor, fallback: defaultTopColor)",
             "      let midColor = parseHexColor(props.waveMidColor, fallback: defaultMidColor)",
             "      let bottomColor = parseHexColor(props.waveBottomColor, fallback: defaultBottomColor)",
             "",
             "      return DynamicIsland {",
             "        DynamicIslandExpandedRegion(.leading) {",
-            "          LiveCoverArtworkView(",
-            "            coverPath: props.coverPath,",
-            "            coverBase64: props.coverBase64,",
-            "            size: 40,",
-            "            cornerRadius: 9,",
-            "            isCircular: false,",
-            "            iconSize: 18,",
-            "            accentColor: midColor",
-            "          )",
+            "          Group {",
+            "            if useAppIcon {",
+            "              BBPlayerAppIconView(",
+            "                size: 40,",
+            "                cornerRadius: 9,",
+            "                isCircular: false,",
+            "                iconSize: 18,",
+            "                accentColor: midColor",
+            "              )",
+            "            } else {",
+            "              LiveCoverArtworkView(",
+            "                coverPath: props.coverPath,",
+            "                coverBase64: props.coverBase64,",
+            "                size: 40,",
+            "                cornerRadius: 9,",
+            "                isCircular: false,",
+            "                iconSize: 18,",
+            "                accentColor: midColor",
+            "              )",
+            "            }",
+            "          }",
             "          .padding(.leading, 4)",
             "        }",
             "        DynamicIslandExpandedRegion(.trailing) {",
@@ -4547,15 +4639,27 @@ jobs:
             "          .padding(.top, 4)",
             "        }",
             "      } compactLeading: {",
-            "        LiveCoverArtworkView(",
-            "          coverPath: props.coverPath,",
-            "          coverBase64: props.coverBase64,",
-            "          size: 20,",
-            "          cornerRadius: 10,",
-            "          isCircular: true,",
-            "          iconSize: 11,",
-            "          accentColor: midColor",
-            "        )",
+            "        Group {",
+            "          if useAppIcon {",
+            "            BBPlayerAppIconView(",
+            "              size: 20,",
+            "              cornerRadius: 10,",
+            "              isCircular: true,",
+            "              iconSize: 11,",
+            "              accentColor: midColor",
+            "            )",
+            "          } else {",
+            "            LiveCoverArtworkView(",
+            "              coverPath: props.coverPath,",
+            "              coverBase64: props.coverBase64,",
+            "              size: 20,",
+            "              cornerRadius: 10,",
+            "              isCircular: true,",
+            "              iconSize: 11,",
+            "              accentColor: midColor",
+            "            )",
+            "          }",
+            "        }",
             "        .padding(.leading, 4)",
             "      } compactTrailing: {",
             "        LiveWaveformView(",
@@ -4572,15 +4676,25 @@ jobs:
             "        )",
             "        .padding(.trailing, 4)",
             "      } minimal: {",
-            "        LiveCoverArtworkView(",
-            "          coverPath: props.coverPath,",
-            "          coverBase64: props.coverBase64,",
-            "          size: 20,",
-            "          cornerRadius: 10,",
-            "          isCircular: true,",
-            "          iconSize: 11,",
-            "          accentColor: midColor",
-            "        )",
+            "        if useAppIcon {",
+            "          BBPlayerAppIconView(",
+            "            size: 20,",
+            "            cornerRadius: 10,",
+            "            isCircular: true,",
+            "            iconSize: 11,",
+            "            accentColor: midColor",
+            "          )",
+            "        } else {",
+            "          LiveCoverArtworkView(",
+            "            coverPath: props.coverPath,",
+            "            coverBase64: props.coverBase64,",
+            "            size: 20,",
+            "            cornerRadius: 10,",
+            "            isCircular: true,",
+            "            iconSize: 11,",
+            "            accentColor: midColor",
+            "          )",
+            "        }",
             "      }",
             "      .widgetURL(URL(string: context.attributes.url ?? \"bbplayer://\"))",
             "    }",
@@ -4624,7 +4738,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/orpheus/ios/ffmpeg
-          key: ffmpeg-7.1.1-ios15-arm64-audio-v1
+          key: ffmpeg-7.1.1-ios15-arm64-audio-small-v2
       - name: 🛠️ 编译 FFmpeg 7.1.1 纯音频软解静态库（iOS arm64）
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
@@ -4652,10 +4766,10 @@ jobs:
           AR_PATH="$(xcrun --sdk iphoneos -f ar)"
           RANLIB_PATH="$(xcrun --sdk iphoneos -f ranlib)"
           STRIP_PATH="$(xcrun --sdk iphoneos -f strip)"
-          CFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0 -O3"
+          CFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0 -Os"
           LDFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0"
 
-          echo "⚙️ 配置极简纯音频 LGPL FFmpeg（AAC / FLAC / E-AC-3 / MP3 / Opus / Vorbis / ALAC / PCM）..."
+          echo "⚙️ 配置极简纯音频 LGPL FFmpeg（AAC / FLAC / E-AC-3 / MP3 / Opus / Vorbis / ALAC / PCM，体积优化版）..."
           ./configure \
             --prefix="${OUT_DIR}" \
             --enable-cross-compile \
@@ -4668,6 +4782,7 @@ jobs:
             --sysroot="${SDK_PATH}" \
             --extra-cflags="${CFLAGS}" \
             --extra-ldflags="${LDFLAGS}" \
+            --enable-small \
             --enable-static \
             --disable-shared \
             --disable-programs \
@@ -4693,6 +4808,7 @@ jobs:
           echo "🔨 并行编译 FFmpeg (${NCPU} 线程)..."
           make -j"${NCPU}"
           make install
+          "${STRIP_PATH}" -S "${OUT_DIR}/lib/"*.a || true
           rm -rf "${OUT_DIR}/lib/pkgconfig" "${OUT_DIR}/share"
           ls -lh "${OUT_DIR}/lib/"
           test -f "${OUT_DIR}/lib/libavformat.a"
@@ -5011,6 +5127,9 @@ jobs:
             MARKETING_VERSION="$RELEASE_VERSION" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            DEAD_CODE_STRIPPING=YES \
+            SWIFT_OPTIMIZATION_LEVEL=-Osize \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -5059,6 +5178,18 @@ jobs:
           echo "✅ 已验证 IPA 应用版本: $BUILT_VERSION"
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
+          echo "🗜️ 剥离可执行文件冗余调试符号以减小安装包体积..."
+          find Payload -name "*.dSYM" -o -name "*.bcsymbolmap" | xargs rm -rf || true
+          APP_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist" 2>/dev/null || echo "")
+          if [ -n "$APP_EXEC" ] && [ -f "Payload/$(basename "$APP_PATH")/$APP_EXEC" ]; then
+            xcrun strip -S "Payload/$(basename "$APP_PATH")/$APP_EXEC" || true
+          fi
+          find "Payload/$(basename "$APP_PATH")/PlugIns" -name "*.appex" -type d 2>/dev/null | while read -r appex; do
+            EXT_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$appex/Info.plist" 2>/dev/null || echo "")
+            if [ -n "$EXT_EXEC" ] && [ -f "$appex/$EXT_EXEC" ]; then
+              xcrun strip -S "$appex/$EXT_EXEC" || true
+            fi
+          done
           echo "🔍 验证 Payload 产物符号表安全性（防御 safeAreaRegions 强符号篡改与非法 EmptyViewVN 跳转）..."
           node << 'EOF'
           const fs = require("fs");
@@ -5087,7 +5218,8 @@ jobs:
           }
           console.log("🛡️ 终极验证通过：Payload 目录中所有 Mach-O 动态库符号表完好，已杜绝 EmptyViewVN 启动闪退风险！");
           EOF
-          zip -r -y -q BBPlayer-unsigned.ipa Payload
+          zip -9 -r -y -q BBPlayer-unsigned.ipa Payload
+          ls -lh BBPlayer-unsigned.ipa
           mkdir -p "${GITHUB_WORKSPACE}/dist"
           mv BBPlayer-unsigned.ipa "${GITHUB_WORKSPACE}/dist/"
       - name: 🚀 上传 IPA 产物到 GitHub Actions

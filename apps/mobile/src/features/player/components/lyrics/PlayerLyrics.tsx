@@ -34,7 +34,7 @@ import {
 	AppleMusicLyricLineItem,
 	computeInterludeGapMs,
 } from './AppleMusicLyricItem'
-import { ModernLyricLineItem, OldSchoolLyricLineItem } from './LyricLineItem'
+import { ModernLyricLineItem } from './LyricLineItem'
 import { LyricsControlOverlay } from './LyricsControlOverlay'
 import { LyricsOffsetControl } from './LyricsOffsetControl'
 import { LyricSourcePicker } from './LyricSourcePicker'
@@ -65,9 +65,6 @@ const Lyrics = memo(function Lyrics({
 	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
-	const enableOldSchoolStyleLyric = useAppStore(
-		(state) => state.settings.enableOldSchoolStyleLyric,
-	)
 	const enableAppleStyleLyrics = useAppStore(
 		(state) => state.settings.enableAppleStyleLyrics ?? true,
 	)
@@ -78,7 +75,7 @@ const Lyrics = memo(function Lyrics({
 			if (y !== undefined && scrollViewRef.current) {
 				const anchorRatio = splitMode
 					? 0.25
-					: enableAppleStyleLyrics && !enableOldSchoolStyleLyric
+					: enableAppleStyleLyrics
 						? 0.26
 						: 0.18
 				scrollViewRef.current.scrollTo({
@@ -87,12 +84,7 @@ const Lyrics = memo(function Lyrics({
 				})
 			}
 		},
-		[
-			windowHeight,
-			splitMode,
-			enableAppleStyleLyrics,
-			enableOldSchoolStyleLyric,
-		],
+		[windowHeight, splitMode, enableAppleStyleLyrics],
 	)
 
 	const [offsetMenuVisible, setOffsetMenuVisible] = useState(false)
@@ -182,6 +174,14 @@ const Lyrics = memo(function Lyrics({
 		]
 	}, [lyrics])
 
+	const syncableLyrics = useMemo(
+		() =>
+			(
+				(finalLyrics ?? []) as (LyricLine & { isPaddingItem?: boolean })[]
+			).filter((l) => !l.isPaddingItem),
+		[finalLyrics],
+	)
+
 	const {
 		currentLyricIndex,
 		isUserScrolling,
@@ -189,12 +189,11 @@ const Lyrics = memo(function Lyrics({
 		onUserScrollStart,
 		handleJumpToLyric,
 	} = useLyricSync(
-		((finalLyrics ?? []) as (LyricLine & { isPaddingItem?: boolean })[]).filter(
-			(l) => !l.isPaddingItem,
-		),
+		syncableLyrics,
 		scrollToIndex,
 		-tempOffset,
 		currentIndex === 1,
+		adjustedCurrentTime,
 	)
 
 	const scrollHandler = useAnimatedScrollHandler({
@@ -352,7 +351,7 @@ const Lyrics = memo(function Lyrics({
 				</Animated.ScrollView>
 			)
 		}
-		const useAppleStyle = enableAppleStyleLyrics && !enableOldSchoolStyleLyric
+		const useAppleStyle = enableAppleStyleLyrics
 		const lyricLines = finalLyrics as (LyricLine & {
 			isPaddingItem?: boolean
 		})[]
@@ -428,18 +427,7 @@ const Lyrics = memo(function Lyrics({
 								itemLayoutsRef.current[index] = e.nativeEvent.layout.y
 							}}
 						>
-							{enableOldSchoolStyleLyric ? (
-								<OldSchoolLyricLineItem
-									item={item}
-									currentHighlightIndex={currentLyricIndex}
-									index={index}
-									jumpToThisLyric={handleJumpToLyric}
-									onPressBackground={onPressBackground}
-									currentTime={adjustedCurrentTime}
-									enableVerbatimLyrics={enableVerbatimLyrics}
-									preferredLyricType={preferredLyricType}
-								/>
-							) : useAppleStyle ? (
+							{useAppleStyle ? (
 								<AppleMusicLyricLineItem
 									item={item}
 									currentHighlightIndex={currentLyricIndex}
