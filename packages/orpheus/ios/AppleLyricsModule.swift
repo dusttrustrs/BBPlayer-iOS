@@ -62,6 +62,22 @@ public class BBPlayerLyricsViewModule: Module {
     public func definition() -> ModuleDefinition {
         Name("BBPlayerLyricsView")
 
+        Events("onPlayerKeyboardShortcut")
+
+        OnDestroy {
+            OrpheusKeyboardShortcutManager.shared.setEnabled(false)
+            OrpheusKeyboardShortcutManager.shared.setHandler(nil)
+        }
+
+        Function("setPlayerKeyboardShortcutsEnabled") { (enabled: Bool) in
+            if enabled {
+                OrpheusKeyboardShortcutManager.shared.setHandler { [weak self] action in
+                    self?.sendEvent("onPlayerKeyboardShortcut", ["action": action])
+                }
+            }
+            OrpheusKeyboardShortcutManager.shared.setEnabled(enabled)
+        }
+
         AsyncFunction("cropImage") { (uri: String, normX: Double, normY: Double, normW: Double, normH: Double) -> String? in
             return OrpheusImageCropper.cropImage(
                 uri: uri,

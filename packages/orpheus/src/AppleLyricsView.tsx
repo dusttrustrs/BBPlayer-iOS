@@ -5,6 +5,23 @@ import { Platform, type ColorValue, type ViewProps } from 'react-native'
 export const isNativeLyricsViewSupported =
 	Platform.OS === 'ios' || Platform.OS === 'android'
 
+export type PlayerKeyboardShortcutAction =
+	| 'playPause'
+	| 'seekBackward'
+	| 'seekForward'
+	| 'prevTrack'
+	| 'nextTrack'
+	| 'toggleComments'
+	| 'toggleQueue'
+	| 'toggleLike'
+	| 'addToBilibiliFavorite'
+	| 'addToLocalPlaylist'
+	| 'shareTrack'
+	| 'searchLyrics'
+	| 'downloadTrack'
+	| 'playbackSpeed'
+	| 'lyricsOffset'
+
 interface LyricsNativeModuleShape {
 	cropImage?: (
 		uri: string,
@@ -13,6 +30,65 @@ interface LyricsNativeModuleShape {
 		normW: number,
 		normH: number,
 	) => Promise<string | null>
+	setPlayerKeyboardShortcutsEnabled?: (enabled: boolean) => void
+	addListener?: (
+		eventName: 'onPlayerKeyboardShortcut',
+		listener: (payload: { action?: string }) => void,
+	) => { remove: () => void }
+}
+
+let activeKeyboardShortcutSubscribers = 0
+
+export function subscribePlayerKeyboardShortcuts(
+	listener: (action: PlayerKeyboardShortcutAction) => void,
+): () => void {
+	if (Platform.OS !== 'ios') {
+		return () => void 0
+	}
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (
+			typeof mod?.addListener !== 'function' ||
+			typeof mod?.setPlayerKeyboardShortcutsEnabled !== 'function'
+		) {
+			return () => void 0
+		}
+
+		activeKeyboardShortcutSubscribers += 1
+		if (activeKeyboardShortcutSubscribers === 1) {
+			mod.setPlayerKeyboardShortcutsEnabled(true)
+		}
+
+		const subscription = mod.addListener(
+			'onPlayerKeyboardShortcut',
+			(payload) => {
+				if (payload && typeof payload.action === 'string') {
+					listener(payload.action as PlayerKeyboardShortcutAction)
+				}
+			},
+		)
+
+		let cleanedUp = false
+		return () => {
+			if (cleanedUp) return
+			cleanedUp = true
+			subscription.remove()
+			activeKeyboardShortcutSubscribers = Math.max(
+				0,
+				activeKeyboardShortcutSubscribers - 1,
+			)
+			if (activeKeyboardShortcutSubscribers === 0) {
+				try {
+					mod.setPlayerKeyboardShortcutsEnabled?.(false)
+				} catch {
+					// ignore native teardown errors
+				}
+			}
+		}
+	} catch {
+		return () => void 0
+	}
 }
 
 export async function cropNativeImage(

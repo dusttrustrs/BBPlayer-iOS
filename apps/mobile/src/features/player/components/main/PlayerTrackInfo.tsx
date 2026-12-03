@@ -51,6 +51,7 @@ export function TrackInfo({
 	spectrumVisibleHeight,
 	coverAnimatedStyle,
 	forceCircle = false,
+	externalThumbUpBurstSignal,
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
@@ -65,6 +66,8 @@ export function TrackInfo({
 	coverAnimatedStyle?: ComponentProps<typeof Animated.View>['style']
 	/** 强制封面以正圆显示（用于分栏播放器布局） */
 	forceCircle?: boolean
+	/** 外部（如键盘快捷键）触发点赞特效信号 */
+	externalThumbUpBurstSignal?: number
 }) {
 	const { colors } = useTheme()
 	const { width: screenWidth, height: screenHeight } = useWindowDimensions()
@@ -78,6 +81,8 @@ export function TrackInfo({
 	const [isTitleExpanded, setIsTitleExpanded] = useState(false)
 	const [thumbUpBurstSignal, setThumbUpBurstSignal] = useState(0)
 	const activeSkin = useActiveSkin()
+	const effectiveThumbUpBurstSignal =
+		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
 
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 	const rotatePlayerCover = useAppStore(
@@ -358,7 +363,7 @@ export function TrackInfo({
 							<View style={styles.thumbUpButtonContainer}>
 								<SkinThumbUpBurst
 									skin={activeSkin}
-									playSignal={thumbUpBurstSignal}
+									playSignal={effectiveThumbUpBurstSignal}
 								/>
 								<IconButton
 									icon={isThumbUp ? 'heart' : 'heart-outline'}

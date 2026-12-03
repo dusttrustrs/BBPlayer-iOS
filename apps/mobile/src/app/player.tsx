@@ -7,7 +7,7 @@ import { useImage } from 'expo-image'
 import { useObserve } from 'expo-observe'
 import { router, useIsFocused } from 'expo-router'
 import * as ScreenOrientation from 'expo-screen-orientation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	AppState,
 	Platform,
@@ -40,6 +40,10 @@ import PlayerMainTab from '@/features/player/components/main/PlayerMainTab'
 import { SplitLyricsPlayer } from '@/features/player/components/main/SplitLyricsPlayer'
 import { PlayerFunctionalMenu } from '@/features/player/components/menu/PlayerFunctionalMenu'
 import { FluidBackground } from '@/features/player/components/visuals/FluidBackground'
+import {
+	usePlayerKeyboardShortcuts,
+	type TrackSwitchRequest,
+} from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import usePreventRemove from '@/hooks/router/usePreventRemove'
 import {
@@ -48,6 +52,7 @@ import {
 } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
+import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
@@ -276,12 +281,48 @@ export default function PlayerPage() {
 
 	const [menuVisible, setMenuVisible] = useState(false)
 	const [externalOpenOffsetSignal, setExternalOpenOffsetSignal] = useState(0)
+	const [externalTrackSwitchSignal, setExternalTrackSwitchSignal] =
+		useState<TrackSwitchRequest | null>(null)
+	const [externalThumbUpBurstSignal, setExternalThumbUpBurstSignal] =
+		useState(0)
+	const modalsCount = useModalStore((state) => state.modals.length)
 
-	const jumpTo = (key: string) => {
+	const jumpTo = useCallback((key: string) => {
 		const targetIndex = key === 'lyrics' ? 1 : 0
 		setIndex(targetIndex)
 		pagerRef.current?.setPage(targetIndex)
-	}
+	}, [])
+
+	const handleKeyboardTrackSwitch = useCallback(
+		(direction: 'prev' | 'next') => {
+			setExternalTrackSwitchSignal((prev) => ({
+				direction,
+				seq: (prev?.seq ?? 0) + 1,
+			}))
+		},
+		[],
+	)
+
+	const handleKeyboardThumbUpBurst = useCallback(() => {
+		setExternalThumbUpBurstSignal((count) => count + 1)
+	}, [])
+
+	const handleKeyboardToggleLyricsOffset = useCallback(() => {
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+		if (!enableSplitPlayerLayout && index !== 1) {
+			jumpTo('lyrics')
+		}
+		setExternalOpenOffsetSignal((count) => count + 1)
+	}, [enableSplitPlayerLayout, index, jumpTo])
+
+	usePlayerKeyboardShortcuts({
+		enabled: isFocused && isForeground && !menuVisible && modalsCount === 0,
+		onRequestTrackSwitch: handleKeyboardTrackSwitch,
+		onThumbUpBurst: handleKeyboardThumbUpBurst,
+		onToggleLyricsOffset: handleKeyboardToggleLyricsOffset,
+	})
 
 	useEffect(() => {
 		if (!loadedCoverUrl || pureWhiteBackground) return
@@ -466,6 +507,9 @@ export default function PlayerPage() {
 							<SplitLyricsPlayer
 								imageRef={coverRef}
 								isFocused={isFocused}
+								externalTrackSwitchSignal={externalTrackSwitchSignal}
+								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+								externalOpenOffsetSignal={externalOpenOffsetSignal}
 							/>
 						) : width > height ? (
 							<LandscapePlayer
@@ -476,6 +520,8 @@ export default function PlayerPage() {
 								imageRef={coverRef}
 								onPageScroll={pageScrollHandler}
 								externalOpenOffsetSignal={externalOpenOffsetSignal}
+								externalTrackSwitchSignal={externalTrackSwitchSignal}
+								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 							/>
 						) : (
 							<Computed>
@@ -501,6 +547,8 @@ export default function PlayerPage() {
 												jumpTo={jumpTo}
 												imageRef={coverRef}
 												onPresent={() => {}}
+												externalTrackSwitchSignal={externalTrackSwitchSignal}
+												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 											/>
 										</View>,
 										<View
@@ -514,6 +562,7 @@ export default function PlayerPage() {
 												<Lyrics
 													currentIndex={index}
 													onPressBackground={() => jumpTo('main')}
+													externalOpenOffsetSignal={externalOpenOffsetSignal}
 												/>
 											)}
 										</View>,

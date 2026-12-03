@@ -12,6 +12,7 @@ import {
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from 'react'
 import {
@@ -40,6 +41,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
+import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
@@ -60,6 +62,8 @@ interface PlayerMainTabProps {
 	jumpTo: (key: string) => void
 	imageRef: ImageRef | null
 	onPresent: () => void
+	externalTrackSwitchSignal?: TrackSwitchRequest | null
+	externalThumbUpBurstSignal?: number
 }
 
 const SUBTITLES_HINT_DELAY = 600
@@ -121,6 +125,8 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	jumpTo,
 	imageRef,
 	onPresent,
+	externalTrackSwitchSignal,
+	externalThumbUpBurstSignal,
 }: PlayerMainTabProps) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -324,6 +330,74 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		setFrozenPrevTrack(prevTrack)
 		handleSkipPrevious()
 	}, [prevTrack, handleSkipPrevious])
+
+	const lastHandledSwitchSeqRef = useRef(0)
+	useEffect(() => {
+		if (
+			!externalTrackSwitchSignal ||
+			externalTrackSwitchSignal.seq <= lastHandledSwitchSeqRef.current
+		) {
+			return
+		}
+		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		if (isTransitioning.value) return
+
+		const targetDistance = Math.max(1, viewportHeightSV.value)
+		if (externalTrackSwitchSignal.direction === 'prev') {
+			if (hasPrev) {
+				isTransitioning.set(true)
+				swipeTranslateY.set(
+					withTiming(
+						targetDistance,
+						{ duration: 240, easing: Easing.out(Easing.cubic) },
+						(finished) => {
+							if (finished) {
+								scheduleOnRN(triggerSkipPrevious)
+							}
+						},
+					),
+				)
+			} else {
+				swipeTranslateY.set(
+					withSequence(
+						withTiming(36, { duration: 110, easing: Easing.out(Easing.cubic) }),
+						withSpring(0, { damping: 16, stiffness: 160 }),
+					),
+				)
+				handleSkipPrevious()
+			}
+		} else if (hasNext) {
+			isTransitioning.set(true)
+			swipeTranslateY.set(
+				withTiming(
+					-targetDistance,
+					{ duration: 240, easing: Easing.out(Easing.cubic) },
+					(finished) => {
+						if (finished) {
+							scheduleOnRN(triggerSkipNext)
+						}
+					},
+				),
+			)
+		} else {
+			swipeTranslateY.set(
+				withSequence(
+					withTiming(-36, { duration: 110, easing: Easing.out(Easing.cubic) }),
+					withSpring(0, { damping: 16, stiffness: 160 }),
+				),
+			)
+		}
+	}, [
+		externalTrackSwitchSignal,
+		hasPrev,
+		hasNext,
+		isTransitioning,
+		viewportHeightSV,
+		swipeTranslateY,
+		triggerSkipPrevious,
+		triggerSkipNext,
+		handleSkipPrevious,
+	])
 
 	// 仿抖音上下滑切歌手势：滑屏直接呈现下一首/上一首歌曲页面
 	const panGesture = useMemo(() => {
@@ -572,6 +646,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								}}
 								coverRef={imageRef}
 								coverAnimatedStyle={outgoingCoverFadeStyle}
+								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 							/>
 						</View>
 					</GestureDetector>

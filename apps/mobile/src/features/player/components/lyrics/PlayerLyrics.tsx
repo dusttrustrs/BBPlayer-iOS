@@ -118,6 +118,7 @@ const Lyrics = memo(function Lyrics({
 
 	const [offsetMenuVisible, setOffsetMenuVisible] = useState(false)
 	const lastHandledOffsetSignalRef = useRef(externalOpenOffsetSignal ?? 0)
+	const closeOffsetMenuRef = useRef<() => void>(() => void 0)
 
 	useEffect(() => {
 		if (
@@ -125,11 +126,13 @@ const Lyrics = memo(function Lyrics({
 			externalOpenOffsetSignal > lastHandledOffsetSignalRef.current
 		) {
 			lastHandledOffsetSignalRef.current = externalOpenOffsetSignal
-			if (currentIndex === 1) {
+			if (offsetMenuVisible) {
+				closeOffsetMenuRef.current()
+			} else if (currentIndex === 1) {
 				setOffsetMenuVisible(true)
 			}
 		}
-	}, [externalOpenOffsetSignal, currentIndex])
+	}, [externalOpenOffsetSignal, currentIndex, offsetMenuVisible])
 	const track = useCurrentTrack()
 	const enableVerbatimLyrics = useAppStore(
 		(state) => state.settings.enableVerbatimLyrics,
@@ -276,6 +279,9 @@ const Lyrics = memo(function Lyrics({
 			}
 		})
 	}
+	useEffect(() => {
+		closeOffsetMenuRef.current = handleCloseOffsetMenu
+	})
 
 	const handleEditLyrics = () => {
 		if (!track || !lyrics) return

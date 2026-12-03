@@ -1,8 +1,14 @@
-import { RepeatMode } from '@bbplayer/orpheus'
+import { Orpheus, RepeatMode } from '@bbplayer/orpheus'
 import { Computed, Show, useValue } from '@legendapp/state/react'
 import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
-import { useCallback, useEffect, useState } from 'react'
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from 'react'
 import {
 	Pressable,
 	ScrollView,
@@ -19,6 +25,7 @@ import Animated, {
 	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
@@ -26,6 +33,7 @@ import { MainPlaybackControls } from '@/features/player/components/controls/Play
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
+import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import {
@@ -49,9 +57,15 @@ import { TrackInfo } from './PlayerTrackInfo'
 export function SplitLyricsPlayer({
 	imageRef,
 	isFocused,
+	externalTrackSwitchSignal,
+	externalThumbUpBurstSignal,
+	externalOpenOffsetSignal,
 }: {
 	imageRef: ImageRef | null
 	isFocused: boolean
+	externalTrackSwitchSignal?: TrackSwitchRequest | null
+	externalThumbUpBurstSignal?: number
+	externalOpenOffsetSignal?: number
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -67,6 +81,8 @@ export function SplitLyricsPlayer({
 
 	const [isTitleExpanded, setIsTitleExpanded] = useState(false)
 	const [thumbUpBurstSignal, setThumbUpBurstSignal] = useState(0)
+	const effectiveThumbUpBurstSignal =
+		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
 
 	const isBilibiliVideo = currentTrack?.source === 'bilibili'
 	const bvid = isBilibiliVideo ? currentTrack.bilibiliMetadata.bvid : undefined
@@ -74,6 +90,91 @@ export function SplitLyricsPlayer({
 	const { data: isThumbUp, isPending: isThumbUpPending } =
 		useGetVideoIsThumbUp(bvid)
 	const { mutate: doThumbUpAction } = useThumbUpVideo()
+
+	const coverSwipeY = useSharedValue(0)
+	const coverSwipeOpacity = useSharedValue(1)
+	const pendingSwitchDirectionRef = useRef<'prev' | 'next' | null>(null)
+	const lastHandledSwitchSeqRef = useRef(0)
+	const settledTrackKeyRef = useRef(currentTrack?.uniqueKey)
+
+	useLayoutEffect(() => {
+		if (settledTrackKeyRef.current === currentTrack?.uniqueKey) return
+		settledTrackKeyRef.current = currentTrack?.uniqueKey
+		const dir = pendingSwitchDirectionRef.current
+		pendingSwitchDirectionRef.current = null
+		if (!dir) return
+		coverSwipeY.set(dir === 'prev' ? -48 : 48)
+		coverSwipeOpacity.set(0.35)
+		coverSwipeY.set(
+			withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic) }),
+		)
+		coverSwipeOpacity.set(
+			withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }),
+		)
+	}, [currentTrack?.uniqueKey, coverSwipeY, coverSwipeOpacity])
+
+	const performSplitTrackSwitch = useCallback((direction: 'prev' | 'next') => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		if (direction === 'prev') {
+			void Orpheus.skipToPrevious()
+			void analyticsService.logPlayerAction('skip_prev')
+		} else {
+			void Orpheus.skipToNext()
+			void analyticsService.logPlayerAction('skip_next')
+		}
+	}, [])
+
+	useEffect(() => {
+		if (
+			!externalTrackSwitchSignal ||
+			externalTrackSwitchSignal.seq <= lastHandledSwitchSeqRef.current
+		) {
+			return
+		}
+		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		const direction = externalTrackSwitchSignal.direction
+		pendingSwitchDirectionRef.current = direction
+
+		const exitY = direction === 'prev' ? 56 : -56
+		coverSwipeOpacity.set(
+			withTiming(0.25, { duration: 170, easing: Easing.out(Easing.cubic) }),
+		)
+		coverSwipeY.set(
+			withTiming(
+				exitY,
+				{ duration: 170, easing: Easing.out(Easing.cubic) },
+				(finished) => {
+					if (finished) {
+						scheduleOnRN(performSplitTrackSwitch, direction)
+					}
+				},
+			),
+		)
+
+		const fallbackTimer = setTimeout(() => {
+			if (pendingSwitchDirectionRef.current === direction) {
+				pendingSwitchDirectionRef.current = null
+				coverSwipeY.set(
+					withTiming(0, { duration: 200, easing: Easing.out(Easing.cubic) }),
+				)
+				coverSwipeOpacity.set(
+					withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) }),
+				)
+			}
+		}, 650)
+
+		return () => clearTimeout(fallbackTimer)
+	}, [
+		externalTrackSwitchSignal,
+		coverSwipeY,
+		coverSwipeOpacity,
+		performSplitTrackSwitch,
+	])
+
+	const coverSwipeStyle = useAnimatedStyle(() => ({
+		transform: [{ translateY: coverSwipeY.value }],
+		opacity: coverSwipeOpacity.value,
+	}))
 
 	useEffect(() => {
 		setIsTitleExpanded(false)
@@ -257,6 +358,7 @@ export function SplitLyricsPlayer({
 					onArtistPress={() => void 0}
 					onPressCover={() => void 0}
 					coverRef={imageRef}
+					coverAnimatedStyle={coverSwipeStyle}
 				/>
 			</View>
 
@@ -304,7 +406,7 @@ export function SplitLyricsPlayer({
 							<View style={styles.thumbUpWrap}>
 								<SkinThumbUpBurst
 									skin={activeSkin}
-									playSignal={thumbUpBurstSignal}
+									playSignal={effectiveThumbUpBurstSignal}
 								/>
 								<Pressable
 									onPress={handleThumbUpPress}
@@ -479,6 +581,7 @@ export function SplitLyricsPlayer({
 									<Lyrics
 										currentIndex={1}
 										splitMode
+										externalOpenOffsetSignal={externalOpenOffsetSignal}
 									/>
 								)
 							}

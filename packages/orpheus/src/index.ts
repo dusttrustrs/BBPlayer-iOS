@@ -22,7 +22,9 @@ export {
 	cropNativeImage,
 	isNativeLyricsViewSupported,
 	NativeLyricsView,
+	subscribePlayerKeyboardShortcuts,
 	type NativeLyricLine,
 	type NativeLyricSpan,
 	type NativeLyricsViewProps,
+	type PlayerKeyboardShortcutAction,
 } from './AppleLyricsView'
