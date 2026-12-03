@@ -39,7 +39,7 @@
   <img src="./assets/readme/profile.png" alt="我的页面：账号信息、累计听歌时长、完整播放次数与可折叠听歌热力图" width="23%" />
 </p>
 
-<p align="center"><sub>搜索 · 音乐库 · 我的（听歌记录）</sub></p>
+<p align="center"><sub>搜索 · 音乐库 · 我的</sub></p>
 
 ## 功能
 
