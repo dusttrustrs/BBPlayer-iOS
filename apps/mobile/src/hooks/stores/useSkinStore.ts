@@ -13,10 +13,70 @@ export type HomeTabToggleMap = {
 	my: boolean
 }
 
+export interface SkinMixSlot {
+	skinId: string
+	index: number
+}
+
+export interface SkinMixBootSplash {
+	skinId: string
+	assetId: string
+}
+
+export interface SkinMixOverrides {
+	header?: SkinMixSlot | null
+	tabBarHome?: SkinMixSlot | null
+	tabBarLibrary?: SkinMixSlot | null
+	tabBarSettings?: SkinMixSlot | null
+	playIcon?: SkinMixSlot | null
+	thumbUp?: SkinMixSlot | null
+	loading?: SkinMixSlot | null
+	avatarFrame?: SkinMixSlot | null
+	bootSplash?: SkinMixBootSplash | null
+}
+
 export const DEFAULT_HOME_TAB_TOGGLES: HomeTabToggleMap = {
 	search: true,
 	library: true,
 	my: true,
+}
+
+export const EMPTY_SKIN_MIX_OVERRIDES: SkinMixOverrides = {}
+
+function scrubMixOverridesForSkin(
+	overrides: SkinMixOverrides,
+	removedSkinId: string,
+): SkinMixOverrides {
+	return {
+		header:
+			overrides.header?.skinId === removedSkinId ? null : overrides.header,
+		tabBarHome:
+			overrides.tabBarHome?.skinId === removedSkinId
+				? null
+				: overrides.tabBarHome,
+		tabBarLibrary:
+			overrides.tabBarLibrary?.skinId === removedSkinId
+				? null
+				: overrides.tabBarLibrary,
+		tabBarSettings:
+			overrides.tabBarSettings?.skinId === removedSkinId
+				? null
+				: overrides.tabBarSettings,
+		playIcon:
+			overrides.playIcon?.skinId === removedSkinId ? null : overrides.playIcon,
+		thumbUp:
+			overrides.thumbUp?.skinId === removedSkinId ? null : overrides.thumbUp,
+		loading:
+			overrides.loading?.skinId === removedSkinId ? null : overrides.loading,
+		avatarFrame:
+			overrides.avatarFrame?.skinId === removedSkinId
+				? null
+				: overrides.avatarFrame,
+		bootSplash:
+			overrides.bootSplash?.skinId === removedSkinId
+				? null
+				: overrides.bootSplash,
+	}
 }
 
 export interface SkinSettingsUpdate {
@@ -37,6 +97,8 @@ export interface SkinSettingsUpdate {
 	playFullSkinBootSplashAnimation?: boolean
 	selectedSkinBootSplashAssetId?: string | null
 	selectedSkinBootSplashMode?: SkinBootSplashMode
+	skinMixMode?: boolean
+	skinMixOverrides?: SkinMixOverrides
 	skinSliderThumbOffsetX?: number
 	skinSliderThumbOffsetY?: number
 	skinSliderThumbSize?: number
@@ -65,6 +127,8 @@ interface SkinStoreState {
 	selectedSkinBootSplashAssetId: string | null
 	selectedSkinBootSplashMode: SkinBootSplashMode
 	setSkinSettings: (updates: SkinSettingsUpdate) => void
+	skinMixMode: boolean
+	skinMixOverrides: SkinMixOverrides
 	skinSliderThumbOffsetX: number
 	skinSliderThumbOffsetY: number
 	skinSliderThumbSize: number
@@ -94,6 +158,8 @@ const useSkinStore = create<SkinStoreState>()(
 			playFullSkinBootSplashAnimation: false,
 			selectedSkinBootSplashAssetId: null,
 			selectedSkinBootSplashMode: 'poster',
+			skinMixMode: false,
+			skinMixOverrides: {},
 			skinSliderThumbOffsetX: 0,
 			skinSliderThumbOffsetY: 0,
 			skinSliderThumbSize: DEFAULT_SLIDER_THUMB_SIZE,
@@ -116,9 +182,14 @@ const useSkinStore = create<SkinStoreState>()(
 					activeSkinId: state.activeSkinId === id ? null : state.activeSkinId,
 					installedSkins: state.installedSkins.filter((skin) => skin.id !== id),
 					selectedSkinBootSplashAssetId:
-						state.activeSkinId === id
+						state.activeSkinId === id ||
+						state.skinMixOverrides.bootSplash?.skinId === id
 							? null
 							: state.selectedSkinBootSplashAssetId,
+					skinMixOverrides: scrubMixOverridesForSkin(
+						state.skinMixOverrides ?? {},
+						id,
+					),
 				}))
 			},
 
@@ -172,6 +243,8 @@ const useSkinStore = create<SkinStoreState>()(
 				playFullSkinBootSplashAnimation: state.playFullSkinBootSplashAnimation,
 				selectedSkinBootSplashAssetId: state.selectedSkinBootSplashAssetId,
 				selectedSkinBootSplashMode: state.selectedSkinBootSplashMode,
+				skinMixMode: state.skinMixMode,
+				skinMixOverrides: state.skinMixOverrides,
 				skinSliderThumbOffsetX: state.skinSliderThumbOffsetX,
 				skinSliderThumbOffsetY: state.skinSliderThumbOffsetY,
 				skinSliderThumbSize: state.skinSliderThumbSize,
@@ -209,6 +282,8 @@ const useSkinStore = create<SkinStoreState>()(
 						persisted.playFullSkinBootSplashAnimation ?? false,
 					selectedSkinBootSplashMode:
 						persisted.selectedSkinBootSplashMode ?? 'poster',
+					skinMixMode: persisted.skinMixMode ?? false,
+					skinMixOverrides: persisted.skinMixOverrides ?? {},
 					skinSliderThumbOffsetX: persisted.skinSliderThumbOffsetX ?? 0,
 					skinSliderThumbOffsetY: persisted.skinSliderThumbOffsetY ?? 0,
 					skinSliderThumbSize:

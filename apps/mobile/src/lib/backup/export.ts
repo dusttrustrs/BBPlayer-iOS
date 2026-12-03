@@ -24,12 +24,24 @@ export async function createBackup(): Promise<string> {
 	const dbBackupFile = new File(cacheDir, 'backup-db.db')
 
 	try {
+		if (dbBackupFile.exists) {
+			dbBackupFile.delete()
+		}
 		// 1. SQLite 快照：VACUUM INTO 保证一致性，无需关闭连接
-		const dbBackupPath = dbBackupFile.uri.replace('file://', '')
-		expoDb.execSync(`VACUUM INTO '${dbBackupPath}'`)
+		const decodedPath = decodeURIComponent(
+			dbBackupFile.uri.replace(/^file:\/\//, ''),
+		).replaceAll("'", "''")
+		expoDb.execSync(`VACUUM INTO '${decodedPath}'`)
 		logger.debug('数据库快照已创建')
 
 		const dbBase64 = dbBackupFile.base64Sync()
+
+		let orpheusData: BackupManifest['orpheus']
+		try {
+			orpheusData = Orpheus.exportData()
+		} catch {
+			orpheusData = { playerQueue: {}, loudness: {} }
+		}
 
 		const manifest: BackupManifest = {
 			version: BACKUP_VERSION,
@@ -42,7 +54,7 @@ export async function createBackup(): Promise<string> {
 				'shared-playlist-members':
 					storage.getString('shared-playlist-members') ?? '',
 			},
-			orpheus: Orpheus.exportData(),
+			orpheus: orpheusData,
 		}
 
 		const zip = new JSZip()

@@ -15,6 +15,8 @@ import {
 } from '@/lib/theme/customHeader'
 import toast from '@/utils/toast'
 
+import ImageCropModal from './ImageCropModal'
+
 interface CustomHeaderModalProps {
 	visible: boolean
 	onDismiss: () => void
@@ -61,6 +63,10 @@ export default function CustomHeaderModal({
 	const [clearedUnified, setClearedUnified] = useState(false)
 	const [saving, setSaving] = useState(false)
 	const [picking, setPicking] = useState(false)
+	const [cropPending, setCropPending] = useState<{
+		uri: string
+		target: TabSlot | 'unified'
+	} | null>(null)
 
 	useEffect(() => {
 		if (!visible) return
@@ -71,6 +77,7 @@ export default function CustomHeaderModal({
 		setClearedUnified(false)
 		setSaving(false)
 		setPicking(false)
+		setCropPending(null)
 	}, [visible, customHeaderSeparateTabs])
 
 	const existingSlotUris: Record<TabSlot, string | null> = {
@@ -86,8 +93,7 @@ export default function CustomHeaderModal({
 		try {
 			const uri = await pickImageFromAlbum()
 			if (uri) {
-				setPickedSlots((prev) => ({ ...prev, [slot]: uri }))
-				setClearedSlots((prev) => ({ ...prev, [slot]: false }))
+				setCropPending({ uri, target: slot })
 			}
 		} catch {
 			toast.error('从相册读取图片失败，请重试')
@@ -102,14 +108,26 @@ export default function CustomHeaderModal({
 		try {
 			const uri = await pickImageFromAlbum()
 			if (uri) {
-				setPickedUnified(uri)
-				setClearedUnified(false)
+				setCropPending({ uri, target: 'unified' })
 			}
 		} catch {
 			toast.error('从相册读取图片失败，请重试')
 		} finally {
 			setPicking(false)
 		}
+	}
+
+	const handleCropConfirm = (croppedUri: string) => {
+		if (!cropPending) return
+		if (cropPending.target === 'unified') {
+			setPickedUnified(croppedUri)
+			setClearedUnified(false)
+		} else {
+			const slot = cropPending.target
+			setPickedSlots((prev) => ({ ...prev, [slot]: croppedUri }))
+			setClearedSlots((prev) => ({ ...prev, [slot]: false }))
+		}
+		setCropPending(null)
 	}
 
 	const handleConfirm = async () => {
@@ -230,203 +248,220 @@ export default function CustomHeaderModal({
 	}
 
 	return (
-		<Portal>
-			<AnimatedModalOverlay
-				visible={visible}
-				onDismiss={() => {
-					if (!saving) onDismiss()
-				}}
-			>
-				<Dialog.Title>自定义头图</Dialog.Title>
-				<Dialog.Content style={styles.contentWrapper}>
-					<ScrollView
-						showsVerticalScrollIndicator={false}
-						bounces={false}
-						contentContainerStyle={styles.content}
-					>
-						<View style={styles.switchRow}>
-							<View style={styles.switchTextWrap}>
-								<Text
-									variant='titleSmall'
-									style={styles.switchTitle}
-								>
-									独立主页头图
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={[
-										styles.switchDesc,
-										{ color: colors.onSurfaceVariant },
-									]}
-								>
-									开启后可为「搜索」、「音乐库」和「我的」上传不同的专属头图；关闭后全部主页统一使用同一张头图
-								</Text>
+		<>
+			<Portal>
+				<AnimatedModalOverlay
+					visible={visible}
+					onDismiss={() => {
+						if (!saving) onDismiss()
+					}}
+				>
+					<Dialog.Title>自定义头图</Dialog.Title>
+					<Dialog.Content style={styles.contentWrapper}>
+						<ScrollView
+							showsVerticalScrollIndicator={false}
+							bounces={false}
+							contentContainerStyle={styles.content}
+						>
+							<View style={styles.switchRow}>
+								<View style={styles.switchTextWrap}>
+									<Text
+										variant='titleSmall'
+										style={styles.switchTitle}
+									>
+										独立主页头图
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={[
+											styles.switchDesc,
+											{ color: colors.onSurfaceVariant },
+										]}
+									>
+										开启后可为「搜索」、「音乐库」和「我的」上传不同的专属头图；关闭后全部主页统一使用同一张头图
+									</Text>
+								</View>
+								<UniversalSwitch
+									value={separateTabs}
+									onValueChange={setSeparateTabs}
+									testID='custom-header-separate-switch'
+								/>
 							</View>
-							<UniversalSwitch
-								value={separateTabs}
-								onValueChange={setSeparateTabs}
-								testID='custom-header-separate-switch'
-							/>
-						</View>
 
-						{separateTabs ? (
-							<View style={styles.threeGrid}>
-								{TAB_SLOTS.map(({ key, label }) => {
-									const uri =
-										pickedSlots[key] ??
-										(clearedSlots[key] ? null : existingSlotUris[key])
-									return (
-										<View
-											key={key}
-											style={styles.slotColumn}
-										>
-											<Pressable
-												accessibilityRole='button'
-												accessibilityLabel={`选择${label}界面头图`}
-												onPress={() => void handlePickSlot(key)}
-												style={({ pressed }) => [
-													styles.pickerBox,
-													{
-														backgroundColor: colors.elevation.level2,
-														borderColor: uri
-															? colors.primary
-															: colors.outlineVariant,
-														opacity: pressed ? 0.8 : 1,
-													},
-												]}
+							{separateTabs ? (
+								<View style={styles.threeGrid}>
+									{TAB_SLOTS.map(({ key, label }) => {
+										const uri =
+											pickedSlots[key] ??
+											(clearedSlots[key] ? null : existingSlotUris[key])
+										return (
+											<View
+												key={key}
+												style={styles.slotColumn}
 											>
-												{uri ? (
-													<>
-														<Image
-															source={{ uri }}
-															style={StyleSheet.absoluteFill}
-															contentFit='cover'
-														/>
-														<Pressable
-															hitSlop={8}
-															style={styles.clearBadge}
-															onPress={(e) => {
-																e.stopPropagation()
-																setPickedSlots((prev) => ({
-																	...prev,
-																	[key]: null,
-																}))
-																setClearedSlots((prev) => ({
-																	...prev,
-																	[key]: true,
-																}))
-															}}
-														>
-															<Icon
-																source='close'
-																size={14}
-																color='#FFFFFF'
+												<Pressable
+													accessibilityRole='button'
+													accessibilityLabel={`选择${label}界面头图`}
+													onPress={() => void handlePickSlot(key)}
+													style={({ pressed }) => [
+														styles.pickerBox,
+														{
+															backgroundColor: colors.elevation.level2,
+															borderColor: uri
+																? colors.primary
+																: colors.outlineVariant,
+															opacity: pressed ? 0.8 : 1,
+														},
+													]}
+												>
+													{uri ? (
+														<>
+															<Image
+																source={{ uri }}
+																style={StyleSheet.absoluteFill}
+																contentFit='cover'
 															/>
-														</Pressable>
-													</>
-												) : (
-													<Icon
-														source='plus'
-														size={26}
-														color={colors.onSurfaceVariant}
-													/>
-												)}
-											</Pressable>
-											<Text
-												variant='bodyMedium'
-												style={[styles.slotLabel, { color: colors.onSurface }]}
-											>
-												{label}
-											</Text>
-										</View>
-									)
-								})}
-							</View>
-						) : (
-							<View style={styles.singleContainer}>
-								<Pressable
-									accessibilityRole='button'
-									accessibilityLabel='选择全局主页头图'
-									onPress={() => void handlePickUnified()}
-									style={({ pressed }) => [
-										styles.singlePickerBox,
-										{
-											backgroundColor: colors.elevation.level2,
-											borderColor:
-												pickedUnified || (!clearedUnified && existingUnifiedUri)
-													? colors.primary
-													: colors.outlineVariant,
-											opacity: pressed ? 0.8 : 1,
-										},
-									]}
-								>
-									{pickedUnified || (!clearedUnified && existingUnifiedUri) ? (
-										<>
-											<Image
-												source={{
-													uri:
-														pickedUnified ??
-														(clearedUnified ? undefined : existingUnifiedUri) ??
-														undefined,
-												}}
-												style={StyleSheet.absoluteFill}
-												contentFit='cover'
-											/>
-											<Pressable
-												hitSlop={8}
-												style={styles.clearBadge}
-												onPress={(e) => {
-													e.stopPropagation()
-													setPickedUnified(null)
-													setClearedUnified(true)
-												}}
-											>
-												<Icon
-													source='close'
-													size={14}
-													color='#FFFFFF'
+															<Pressable
+																hitSlop={8}
+																style={styles.clearBadge}
+																onPress={(e) => {
+																	e.stopPropagation()
+																	setPickedSlots((prev) => ({
+																		...prev,
+																		[key]: null,
+																	}))
+																	setClearedSlots((prev) => ({
+																		...prev,
+																		[key]: true,
+																	}))
+																}}
+															>
+																<Icon
+																	source='close'
+																	size={14}
+																	color='#FFFFFF'
+																/>
+															</Pressable>
+														</>
+													) : (
+														<Icon
+															source='plus'
+															size={26}
+															color={colors.onSurfaceVariant}
+														/>
+													)}
+												</Pressable>
+												<Text
+													variant='bodyMedium'
+													style={[
+														styles.slotLabel,
+														{ color: colors.onSurface },
+													]}
+												>
+													{label}
+												</Text>
+											</View>
+										)
+									})}
+								</View>
+							) : (
+								<View style={styles.singleContainer}>
+									<Pressable
+										accessibilityRole='button'
+										accessibilityLabel='选择全局主页头图'
+										onPress={() => void handlePickUnified()}
+										style={({ pressed }) => [
+											styles.singlePickerBox,
+											{
+												backgroundColor: colors.elevation.level2,
+												borderColor:
+													pickedUnified ||
+													(!clearedUnified && existingUnifiedUri)
+														? colors.primary
+														: colors.outlineVariant,
+												opacity: pressed ? 0.8 : 1,
+											},
+										]}
+									>
+										{pickedUnified ||
+										(!clearedUnified && existingUnifiedUri) ? (
+											<>
+												<Image
+													source={{
+														uri:
+															pickedUnified ??
+															(clearedUnified
+																? undefined
+																: existingUnifiedUri) ??
+															undefined,
+													}}
+													style={StyleSheet.absoluteFill}
+													contentFit='cover'
 												/>
-											</Pressable>
-										</>
-									) : (
-										<View style={styles.emptyUploadHint}>
-											<Icon
-												source='image-plus'
-												size={30}
-												color={colors.onSurfaceVariant}
-											/>
-											<Text
-												variant='bodySmall'
-												style={{ color: colors.onSurfaceVariant }}
-											>
-												点击上传头图
-											</Text>
-										</View>
-									)}
-								</Pressable>
-							</View>
-						)}
-					</ScrollView>
-				</Dialog.Content>
-				<Dialog.Actions style={styles.actions}>
-					<Button
-						mode='outlined'
-						disabled={saving}
-						onPress={onDismiss}
-					>
-						取消
-					</Button>
-					<Button
-						mode='contained'
-						loading={saving}
-						disabled={saving}
-						onPress={() => void handleConfirm()}
-					>
-						确认
-					</Button>
-				</Dialog.Actions>
-			</AnimatedModalOverlay>
-		</Portal>
+												<Pressable
+													hitSlop={8}
+													style={styles.clearBadge}
+													onPress={(e) => {
+														e.stopPropagation()
+														setPickedUnified(null)
+														setClearedUnified(true)
+													}}
+												>
+													<Icon
+														source='close'
+														size={14}
+														color='#FFFFFF'
+													/>
+												</Pressable>
+											</>
+										) : (
+											<View style={styles.emptyUploadHint}>
+												<Icon
+													source='image-plus'
+													size={30}
+													color={colors.onSurfaceVariant}
+												/>
+												<Text
+													variant='bodySmall'
+													style={{ color: colors.onSurfaceVariant }}
+												>
+													点击上传头图
+												</Text>
+											</View>
+										)}
+									</Pressable>
+								</View>
+							)}
+						</ScrollView>
+					</Dialog.Content>
+					<Dialog.Actions style={styles.actions}>
+						<Button
+							mode='outlined'
+							disabled={saving}
+							onPress={onDismiss}
+						>
+							取消
+						</Button>
+						<Button
+							mode='contained'
+							loading={saving}
+							disabled={saving}
+							onPress={() => void handleConfirm()}
+						>
+							确认
+						</Button>
+					</Dialog.Actions>
+				</AnimatedModalOverlay>
+			</Portal>
+			<ImageCropModal
+				visible={cropPending !== null}
+				imageUri={cropPending?.uri ?? null}
+				mode='header'
+				title='裁剪头图'
+				onCancel={() => setCropPending(null)}
+				onConfirm={handleCropConfirm}
+			/>
+		</>
 	)
 }
 

@@ -62,6 +62,16 @@ public class BBPlayerLyricsViewModule: Module {
     public func definition() -> ModuleDefinition {
         Name("BBPlayerLyricsView")
 
+        AsyncFunction("cropImage") { (uri: String, normX: Double, normY: Double, normW: Double, normH: Double) -> String? in
+            return OrpheusImageCropper.cropImage(
+                uri: uri,
+                normX: normX,
+                normY: normY,
+                normW: normW,
+                normH: normH
+            )
+        }
+
         View(AppleLyricsView.self) {
             Prop("lines") { (view: AppleLyricsView, lines: [AppleLyricLineRecord]?) in
                 view.setLines((lines ?? []).map { $0.toLineData() })
