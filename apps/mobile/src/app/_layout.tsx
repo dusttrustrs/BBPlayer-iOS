@@ -279,10 +279,11 @@ function RootLayout() {
 										)
 									}
 
-									// Modal 需要沿用其底层页面的位置；其余非 Tab 页面不能
-									// 继承此前 Tab 页留下的高度。
+									// Modal 需要沿用其底层页面的位置与取色；其余非 Tab 页面不能
+									// 继承此前 Tab 页留下的高度或背景取色。
 									if (route.name !== '(tabs)' && route.name !== 'modal') {
 										nowPlayingBarStore$.retainedBottomTabBarHeight.set(0)
+										nowPlayingBarStore$.retainedTabThemePrimaryColor.set(null)
 									}
 								}
 							},

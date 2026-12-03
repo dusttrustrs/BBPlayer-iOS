@@ -1,12 +1,14 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
 
+import { TabExtractedPrimaryContext } from '@/components/navigation/TabThemeProvider'
 import { useBottomTabBarHeight } from '@/hooks/router/useBottomTabBarHeight'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 
-/** 只有聚焦页面能提供播放条配置；异步取色也随焦点更新。 */
+/** 只有聚焦页面能提供播放条配置；异步取色与主页背景取色也随焦点更新。 */
 export function useNowPlayingBar(backgroundColor?: string) {
 	const bottomTabBarHeight = useBottomTabBarHeight()
+	const tabThemePrimaryColor = useContext(TabExtractedPrimaryContext)
 
 	useFocusEffect(
 		useCallback(() => {
@@ -16,6 +18,8 @@ export function useNowPlayingBar(backgroundColor?: string) {
 				backgroundColor,
 				bottomTabBarHeight,
 				retainedBottomTabBarHeight: bottomTabBarHeight,
+				tabThemePrimaryColor,
+				retainedTabThemePrimaryColor: tabThemePrimaryColor,
 			})
 			return () => {
 				// 避免旧页面延迟失焦时清掉新页面已经发布的配置。
@@ -24,9 +28,10 @@ export function useNowPlayingBar(backgroundColor?: string) {
 						owner: null,
 						backgroundColor: undefined,
 						bottomTabBarHeight: 0,
+						tabThemePrimaryColor: null,
 					})
 				}
 			}
-		}, [backgroundColor, bottomTabBarHeight]),
+		}, [backgroundColor, bottomTabBarHeight, tabThemePrimaryColor]),
 	)
 }

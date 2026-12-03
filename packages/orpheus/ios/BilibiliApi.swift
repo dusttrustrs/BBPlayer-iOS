@@ -192,6 +192,7 @@ class BilibiliApi {
                 if let wbiImg = navResponse.data?.wbi_img {
                     self?.imgKey = WbiUtil.extractKey(url: wbiImg.img_url)
                     self?.subKey = WbiUtil.extractKey(url: wbiImg.sub_url)
+                    self?.wbiKeysUpdatedAt = Date()
                     completion(.success(()))
                 } else {
                     completion(.failure(BilibiliError.navInfoMissing))
@@ -201,9 +202,16 @@ class BilibiliApi {
             }
         }.resume()
     }
+
+    private var areWbiKeysValid: Bool {
+        guard imgKey != nil, subKey != nil, let updatedAt = wbiKeysUpdatedAt else {
+            return false
+        }
+        return Date().timeIntervalSince(updatedAt) < 6 * 3600
+    }
     
     func getPlayUrl(bvid: String, cid: String, completion: @escaping (Result<String, Error>) -> Void) {
-        guard let imgKey = imgKey, let subKey = subKey else {
+        guard areWbiKeysValid, let imgKey = imgKey, let subKey = subKey else {
             // Refresh nav info first
             refreshNavInfo { result in
                 switch result {
@@ -283,7 +291,7 @@ class BilibiliApi {
     }
 
     func getPlayUrlWithQuality(bvid: String, cid: String, trackId: String?, completion: @escaping (Result<AudioQualityManager.ResolvedStream, Error>) -> Void) {
-        guard let imgKey = imgKey, let subKey = subKey else {
+        guard areWbiKeysValid, let imgKey = imgKey, let subKey = subKey else {
             refreshNavInfo { result in
                 switch result {
                 case .success:
@@ -350,6 +358,7 @@ class BilibiliApi {
                         ]
                         completion(.success(AudioQualityManager.ResolvedStream(
                             url: mp4Url,
+                            backupUrls: [],
                             fallbackUrl: nil,
                             qualityInfo: info,
                             host: URL(string: mp4Url)?.host ?? "bilivideo.com",
