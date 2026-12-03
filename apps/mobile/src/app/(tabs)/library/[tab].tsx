@@ -54,7 +54,7 @@ function LibraryContent() {
 	const [_, startTransition] = useTransition()
 	const insets = useSafeAreaInsets()
 	const colors = useTheme().colors
-	const headerForegroundColor = useSkinForegroundColor()
+	const headerForegroundColor = useSkinForegroundColor('library')
 	const { tab } = useLocalSearchParams<{ tab: string }>()
 	const { markInteractive } = useObserve()
 
@@ -80,7 +80,10 @@ function LibraryContent() {
 				tab='library'
 				headHeight={insets.top + 116}
 			/>
-			<SkinAppbarBackground height={insets.top + 100} />
+			<SkinAppbarBackground
+				tab='library'
+				height={insets.top + 100}
+			/>
 			<View
 				style={{
 					paddingBottom: 0,

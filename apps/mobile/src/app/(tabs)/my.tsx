@@ -25,6 +25,7 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
+import { useTabHeaderImage } from '@/hooks/theme/useTabHeaderImage'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
@@ -77,7 +78,7 @@ function MyPageContent() {
 			.limit(1),
 	)
 
-	const headerForegroundColor = useSkinForegroundColor()
+	const headerForegroundColor = useSkinForegroundColor('my')
 	const hasCookie = useAppStore((state) => state.hasBilibiliCookie())
 	const cachedProfile = useAppStore((state) => state.bilibiliUserInfo)
 	const account = useAppStore((state) => state.bbplayerAccount)
@@ -86,10 +87,9 @@ function MyPageContent() {
 	const { data: personalInfo } = usePersonalInformation()
 	const profile = hasCookie ? (personalInfo ?? cachedProfile) : undefined
 	const activeSkin = useActiveSkin()
-	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const avatarFrameIndex = useSkinStore((state) => state.activeAvatarFrameIndex)
 	const avatarFrame = activeSkin?.avatarFrames[avatarFrameIndex]
-	const skinHead = activeSkin?.skins[activeSkinIndex]?.background.head
+	const { uri: resolvedHeaderUri } = useTabHeaderImage('my')
 	const { markInteractive } = useObserve()
 	useEffect(() => {
 		markInteractive()
@@ -97,7 +97,7 @@ function MyPageContent() {
 	}, [markInteractive])
 
 	const hasTranslucentBackdrop =
-		!pureWhiteBackground && Boolean(skinHead || hasCustomBg)
+		!pureWhiteBackground && Boolean(resolvedHeaderUri || hasCustomBg)
 
 	const cardSurfaceStyle = pureWhiteBackground
 		? {
@@ -145,7 +145,10 @@ function MyPageContent() {
 				tab='my'
 				headHeight={insets.top + 116}
 			/>
-			<SkinAppbarBackground height={insets.top + 116} />
+			<SkinAppbarBackground
+				tab='my'
+				height={insets.top + 116}
+			/>
 			<View
 				style={[
 					styles.header,

@@ -3,7 +3,7 @@ import Icon from '@react-native-vector-icons/material-design-icons'
 import Color from 'color'
 import { Image } from 'expo-image'
 import { CommonActions } from 'expo-router/react-navigation'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
 	Pressable,
 	StyleSheet,
@@ -22,7 +22,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
+import { useExtractedBackgroundThemeColor } from '@/lib/theme/tabBackgroundColor'
 import * as Haptics from '@/utils/haptics'
+
+import type { HomeTabKey } from './TabCustomBackground'
 
 const PILL_HEIGHT = 60
 const PILL_INNER_PADDING = 5
@@ -34,6 +38,7 @@ const TAB_FALLBACK_META: Record<
 		activeIcon: 'magnify' | 'bookshelf' | 'account'
 		inactiveIcon: 'magnify' | 'bookshelf' | 'account-outline'
 		skinSlot: 'home' | 'library' | 'settings'
+		tabKey: HomeTabKey
 	}
 > = {
 	index: {
@@ -41,18 +46,21 @@ const TAB_FALLBACK_META: Record<
 		activeIcon: 'magnify',
 		inactiveIcon: 'magnify',
 		skinSlot: 'home',
+		tabKey: 'search',
 	},
 	'library/[tab]': {
 		label: '音乐库',
 		activeIcon: 'bookshelf',
 		inactiveIcon: 'bookshelf',
 		skinSlot: 'library',
+		tabKey: 'library',
 	},
 	my: {
 		label: '我的',
 		activeIcon: 'account',
 		inactiveIcon: 'account-outline',
 		skinSlot: 'settings',
+		tabKey: 'my',
 	},
 }
 
@@ -60,30 +68,66 @@ const TAB_FALLBACK_META: Record<
  * 悬浮胶囊底栏（参考 BiliMusic BmDock 与 PiliPlus 悬浮底栏设计）：
  * - 独立悬浮圆角胶囊，居中适配手机与 iPad / 横屏宽度
  * - 内置弹性滑块指示器（Reanimated Spring）随当前选中页平滑滑移
- * - 兼容深浅色、纯白墨水屏模式、动态主题色以及自定义装扮图标
+ * - 兼容深浅色、纯白墨水屏模式、动态主题色、主页背景动态取色以及独立装扮图标开关
  */
 export function FloatingTabBar({
 	state,
 	descriptors,
 	navigation,
 }: BottomTabBarProps) {
-	const { colors } = useTheme()
-	const isDark = useColorScheme() === 'dark'
+	const parentColors = useTheme().colors
+	const colorScheme = useColorScheme()
+	const isDark = colorScheme === 'dark'
 	const insets = useSafeAreaInsets()
 	const { width: windowWidth } = useWindowDimensions()
 
 	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
+	const adaptiveBackground = useAppStore(
+		(s) => s.settings.adaptiveBackground ?? false,
+	)
+	const enableTabBackgroundThemeColor = useAppStore(
+		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
+	)
+
+	const activeRouteName = state.routes[state.index]?.name ?? 'index'
+	const activeTabKey: HomeTabKey =
+		TAB_FALLBACK_META[activeRouteName]?.tabKey ?? 'search'
+	const activeTabSavedBg = useAppStore((s) => {
+		if (activeTabKey === 'search') return s.settings.customBackgroundSearch
+		if (activeTabKey === 'library') return s.settings.customBackgroundLibrary
+		return s.settings.customBackgroundMy
+	})
+	const shouldExtract =
+		enableTabBackgroundThemeColor &&
+		!pureWhiteBackground &&
+		Boolean(activeTabSavedBg)
+	const extractedPrimary = useExtractedBackgroundThemeColor(
+		activeTabSavedBg,
+		shouldExtract,
+	)
+
+	const colors = useMemo(() => {
+		if (!shouldExtract || !extractedPrimary) {
+			return parentColors
+		}
+		return buildMaterial3PaperColors(
+			colorScheme,
+			extractedPrimary,
+			adaptiveBackground,
+		)
+	}, [
+		shouldExtract,
+		extractedPrimary,
+		parentColors,
+		colorScheme,
+		adaptiveBackground,
+	])
+
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((s) => s.activeSkinIndex)
-	const skinIcons = activeSkin?.skins[activeSkinIndex]?.tabBar.icons
-	const useSkinTabs = Boolean(
-		skinIcons?.home.default &&
-		skinIcons.home.selected &&
-		skinIcons.library.default &&
-		skinIcons.library.selected &&
-		skinIcons.settings.default &&
-		skinIcons.settings.selected,
-	)
+	const enabledTabBarIcons = useSkinStore((s) => s.enabledTabBarIcons)
+	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
+	const skinIcons = activeSkin?.skins[safeSkinIndex]?.tabBar.icons
 
 	const visibleRoutes = state.routes.filter(
 		(route) => descriptors[route.key]?.options.tabBarItemHidden !== true,
@@ -191,8 +235,11 @@ export function FloatingTabBar({
 						options?.tabBarLabel ?? options?.title ?? meta?.label ?? route.name
 					const focused = state.routes[state.index]?.key === route.key
 
+					const isSlotSkinEnabled = meta
+						? (enabledTabBarIcons?.[meta.tabKey] ?? true)
+						: false
 					const skinIconUri =
-						useSkinTabs && meta
+						isSlotSkinEnabled && meta
 							? focused
 								? skinIcons?.[meta.skinSlot].selected
 								: skinIcons?.[meta.skinSlot].default

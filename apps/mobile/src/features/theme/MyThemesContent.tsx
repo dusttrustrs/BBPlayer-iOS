@@ -1,21 +1,33 @@
 import { BootSplashVideoView } from '@bbplayer/native'
 import { SegmentedControl } from '@expo/ui/community/segmented-control'
 import { Slider } from '@expo/ui/community/slider'
-import * as Expo from 'expo'
 import { Image } from 'expo-image'
 import { useRouter } from 'expo-router'
 import { WavySlider } from 'expo-wavy-slider'
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import {
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	useWindowDimensions,
+	View,
+} from 'react-native'
 import { Dialog, Icon, Portal, Text, useTheme } from 'react-native-paper'
 import { useSharedValue } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import AnimatedModalOverlay from '@/components/common/AnimatedModalOverlay'
 import Button from '@/components/common/Button'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
 import { alert } from '@/components/modals/AlertModal'
-import useSkinStore from '@/hooks/stores/useSkinStore'
+import type { HomeTabKey } from '@/components/navigation/TabCustomBackground'
+import useSkinStore, {
+	DEFAULT_HOME_TAB_TOGGLES,
+	type HomeTabToggleMap,
+	type SkinHeaderSourceMode,
+} from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import { resolveCustomHeaderUri } from '@/lib/theme/customHeader'
 import { loadSkinAssets, resolveSkinRootUri } from '@/lib/theme/runtime'
 import { uninstallSkin } from '@/lib/theme/SkinManager'
 import type {
@@ -29,13 +41,31 @@ import { assetFeaturesFromManifest } from '@/lib/theme/types'
 import { storage } from '@/utils/mmkv'
 import toast from '@/utils/toast'
 
+import CustomHeaderModal from './CustomHeaderModal'
+
 const SKIN_FEATURE_LABELS: Array<[keyof SkinAssetFeatures, string]> = [
 	['cards', '海报'],
-	['skins', '应用主题'],
+	['skins', '头图/底栏'],
 	['playIcons', '滑块'],
 	['thumbups', '点赞动画'],
 	['loadings', '刷新动画'],
 	['avatarFrames', '头像框'],
+]
+
+const HOME_TAB_META: Array<{
+	key: HomeTabKey
+	label: string
+	skinSlot: 'home' | 'library' | 'settings'
+	fallbackIcon: string
+}> = [
+	{ key: 'search', label: '搜索', skinSlot: 'home', fallbackIcon: 'magnify' },
+	{
+		key: 'library',
+		label: '音乐库',
+		skinSlot: 'library',
+		fallbackIcon: 'bookshelf',
+	},
+	{ key: 'my', label: '我的', skinSlot: 'settings', fallbackIcon: 'account' },
 ]
 
 const EMPTY_INSTALLED_SKINS: InstalledSkinMeta[] = []
@@ -79,6 +109,22 @@ export default function MyThemesContent({
 	const activeAvatarFrameIndex = useSkinStore(
 		(state) => state.activeAvatarFrameIndex,
 	)
+	const headerEnabledTabs = useSkinStore(
+		(state) => state.headerEnabledTabs ?? DEFAULT_HOME_TAB_TOGGLES,
+	)
+	const headerSourceMode = useSkinStore(
+		(state) => state.headerSourceMode ?? 'skin',
+	)
+	const customHeaderSeparateTabs = useSkinStore(
+		(state) => state.customHeaderSeparateTabs ?? false,
+	)
+	const customHeaderUnified = useSkinStore((state) => state.customHeaderUnified)
+	const customHeaderSearch = useSkinStore((state) => state.customHeaderSearch)
+	const customHeaderLibrary = useSkinStore((state) => state.customHeaderLibrary)
+	const customHeaderMy = useSkinStore((state) => state.customHeaderMy)
+	const enabledTabBarIcons = useSkinStore(
+		(state) => state.enabledTabBarIcons ?? DEFAULT_HOME_TAB_TOGGLES,
+	)
 	const installedSkins = useSkinStore(
 		(state) => state.installedSkins ?? EMPTY_INSTALLED_SKINS,
 	)
@@ -104,6 +150,8 @@ export default function MyThemesContent({
 	const [previewAsset, setPreviewAsset] = useState<SkinBootSplashAsset | null>(
 		null,
 	)
+	const [customHeaderModalVisible, setCustomHeaderModalVisible] =
+		useState(false)
 
 	const selectedBootSplashAsset =
 		activeSkin?.bootSplash.items?.find(
@@ -277,6 +325,49 @@ export default function MyThemesContent({
 							activePlayIconIndex={activePlayIconIndex}
 							activeSkinIndex={activeSkinIndex}
 							activeThumbUpIndex={activeThumbUpIndex}
+							headerEnabledTabs={headerEnabledTabs}
+							headerSourceMode={headerSourceMode}
+							customHeaderSeparateTabs={customHeaderSeparateTabs}
+							customHeaderPreviewUri={
+								customHeaderSeparateTabs
+									? resolveCustomHeaderUri(
+											customHeaderSearch ??
+												customHeaderLibrary ??
+												customHeaderMy,
+										)
+									: resolveCustomHeaderUri(customHeaderUnified)
+							}
+							hasAnyCustomHeader={Boolean(
+								customHeaderSeparateTabs
+									? customHeaderSearch || customHeaderLibrary || customHeaderMy
+									: customHeaderUnified,
+							)}
+							enabledTabBarIcons={enabledTabBarIcons}
+							onToggleHeaderTab={(tabKey) => {
+								const nextVal = !(headerEnabledTabs[tabKey] ?? true)
+								setSkinSettings({
+									headerEnabledTabs: {
+										...headerEnabledTabs,
+										[tabKey]: nextVal,
+									},
+								})
+							}}
+							onSelectDefaultHeader={(index) => {
+								setSkinSettings({
+									activeSkinIndex: index,
+									headerSourceMode: 'skin',
+								})
+							}}
+							onOpenCustomHeaderModal={() => setCustomHeaderModalVisible(true)}
+							onToggleTabBarIcon={(tabKey) => {
+								const nextVal = !(enabledTabBarIcons[tabKey] ?? true)
+								setSkinSettings({
+									enabledTabBarIcons: {
+										...enabledTabBarIcons,
+										[tabKey]: nextVal,
+									},
+								})
+							}}
 							onSelectAvatarFrame={(index) =>
 								setSkinSettings({ activeAvatarFrameIndex: index })
 							}
@@ -286,24 +377,9 @@ export default function MyThemesContent({
 							onSelectPlayIcon={(index) =>
 								setSkinSettings({ activePlayIconIndex: index })
 							}
-							onSelectSkin={(index) =>
-								setSkinSettings({ activeSkinIndex: index })
-							}
 							onSelectThumbUp={(index) =>
 								setSkinSettings({ activeThumbUpIndex: index })
 							}
-							onDisableSkin={() => {
-								setSkinSettings({ activeSkinIndex: -1 })
-								alert('关闭应用主题', '需要重启软件才能应用更改', [
-									{ text: '取消' },
-									{
-										text: '关闭并重启',
-										onPress: () => {
-											void Expo.reloadAppAsync()
-										},
-									},
-								])
-							}}
 							onDisablePlayIcon={() => {
 								setSkinSettings({ activePlayIconIndex: -1 })
 								toast.success('已关闭显示滑块')
@@ -496,6 +572,11 @@ export default function MyThemesContent({
 					onSelect={selectBootSplashAsset}
 				/>
 			</Portal>
+
+			<CustomHeaderModal
+				visible={customHeaderModalVisible}
+				onDismiss={() => setCustomHeaderModalVisible(false)}
+			/>
 		</>
 	)
 }
@@ -608,12 +689,20 @@ function InstalledAssetSections({
 	activePlayIconIndex,
 	activeSkinIndex,
 	activeThumbUpIndex,
+	headerEnabledTabs,
+	headerSourceMode,
+	customHeaderSeparateTabs,
+	customHeaderPreviewUri,
+	hasAnyCustomHeader,
+	enabledTabBarIcons,
+	onToggleHeaderTab,
+	onSelectDefaultHeader,
+	onOpenCustomHeaderModal,
+	onToggleTabBarIcon,
 	onSelectAvatarFrame,
 	onSelectLoading,
 	onSelectPlayIcon,
-	onSelectSkin,
 	onSelectThumbUp,
-	onDisableSkin,
 	onDisablePlayIcon,
 	onDisableThumbUp,
 	onDisableLoading,
@@ -627,18 +716,27 @@ function InstalledAssetSections({
 	activePlayIconIndex: number
 	activeSkinIndex: number
 	activeThumbUpIndex: number
+	headerEnabledTabs: HomeTabToggleMap
+	headerSourceMode: SkinHeaderSourceMode
+	customHeaderSeparateTabs: boolean
+	customHeaderPreviewUri: string | null
+	hasAnyCustomHeader: boolean
+	enabledTabBarIcons: HomeTabToggleMap
+	onToggleHeaderTab: (tabKey: HomeTabKey) => void
+	onSelectDefaultHeader: (index: number) => void
+	onOpenCustomHeaderModal: () => void
+	onToggleTabBarIcon: (tabKey: HomeTabKey) => void
 	onSelectAvatarFrame: (index: number) => void
 	onSelectLoading: (index: number) => void
 	onSelectPlayIcon: (index: number) => void
-	onSelectSkin: (index: number) => void
 	onSelectThumbUp: (index: number) => void
-	onDisableSkin?: () => void
 	onDisablePlayIcon?: () => void
 	onDisableThumbUp?: () => void
 	onDisableLoading?: () => void
 	onDisableAvatarFrame?: () => void
 	skin: InstalledSkinMeta
 }) {
+	const colors = useTheme().colors
 	const [assets, setAssets] = useState<SkinAssetDeclaration | null>(null)
 	const { id, rootUri } = skin
 	const skinRef = useRef(skin)
@@ -665,22 +763,335 @@ function InstalledAssetSections({
 	if (!assets || !activeSkin) return null
 
 	const features = assetFeaturesFromManifest(assets)
+	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
+	const currentSkinVariant = activeSkin.skins[safeSkinIndex]
+	const skinIcons = currentSkinVariant?.tabBar.icons
+	const hasAnyTabIcon = Boolean(
+		skinIcons?.home.default ||
+		skinIcons?.home.selected ||
+		skinIcons?.library.default ||
+		skinIcons?.library.selected ||
+		skinIcons?.settings.default ||
+		skinIcons?.settings.selected,
+	)
 
 	return (
 		<View style={styles.installedAssets}>
 			<AssetFeaturePanel features={features} />
-			<AssetStrip
-				title='应用主题'
-				onDisable={onDisableSkin}
-				disableActive={activeSkinIndex === -1}
-				items={(assets?.skins ?? []).map((_item, index) => ({
-					id: `skin-${_item.id}-${index}`,
-					name: _item.name ?? `主题 ${index + 1}`,
-					onPress: () => onSelectSkin(index),
-					selected: index === activeSkinIndex,
-					uri: activeSkin.skins[index]?.background.head ?? null,
-				}))}
-			/>
+
+			{/* 头图：标题右侧「搜索」「音乐库」「我的」独立显示开关 + 装扮默认头图 + 自定义头图按钮 */}
+			<View style={styles.assetStrip}>
+				<View style={styles.assetStripHeader}>
+					<Text variant='titleSmall'>头图</Text>
+					<View style={styles.headerTabChipRow}>
+						{HOME_TAB_META.map(({ key, label }) => {
+							const enabled = headerEnabledTabs[key] ?? true
+							return (
+								<Pressable
+									key={key}
+									accessibilityRole='switch'
+									accessibilityState={{ checked: enabled }}
+									accessibilityLabel={`${label}显示头图`}
+									onPress={() => onToggleHeaderTab(key)}
+									style={[
+										styles.headerTabChip,
+										{
+											backgroundColor: enabled
+												? colors.primaryContainer
+												: colors.surfaceVariant,
+											borderColor: enabled
+												? colors.primary
+												: colors.outlineVariant,
+										},
+									]}
+								>
+									<Icon
+										source={enabled ? 'check' : 'close'}
+										size={12}
+										color={
+											enabled
+												? colors.onPrimaryContainer
+												: colors.onSurfaceVariant
+										}
+									/>
+									<Text
+										variant='labelSmall'
+										style={{
+											color: enabled
+												? colors.onPrimaryContainer
+												: colors.onSurfaceVariant,
+										}}
+									>
+										{label}
+									</Text>
+								</Pressable>
+							)
+						})}
+					</View>
+				</View>
+
+				<View
+					style={[
+						styles.headerSectionCard,
+						{
+							backgroundColor: colors.elevation.level1,
+							borderColor: colors.outlineVariant,
+						},
+					]}
+				>
+					{/* 栏目 1：装扮默认头图 */}
+					{(assets.skins ?? []).length > 0 ? (
+						<View style={styles.headerSubSection}>
+							<Text
+								variant='labelMedium'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								装扮默认头图
+							</Text>
+							<ScrollView
+								horizontal
+								showsHorizontalScrollIndicator={false}
+								contentContainerStyle={styles.assetStripContent}
+							>
+								{(assets.skins ?? []).map((_item, index) => {
+									const selected =
+										headerSourceMode === 'skin' && index === activeSkinIndex
+									const uri = activeSkin.skins[index]?.background.head ?? null
+									return (
+										<Pressable
+											key={`header-skin-${_item.id}`}
+											style={styles.assetTile}
+											onPress={() => onSelectDefaultHeader(index)}
+										>
+											<View
+												style={[
+													styles.assetTileImage,
+													{
+														backgroundColor: colors.surfaceVariant,
+														borderColor: selected
+															? colors.primary
+															: colors.outlineVariant,
+													},
+												]}
+											>
+												{uri ? (
+													<Image
+														source={{ uri }}
+														style={StyleSheet.absoluteFill}
+														contentFit='cover'
+														cachePolicy='memory-disk'
+													/>
+												) : null}
+												{selected ? (
+													<View
+														style={[
+															styles.assetTileSelectedBadge,
+															{ backgroundColor: colors.primary },
+														]}
+													>
+														<Icon
+															source='check'
+															size={14}
+															color={colors.onPrimary}
+														/>
+													</View>
+												) : null}
+											</View>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={selected ? { color: colors.primary } : undefined}
+											>
+												{_item.name ?? `头图 ${index + 1}`}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</ScrollView>
+						</View>
+					) : null}
+
+					{/* 栏目 2：自定义头图按钮 */}
+					<View style={styles.headerSubSection}>
+						<Text
+							variant='labelMedium'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							自定义头图
+						</Text>
+						<Pressable
+							onPress={onOpenCustomHeaderModal}
+							style={[
+								styles.customHeaderRow,
+								{
+									backgroundColor: colors.elevation.level2,
+									borderColor:
+										headerSourceMode === 'custom' && hasAnyCustomHeader
+											? colors.primary
+											: colors.outlineVariant,
+								},
+							]}
+						>
+							<View
+								style={[
+									styles.customHeaderThumb,
+									{ backgroundColor: colors.surfaceVariant },
+								]}
+							>
+								{customHeaderPreviewUri ? (
+									<Image
+										source={{ uri: customHeaderPreviewUri }}
+										style={StyleSheet.absoluteFill}
+										contentFit='cover'
+									/>
+								) : (
+									<Icon
+										source='image-plus'
+										size={22}
+										color={colors.onSurfaceVariant}
+									/>
+								)}
+							</View>
+							<View style={styles.customHeaderMeta}>
+								<Text
+									variant='bodyMedium'
+									style={{ fontWeight: '600' }}
+								>
+									自定义头图
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+									numberOfLines={1}
+								>
+									{headerSourceMode === 'custom' && hasAnyCustomHeader
+										? customHeaderSeparateTabs
+											? '已启用 · 独立主页头图'
+											: '已启用 · 全局统一头图'
+										: '上传并自定义主页顶部头图'}
+								</Text>
+							</View>
+							<Button
+								mode={
+									headerSourceMode === 'custom' && hasAnyCustomHeader
+										? 'contained-tonal'
+										: 'outlined'
+								}
+								compact
+								onPress={onOpenCustomHeaderModal}
+							>
+								{hasAnyCustomHeader ? '修改' : '自定义头图'}
+							</Button>
+						</Pressable>
+					</View>
+				</View>
+			</View>
+
+			{/* 底栏装扮：展示底栏三个装扮图标预览，单击独立开启/关闭 */}
+			{hasAnyTabIcon ? (
+				<View style={styles.assetStrip}>
+					<View style={styles.assetStripHeader}>
+						<Text variant='titleSmall'>底栏装扮</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							单击图标独立开启/关闭
+						</Text>
+					</View>
+					<View style={styles.tabDecorationRow}>
+						{HOME_TAB_META.map(({ key, label, skinSlot, fallbackIcon }) => {
+							const enabled = enabledTabBarIcons[key] ?? true
+							const previewUri =
+								skinIcons?.[skinSlot].selected ??
+								skinIcons?.[skinSlot].default ??
+								null
+							return (
+								<Pressable
+									key={key}
+									accessibilityRole='switch'
+									accessibilityState={{ checked: enabled }}
+									accessibilityLabel={`${label}底栏装扮图标`}
+									onPress={() => onToggleTabBarIcon(key)}
+									style={({ pressed }) => [
+										styles.tabDecorationCard,
+										{
+											backgroundColor: colors.elevation.level1,
+											borderColor: enabled
+												? colors.primary
+												: colors.outlineVariant,
+											opacity: pressed ? 0.78 : 1,
+										},
+									]}
+								>
+									<View
+										style={[
+											styles.tabDecorationIconBox,
+											{
+												backgroundColor: colors.elevation.level2,
+												opacity: enabled ? 1 : 0.36,
+											},
+										]}
+									>
+										{previewUri ? (
+											<Image
+												source={{ uri: previewUri }}
+												style={styles.tabDecorationIconImage}
+												contentFit='contain'
+												cachePolicy='memory-disk'
+											/>
+										) : (
+											<Icon
+												source={fallbackIcon}
+												size={28}
+												color={colors.onSurfaceVariant}
+											/>
+										)}
+									</View>
+									<Text
+										variant='bodySmall'
+										style={{
+											fontWeight: '600',
+											color: enabled
+												? colors.onSurface
+												: colors.onSurfaceVariant,
+										}}
+									>
+										{label}
+									</Text>
+									<Text
+										variant='labelSmall'
+										style={{
+											color: enabled ? colors.primary : colors.onSurfaceVariant,
+										}}
+									>
+										{enabled ? '已开启' : '已关闭'}
+									</Text>
+									<View
+										style={[
+											styles.tabDecorationBadge,
+											{
+												backgroundColor: enabled
+													? colors.primary
+													: colors.surfaceVariant,
+											},
+										]}
+									>
+										<Icon
+											source={enabled ? 'check' : 'close'}
+											size={12}
+											color={
+												enabled ? colors.onPrimary : colors.onSurfaceVariant
+											}
+										/>
+									</View>
+								</Pressable>
+							)
+						})}
+					</View>
+				</View>
+			) : null}
+
 			<AssetStrip
 				title='滑块'
 				onDisable={onDisablePlayIcon}
@@ -897,6 +1308,10 @@ function BootSplashAssetPreview({
 	onSelect: (asset: SkinBootSplashAsset, mode: 'poster' | 'video') => void
 }) {
 	const colors = useTheme().colors
+	const insets = useSafeAreaInsets()
+	const { width: windowWidth, height: windowHeight } = useWindowDimensions()
+	const isLandscape = windowWidth > windowHeight
+
 	const [selectedMode, setSelectedMode] = useState<{
 		assetId: string
 		mode: 'poster' | 'video'
@@ -908,69 +1323,168 @@ function BootSplashAssetPreview({
 				? 'video'
 				: 'poster'
 
+	const availModalHeight = Math.max(
+		220,
+		windowHeight - insets.top - insets.bottom - (isLandscape ? 28 : 56),
+	)
+	const aspectRatio = 522 / 696
+
+	// 横屏左右分栏预览尺寸：同时约束高度与宽度（兼容 iPad 分屏与 iPhone 横屏），彻底避免弹窗溢出裁切
+	const landscapeModalWidth = Math.min(
+		windowWidth - Math.max(insets.left, insets.right, 26) * 2,
+		600,
+	)
+	const maxLandscapePreviewHeight = Math.max(
+		160,
+		Math.min(availModalHeight - 48, 440),
+	)
+	const maxLandscapePreviewWidth = Math.max(
+		120,
+		Math.round(landscapeModalWidth * 0.48),
+	)
+	const landscapePreviewWidth = Math.min(
+		Math.round(maxLandscapePreviewHeight * aspectRatio),
+		maxLandscapePreviewWidth,
+	)
+	const landscapePreviewHeight = Math.round(landscapePreviewWidth / aspectRatio)
+
+	// 竖屏同样限制最大高度，兼容小屏设备
+	const portraitMaxWidth = Math.max(160, windowWidth - 104)
+	const portraitPreviewHeight = Math.max(
+		180,
+		Math.min(availModalHeight - 220, portraitMaxWidth / aspectRatio),
+	)
+	const portraitPreviewWidth = Math.round(portraitPreviewHeight * aspectRatio)
+
+	const renderPreviewMedia = (width: number, height: number) => (
+		<View
+			style={[
+				styles.previewFrame,
+				{
+					width,
+					height,
+					backgroundColor: colors.elevation.level2,
+				},
+			]}
+		>
+			{mode === 'poster' || !asset?.video ? (
+				asset?.card ? (
+					<Image
+						source={asset.card}
+						style={styles.previewMedia}
+						contentFit='contain'
+						cachePolicy='memory-disk'
+					/>
+				) : null
+			) : (
+				<BootSplashVideoView
+					sourceUri={asset.video}
+					style={styles.previewVideo}
+					contentFit='contain'
+					autoPlay
+					loop
+					muted
+				/>
+			)}
+		</View>
+	)
+
 	return (
 		<AnimatedModalOverlay
 			visible={asset !== null}
 			onDismiss={onDismiss}
 		>
 			{asset ? (
-				<>
-					<Dialog.Title>{asset.name}</Dialog.Title>
-					<Dialog.Content>
-						{asset.video ? (
-							<View style={styles.segmentedControlContainer}>
-								<SegmentedControl
-									selectedIndex={mode === 'poster' ? 0 : 1}
-									onChange={(event) => {
-										const selectedIndex = event.nativeEvent.selectedSegmentIndex
-										setSelectedMode({
-											assetId: asset.id,
-											mode: selectedIndex === 0 ? 'poster' : 'video',
-										})
-									}}
-									values={['静态海报', '动图']}
-								/>
-							</View>
-						) : null}
-						<View
-							style={[
-								styles.previewFrame,
-								{ backgroundColor: colors.elevation.level2 },
-							]}
-						>
-							{mode === 'poster' || !asset.video ? (
-								asset.card ? (
-									<Image
-										source={asset.card}
-										style={styles.previewMedia}
-										contentFit='contain'
-										cachePolicy='memory-disk'
-									/>
-								) : null
-							) : (
-								<BootSplashVideoView
-									sourceUri={asset.video}
-									style={styles.previewVideo}
-									contentFit='contain'
-									autoPlay
-									loop
-									muted
-								/>
+				isLandscape ? (
+					<View style={styles.landscapePreviewContainer}>
+						<View style={styles.landscapePreviewMediaWrap}>
+							{renderPreviewMedia(
+								landscapePreviewWidth,
+								landscapePreviewHeight,
 							)}
 						</View>
-					</Dialog.Content>
-					<Dialog.Actions>
-						<Button
-							mode='outlined'
-							onPress={onDismiss}
-						>
-							取消
-						</Button>
-						<Button onPress={() => onSelect(asset, mode)}>
-							使用该{mode === 'poster' ? '海报' : '视频'}
-						</Button>
-					</Dialog.Actions>
-				</>
+						<View style={styles.landscapePreviewSide}>
+							<View style={styles.landscapePreviewTop}>
+								<Text
+									variant='titleLarge'
+									numberOfLines={2}
+									style={{ fontWeight: '700' }}
+								>
+									{asset.name}
+								</Text>
+								{asset.video ? (
+									<View style={styles.landscapeSegmentedWrap}>
+										<SegmentedControl
+											selectedIndex={mode === 'poster' ? 0 : 1}
+											onChange={(event) => {
+												const selectedIndex =
+													event.nativeEvent.selectedSegmentIndex
+												setSelectedMode({
+													assetId: asset.id,
+													mode: selectedIndex === 0 ? 'poster' : 'video',
+												})
+											}}
+											values={['静态海报', '动图']}
+										/>
+									</View>
+								) : null}
+							</View>
+							<View style={styles.landscapePreviewActions}>
+								<Button
+									mode='contained'
+									onPress={() => onSelect(asset, mode)}
+								>
+									使用该{mode === 'poster' ? '海报' : '视频'}
+								</Button>
+								<Button
+									mode='outlined'
+									onPress={onDismiss}
+								>
+									取消
+								</Button>
+							</View>
+						</View>
+					</View>
+				) : (
+					<>
+						<Dialog.Title>{asset.name}</Dialog.Title>
+						<Dialog.Content style={styles.portraitPreviewContent}>
+							{asset.video ? (
+								<View style={styles.segmentedControlContainer}>
+									<SegmentedControl
+										selectedIndex={mode === 'poster' ? 0 : 1}
+										onChange={(event) => {
+											const selectedIndex =
+												event.nativeEvent.selectedSegmentIndex
+											setSelectedMode({
+												assetId: asset.id,
+												mode: selectedIndex === 0 ? 'poster' : 'video',
+											})
+										}}
+										values={['静态海报', '动图']}
+									/>
+								</View>
+							) : null}
+							<View style={styles.portraitPreviewFrameCenter}>
+								{renderPreviewMedia(
+									portraitPreviewWidth,
+									portraitPreviewHeight,
+								)}
+							</View>
+						</Dialog.Content>
+						<Dialog.Actions>
+							<Button
+								mode='outlined'
+								onPress={onDismiss}
+							>
+								取消
+							</Button>
+							<Button onPress={() => onSelect(asset, mode)}>
+								使用该{mode === 'poster' ? '海报' : '视频'}
+							</Button>
+						</Dialog.Actions>
+					</>
+				)
 			) : null}
 		</AnimatedModalOverlay>
 	)
@@ -1043,7 +1557,7 @@ const styles = StyleSheet.create({
 		paddingVertical: 5,
 	},
 	installedAssets: {
-		gap: 14,
+		gap: 16,
 		marginBottom: 18,
 	},
 	assetStrip: {
@@ -1053,6 +1567,88 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
+		gap: 8,
+	},
+	headerTabChipRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		flexWrap: 'wrap',
+		justifyContent: 'flex-end',
+	},
+	headerTabChip: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 3,
+		paddingHorizontal: 8,
+		paddingVertical: 4,
+		borderRadius: 999,
+		borderWidth: 1,
+	},
+	headerSectionCard: {
+		borderRadius: 12,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 12,
+		gap: 14,
+	},
+	headerSubSection: {
+		gap: 8,
+	},
+	customHeaderRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		padding: 10,
+		borderRadius: 10,
+		borderWidth: 1.5,
+	},
+	customHeaderThumb: {
+		width: 54,
+		height: 40,
+		borderRadius: 8,
+		overflow: 'hidden',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	customHeaderMeta: {
+		flex: 1,
+		gap: 2,
+	},
+	tabDecorationRow: {
+		flexDirection: 'row',
+		gap: 10,
+	},
+	tabDecorationCard: {
+		flex: 1,
+		alignItems: 'center',
+		gap: 6,
+		paddingVertical: 12,
+		paddingHorizontal: 8,
+		borderRadius: 12,
+		borderWidth: 1.5,
+		position: 'relative',
+	},
+	tabDecorationIconBox: {
+		width: 48,
+		height: 48,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+		overflow: 'hidden',
+	},
+	tabDecorationIconImage: {
+		width: 36,
+		height: 36,
+	},
+	tabDecorationBadge: {
+		position: 'absolute',
+		top: 6,
+		right: 6,
+		width: 18,
+		height: 18,
+		borderRadius: 9,
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	assetStripContent: {
 		gap: 10,
@@ -1130,11 +1726,42 @@ const styles = StyleSheet.create({
 	},
 	segmentedControlContainer: {
 		marginBottom: 12,
+		width: '100%',
+	},
+	portraitPreviewContent: {
+		alignItems: 'center',
+	},
+	portraitPreviewFrameCenter: {
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	landscapePreviewContainer: {
+		flexDirection: 'row',
+		alignItems: 'stretch',
+		padding: 18,
+		gap: 18,
+	},
+	landscapePreviewMediaWrap: {
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	landscapePreviewSide: {
+		flex: 1,
+		justifyContent: 'space-between',
+		paddingVertical: 4,
+		gap: 14,
+	},
+	landscapePreviewTop: {
+		gap: 14,
+	},
+	landscapeSegmentedWrap: {
+		width: '100%',
+	},
+	landscapePreviewActions: {
+		gap: 10,
 	},
 	previewFrame: {
-		width: '100%',
-		aspectRatio: 522 / 696,
-		borderRadius: 8,
+		borderRadius: 10,
 		overflow: 'hidden',
 	},
 	previewMedia: {
@@ -1142,10 +1769,10 @@ const styles = StyleSheet.create({
 	},
 	previewVideo: {
 		...StyleSheet.absoluteFill,
-		top: 8,
-		right: 8,
-		bottom: 8,
-		left: 8,
+		top: 6,
+		right: 6,
+		bottom: 6,
+		left: 6,
 	},
 	sliderPanel: {
 		borderRadius: 8,
