@@ -21,6 +21,10 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
+import {
+	getTabSavedBackground,
+	useExtractedBackgroundThemeColor,
+} from '@/lib/theme/tabBackgroundColor'
 
 const BottomTabNavigator = createNativeBottomTabNavigator().Navigator
 
@@ -46,12 +50,10 @@ export default function TabLayout() {
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
-	const adaptiveBackground = useAppStore(
-		(state) => state.settings.adaptiveBackground ?? false,
-	)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(state) => state.settings.enableTabBackgroundThemeColor ?? false,
 	)
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
 	const tabThemePrimaryColor = useValue(
 		nowPlayingBarStore$.tabThemePrimaryColor,
 	)
@@ -60,23 +62,32 @@ export default function TabLayout() {
 	)
 	const activeOwner = useValue(nowPlayingBarStore$.owner)
 
+	const activeTabSavedBg = useAppStore((state) =>
+		getTabSavedBackground(state.settings, activeHomeTab),
+	)
+	const shouldExtract =
+		enableTabBackgroundThemeColor &&
+		!pureWhiteBackground &&
+		Boolean(activeTabSavedBg)
+	const directExtractedPrimary = useExtractedBackgroundThemeColor(
+		activeTabSavedBg,
+		shouldExtract,
+	)
+
 	const effectiveTabPrimary =
 		enableTabBackgroundThemeColor && !pureWhiteBackground
-			? activeOwner !== null
-				? tabThemePrimaryColor
-				: retainedTabThemePrimaryColor
+			? (directExtractedPrimary ??
+				(activeOwner !== null
+					? tabThemePrimaryColor
+					: retainedTabThemePrimaryColor))
 			: null
 
 	const themes = useMemo(() => {
 		if (!effectiveTabPrimary) {
 			return parentThemes
 		}
-		return buildMaterial3PaperColors(
-			colorScheme,
-			effectiveTabPrimary,
-			adaptiveBackground,
-		)
-	}, [effectiveTabPrimary, parentThemes, colorScheme, adaptiveBackground])
+		return buildMaterial3PaperColors(colorScheme, effectiveTabPrimary, true)
+	}, [effectiveTabPrimary, parentThemes, colorScheme])
 
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)

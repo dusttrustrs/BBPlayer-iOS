@@ -6,6 +6,7 @@ import { useTheme } from 'react-native-paper'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useTabHeaderImage } from '@/hooks/theme/useTabHeaderImage'
 import { resolveCustomBackgroundUri } from '@/lib/theme/customBackground'
+import { getTabSavedBackground } from '@/lib/theme/tabBackgroundColor'
 
 import { SKIN_APPBAR_FADE_HEIGHT } from './SkinAppbarBackground'
 
@@ -24,11 +25,9 @@ const TabCustomBackground = memo(function TabCustomBackground({
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
-	const savedValue = useAppStore((state) => {
-		if (tab === 'search') return state.settings.customBackgroundSearch
-		if (tab === 'library') return state.settings.customBackgroundLibrary
-		return state.settings.customBackgroundMy
-	})
+	const savedValue = useAppStore((state) =>
+		getTabSavedBackground(state.settings, tab),
+	)
 
 	const { uri: headerUri } = useTabHeaderImage(tab)
 	const hasHeadSkin = Boolean(headerUri)
