@@ -269,7 +269,7 @@ function SearchPageContent() {
 			/>
 			<SkinAppbarBackground
 				tab='search'
-				height={insets.top + 100}
+				height={insets.top + 116}
 			/>
 			{searchFocused && (
 				<Pressable

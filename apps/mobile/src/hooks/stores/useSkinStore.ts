@@ -40,6 +40,7 @@ export interface SkinSettingsUpdate {
 	skinSliderThumbOffsetX?: number
 	skinSliderThumbOffsetY?: number
 	skinSliderThumbSize?: number
+	tabBarIconSilhouette?: boolean
 }
 
 interface SkinStoreState {
@@ -67,6 +68,7 @@ interface SkinStoreState {
 	skinSliderThumbOffsetX: number
 	skinSliderThumbOffsetY: number
 	skinSliderThumbSize: number
+	tabBarIconSilhouette: boolean
 }
 
 const DEFAULT_SLIDER_THUMB_SIZE = 20
@@ -95,6 +97,7 @@ const useSkinStore = create<SkinStoreState>()(
 			skinSliderThumbOffsetX: 0,
 			skinSliderThumbOffsetY: 0,
 			skinSliderThumbSize: DEFAULT_SLIDER_THUMB_SIZE,
+			tabBarIconSilhouette: false,
 
 			addInstalledSkin: (skin) => {
 				const meta = installedSkinToMeta(skin)
@@ -172,6 +175,7 @@ const useSkinStore = create<SkinStoreState>()(
 				skinSliderThumbOffsetX: state.skinSliderThumbOffsetX,
 				skinSliderThumbOffsetY: state.skinSliderThumbOffsetY,
 				skinSliderThumbSize: state.skinSliderThumbSize,
+				tabBarIconSilhouette: state.tabBarIconSilhouette,
 			}),
 
 			merge: (persistedState, currentState) => {
@@ -209,6 +213,7 @@ const useSkinStore = create<SkinStoreState>()(
 					skinSliderThumbOffsetY: persisted.skinSliderThumbOffsetY ?? 0,
 					skinSliderThumbSize:
 						persisted.skinSliderThumbSize ?? DEFAULT_SLIDER_THUMB_SIZE,
+					tabBarIconSilhouette: persisted.tabBarIconSilhouette ?? false,
 				}
 			},
 		},

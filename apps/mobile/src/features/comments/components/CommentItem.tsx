@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import {
 	Appearance,
 	Image as RNImage,
+	Pressable,
 	StyleSheet,
 	TouchableOpacity,
 	View,
@@ -206,13 +207,16 @@ export function CommentItem({ item, onReplyPress, bvid }: CommentItemProps) {
 	return (
 		<>
 			<View style={styles.container}>
-				<View onTouchEnd={onClickUser}>
+				<Pressable
+					style={styles.avatarTouchArea}
+					onPress={onClickUser}
+				>
 					<Image
 						source={{ uri: item.member.avatar }}
 						style={styles.avatar}
 						contentFit='cover'
 					/>
-				</View>
+				</Pressable>
 				<View style={styles.contentContainer}>
 					<View style={styles.header}>
 						<Text
@@ -376,11 +380,18 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 16,
 		paddingVertical: 12,
 	},
-	avatar: {
+	avatarTouchArea: {
+		alignSelf: 'flex-start',
 		width: 40,
 		height: 40,
 		borderRadius: 20,
 		marginRight: 12,
+		overflow: 'hidden',
+	},
+	avatar: {
+		width: 40,
+		height: 40,
+		borderRadius: 20,
 	},
 	contentContainer: {
 		flex: 1,

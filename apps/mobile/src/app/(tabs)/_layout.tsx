@@ -92,6 +92,9 @@ export default function TabLayout() {
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const enabledTabBarIcons = useSkinStore((state) => state.enabledTabBarIcons)
+	const tabBarIconSilhouette = useSkinStore(
+		(state) => state.tabBarIconSilhouette,
+	)
 	const enableFloatingTabBar = useAppStore(
 		(state) => state.settings.enableFloatingTabBar ?? false,
 	)
@@ -117,6 +120,7 @@ export default function TabLayout() {
 		useSearchSkinIcon || useLibrarySkinIcon || useMySkinIcon
 	const useAllSkinIcons =
 		useSearchSkinIcon && useLibrarySkinIcon && useMySkinIcon
+	const skinIconRenderingMode = tabBarIconSilhouette ? 'automatic' : 'original'
 
 	const renderFloatingTabBar = useCallback(
 		(props: BottomTabBarProps) => <FloatingTabBar {...props} />,
@@ -129,11 +133,13 @@ export default function TabLayout() {
 				sceneStyle: { backgroundColor: themes.background },
 			}}
 			disablePageAnimations
-			disableTintColor={useAllSkinIcons}
+			disableTintColor={!tabBarIconSilhouette && useAllSkinIcons}
 			iconSize={useAnySkinIcon ? 50 : undefined}
 			tabBarActiveTintColor={themes.primary}
 			activeIndicatorColor={
-				useAllSkinIcons ? 'transparent' : themes.secondaryContainer
+				!tabBarIconSilhouette && useAllSkinIcons
+					? 'transparent'
+					: themes.secondaryContainer
 			}
 			tabBarStyle={{ backgroundColor: themes.elevation.level1 }}
 			floatingTabBar={enableFloatingTabBar}
@@ -144,7 +150,9 @@ export default function TabLayout() {
 				name='index'
 				options={{
 					title: '搜索',
-					tabBarIconRenderingMode: useSearchSkinIcon ? 'original' : 'automatic',
+					tabBarIconRenderingMode: useSearchSkinIcon
+						? skinIconRenderingMode
+						: 'automatic',
 					tabBarIcon: ({ focused }) => {
 						if (!useSearchSkinIcon) return searchIcon
 						// 旧皮肤仍使用 home 作为第一个标签的图标槽位。
@@ -162,7 +170,7 @@ export default function TabLayout() {
 				options={{
 					title: '音乐库',
 					tabBarIconRenderingMode: useLibrarySkinIcon
-						? 'original'
+						? skinIconRenderingMode
 						: 'automatic',
 					tabBarIcon: ({ focused }) => {
 						if (!useLibrarySkinIcon) return libraryIcon
@@ -179,7 +187,9 @@ export default function TabLayout() {
 				name='my'
 				options={{
 					title: '我的',
-					tabBarIconRenderingMode: useMySkinIcon ? 'original' : 'automatic',
+					tabBarIconRenderingMode: useMySkinIcon
+						? skinIconRenderingMode
+						: 'automatic',
 					tabBarIcon: ({ focused }) => {
 						if (!useMySkinIcon) return profileIcon
 						// 旧皮肤仍使用 settings 作为第三个标签的图标槽位。

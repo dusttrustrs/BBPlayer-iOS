@@ -4,11 +4,8 @@ import { StyleSheet, View } from 'react-native'
 import { useTheme } from 'react-native-paper'
 
 import useAppStore from '@/hooks/stores/useAppStore'
-import { useTabHeaderImage } from '@/hooks/theme/useTabHeaderImage'
 import { resolveCustomBackgroundUri } from '@/lib/theme/customBackground'
 import { getTabSavedBackground } from '@/lib/theme/tabBackgroundColor'
-
-import { SKIN_APPBAR_FADE_HEIGHT } from './SkinAppbarBackground'
 
 export type HomeTabKey = 'search' | 'library' | 'my'
 
@@ -19,7 +16,6 @@ interface TabCustomBackgroundProps {
 
 const TabCustomBackground = memo(function TabCustomBackground({
 	tab,
-	headHeight,
 }: TabCustomBackgroundProps) {
 	const theme = useTheme()
 	const pureWhiteBackground = useAppStore(
@@ -28,9 +24,6 @@ const TabCustomBackground = memo(function TabCustomBackground({
 	const savedValue = useAppStore((state) =>
 		getTabSavedBackground(state.settings, tab),
 	)
-
-	const { uri: headerUri } = useTabHeaderImage(tab)
-	const hasHeadSkin = Boolean(headerUri)
 
 	const resolvedUri = useMemo(
 		() => resolveCustomBackgroundUri(savedValue),
@@ -41,10 +34,6 @@ const TabCustomBackground = memo(function TabCustomBackground({
 		return null
 	}
 
-	const topOffset = hasHeadSkin
-		? Math.max(0, headHeight - SKIN_APPBAR_FADE_HEIGHT)
-		: 0
-
 	const scrimColor = theme.dark
 		? 'rgba(0, 0, 0, 0.38)'
 		: 'rgba(255, 255, 255, 0.45)'
@@ -52,7 +41,7 @@ const TabCustomBackground = memo(function TabCustomBackground({
 	return (
 		<View
 			pointerEvents='none'
-			style={[styles.container, { top: topOffset }]}
+			style={styles.container}
 		>
 			<Image
 				source={{ uri: resolvedUri }}
@@ -69,10 +58,7 @@ const TabCustomBackground = memo(function TabCustomBackground({
 
 const styles = StyleSheet.create({
 	container: {
-		position: 'absolute',
-		left: 0,
-		right: 0,
-		bottom: 0,
+		...StyleSheet.absoluteFill,
 		overflow: 'hidden',
 	},
 })
