@@ -22,7 +22,7 @@ export default function AnimatedModalOverlay({
 }: Props) {
 	const insets = useSafeAreaInsets()
 	const { width: windowWidth, height: windowHeight } = useWindowDimensions()
-	const isLandscape = windowWidth > windowHeight
+	const isLandscape = windowWidth > windowHeight || windowHeight < 520
 	const { height } = useReanimatedKeyboardAnimation()
 	const theme = useTheme()
 	const [showContent, setShowContent] = useState(false)

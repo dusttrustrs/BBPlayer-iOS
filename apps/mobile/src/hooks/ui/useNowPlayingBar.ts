@@ -1,7 +1,10 @@
 import { useFocusEffect } from 'expo-router'
 import { useCallback, useContext } from 'react'
 
-import { TabExtractedPrimaryContext } from '@/components/navigation/TabThemeProvider'
+import {
+	TabExtractedPrimaryContext,
+	TabHomeKeyContext,
+} from '@/components/navigation/TabThemeProvider'
 import { useBottomTabBarHeight } from '@/hooks/router/useBottomTabBarHeight'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 
@@ -9,6 +12,7 @@ import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 export function useNowPlayingBar(backgroundColor?: string) {
 	const bottomTabBarHeight = useBottomTabBarHeight()
 	const tabThemePrimaryColor = useContext(TabExtractedPrimaryContext)
+	const activeHomeTab = useContext(TabHomeKeyContext)
 
 	useFocusEffect(
 		useCallback(() => {
@@ -18,6 +22,7 @@ export function useNowPlayingBar(backgroundColor?: string) {
 				backgroundColor,
 				bottomTabBarHeight,
 				retainedBottomTabBarHeight: bottomTabBarHeight,
+				...(activeHomeTab ? { activeHomeTab } : {}),
 				tabThemePrimaryColor,
 				retainedTabThemePrimaryColor: tabThemePrimaryColor,
 			})
@@ -32,6 +37,11 @@ export function useNowPlayingBar(backgroundColor?: string) {
 					})
 				}
 			}
-		}, [backgroundColor, bottomTabBarHeight, tabThemePrimaryColor]),
+		}, [
+			backgroundColor,
+			bottomTabBarHeight,
+			activeHomeTab,
+			tabThemePrimaryColor,
+		]),
 	)
 }

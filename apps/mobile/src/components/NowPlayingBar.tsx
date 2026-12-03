@@ -45,6 +45,11 @@ import {
 import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
+import {
+	getTabSavedBackground,
+	resolveHomeTabFromRouteName,
+	useExtractedBackgroundThemeColor,
+} from '@/lib/theme/tabBackgroundColor'
 import * as Haptics from '@/utils/haptics'
 import { resolveTrackCover } from '@/utils/imageUrl'
 
@@ -139,27 +144,58 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 	const retainedBottomTabBarHeight = useValue(
 		nowPlayingBarStore$.retainedBottomTabBarHeight,
 	)
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
 	const tabThemePrimaryColor = useValue(
 		nowPlayingBarStore$.tabThemePrimaryColor,
 	)
 	const retainedTabThemePrimaryColor = useValue(
 		nowPlayingBarStore$.retainedTabThemePrimaryColor,
 	)
-	const bottomBarHeight =
-		segments[0] === '(tabs)'
-			? tabBarHeight
-			: segments[0] === 'modal'
-				? retainedBottomTabBarHeight
-				: 0
-	const activeTabPrimary =
-		segments[0] === '(tabs)'
-			? tabThemePrimaryColor
-			: segments[0] === 'modal'
-				? retainedTabThemePrimaryColor
-				: null
+	const isOnTabsRoute = segments[0] === '(tabs)'
+	const isOnModalRoute = segments[0] === 'modal'
+	const bottomBarHeight = isOnTabsRoute
+		? tabBarHeight
+		: isOnModalRoute
+			? retainedBottomTabBarHeight
+			: 0
 
 	const nowPlayingBarStyle = useAppStore((s) => s.settings.nowPlayingBarStyle)
 	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
+	const enableTabBackgroundThemeColor = useAppStore(
+		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
+	)
+
+	const secondSegment = (segments as readonly string[])[1]
+	const currentHomeTab = isOnTabsRoute
+		? secondSegment
+			? resolveHomeTabFromRouteName(secondSegment)
+			: activeHomeTab
+		: isOnModalRoute
+			? activeHomeTab
+			: null
+
+	const activeTabSavedBg = useAppStore((s) =>
+		getTabSavedBackground(s.settings, currentHomeTab),
+	)
+	const shouldExtractTabColor =
+		enableTabBackgroundThemeColor &&
+		!pureWhiteBackground &&
+		currentHomeTab !== null &&
+		Boolean(activeTabSavedBg)
+	const directTabPrimary = useExtractedBackgroundThemeColor(
+		activeTabSavedBg,
+		shouldExtractTabColor,
+	)
+
+	const activeTabPrimary =
+		enableTabBackgroundThemeColor && !pureWhiteBackground
+			? (directTabPrimary ??
+				(isOnTabsRoute
+					? tabThemePrimaryColor
+					: isOnModalRoute
+						? retainedTabThemePrimaryColor
+						: null))
+			: null
 
 	const effectiveTheme = useMemo(() => {
 		if (pureWhiteBackground || !activeTabPrimary) {

@@ -19,11 +19,16 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
-import { useExtractedBackgroundThemeColor } from '@/lib/theme/tabBackgroundColor'
+import {
+	getTabSavedBackground,
+	resolveHomeTabFromRouteName,
+	useExtractedBackgroundThemeColor,
+} from '@/lib/theme/tabBackgroundColor'
 import * as Haptics from '@/utils/haptics'
 
 import type { HomeTabKey } from './TabCustomBackground'
@@ -82,21 +87,24 @@ export function FloatingTabBar({
 	const { width: windowWidth } = useWindowDimensions()
 
 	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
-	const adaptiveBackground = useAppStore(
-		(s) => s.settings.adaptiveBackground ?? false,
-	)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
 
 	const activeRouteName = state.routes[state.index]?.name ?? 'index'
 	const activeTabKey: HomeTabKey =
-		TAB_FALLBACK_META[activeRouteName]?.tabKey ?? 'search'
-	const activeTabSavedBg = useAppStore((s) => {
-		if (activeTabKey === 'search') return s.settings.customBackgroundSearch
-		if (activeTabKey === 'library') return s.settings.customBackgroundLibrary
-		return s.settings.customBackgroundMy
-	})
+		TAB_FALLBACK_META[activeRouteName]?.tabKey ??
+		resolveHomeTabFromRouteName(activeRouteName)
+
+	useEffect(() => {
+		if (nowPlayingBarStore$.activeHomeTab.peek() !== activeTabKey) {
+			nowPlayingBarStore$.activeHomeTab.set(activeTabKey)
+		}
+	}, [activeTabKey])
+
+	const activeTabSavedBg = useAppStore((s) =>
+		getTabSavedBackground(s.settings, activeTabKey),
+	)
 	const shouldExtract =
 		enableTabBackgroundThemeColor &&
 		!pureWhiteBackground &&
@@ -110,18 +118,9 @@ export function FloatingTabBar({
 		if (!shouldExtract || !extractedPrimary) {
 			return parentColors
 		}
-		return buildMaterial3PaperColors(
-			colorScheme,
-			extractedPrimary,
-			adaptiveBackground,
-		)
-	}, [
-		shouldExtract,
-		extractedPrimary,
-		parentColors,
-		colorScheme,
-		adaptiveBackground,
-	])
+		// 始终启用背景色混合，确保胶囊表面与激活高亮同时跟随当前主页背景取色
+		return buildMaterial3PaperColors(colorScheme, extractedPrimary, true)
+	}, [shouldExtract, extractedPrimary, parentColors, colorScheme])
 
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((s) => s.activeSkinIndex)
