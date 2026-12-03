@@ -39,23 +39,12 @@ import type {
 	AppSkin,
 	InstalledSkinMeta,
 	SkinAssetDeclaration,
-	SkinAssetFeatures,
 	SkinBootSplashAsset,
 } from '@/lib/theme/types'
-import { assetFeaturesFromManifest } from '@/lib/theme/types'
 import { storage } from '@/utils/mmkv'
 import toast from '@/utils/toast'
 
 import CustomHeaderModal from './CustomHeaderModal'
-
-const SKIN_FEATURE_LABELS: Array<[keyof SkinAssetFeatures, string]> = [
-	['cards', '海报'],
-	['skins', '头图/底栏'],
-	['playIcons', '滑块'],
-	['thumbups', '点赞动画'],
-	['loadings', '刷新动画'],
-	['avatarFrames', '头像框'],
-]
 
 const HOME_TAB_META: Array<{
 	key: HomeTabKey
@@ -867,54 +856,6 @@ function SliderPreview({
 	)
 }
 
-function AssetFeaturePanel({ features }: { features: SkinAssetFeatures }) {
-	const colors = useTheme().colors
-
-	return (
-		<View style={styles.featurePanel}>
-			<Text variant='titleMedium'>资产覆盖</Text>
-			<View style={styles.featureGrid}>
-				{SKIN_FEATURE_LABELS.map(([key, label]) => {
-					const available = features[key]
-					return (
-						<View
-							key={key}
-							style={[
-								styles.featurePill,
-								{
-									backgroundColor: available
-										? colors.primaryContainer
-										: colors.surfaceVariant,
-								},
-							]}
-						>
-							<Icon
-								source={available ? 'check' : 'close'}
-								size={14}
-								color={
-									available
-										? colors.onPrimaryContainer
-										: colors.onSurfaceVariant
-								}
-							/>
-							<Text
-								variant='bodySmall'
-								style={{
-									color: available
-										? colors.onPrimaryContainer
-										: colors.onSurfaceVariant,
-								}}
-							>
-								{label}
-							</Text>
-						</View>
-					)
-				})}
-			</View>
-		</View>
-	)
-}
-
 function InstalledAssetSections({
 	activeAvatarFrameIndex,
 	activeLoadingIndex,
@@ -1029,7 +970,6 @@ function InstalledAssetSections({
 
 	if (!assets || !activeSkin) return null
 
-	const features = assetFeaturesFromManifest(assets)
 	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
 	const currentSkinVariant = activeSkin.skins[safeSkinIndex]
 	const skinIcons = currentSkinVariant?.tabBar.icons
@@ -1302,8 +1242,6 @@ function InstalledAssetSections({
 
 	return (
 		<View style={styles.installedAssets}>
-			<AssetFeaturePanel features={features} />
-
 			{/* 头图：标题右侧「搜索」「音乐库」「我的」独立显示开关 + 装扮默认头图 + 自定义头图按钮 */}
 			<View style={styles.assetStrip}>
 				<View style={styles.assetStripHeader}>
@@ -1974,7 +1912,7 @@ function BootSplashAssetPreview({
 	const colors = useTheme().colors
 	const insets = useSafeAreaInsets()
 	const { width: windowWidth, height: windowHeight } = useWindowDimensions()
-	const isLandscape = windowWidth > windowHeight || windowHeight < 520
+	const isLandscape = windowWidth > windowHeight
 
 	const [selectedMode, setSelectedMode] = useState<{
 		assetId: string
@@ -1989,25 +1927,36 @@ function BootSplashAssetPreview({
 
 	const availModalHeight = Math.max(
 		220,
-		windowHeight - insets.top - insets.bottom - (isLandscape ? 24 : 56),
+		windowHeight - insets.top - insets.bottom - (isLandscape ? 28 : 56),
 	)
 	const aspectRatio = 522 / 696
 
-	// 给顶部标题区与底部固定操作栏预留确定高度，中间预览区域放入可滚动 ScrollView，
-	// 无论 iPhone 横屏还是小屏设备，确认按钮均始终清晰可见且可点击
-	const chromeAllowance = isLandscape ? 132 : asset?.video ? 196 : 152
-	const scrollMaxHeight = Math.max(110, availModalHeight - chromeAllowance)
+	// 横屏左右分栏预览尺寸：同时约束高度与宽度（兼容 iPad 分屏与 iPhone 横屏），彻底避免弹窗溢出裁切
+	const landscapeModalWidth = Math.min(
+		windowWidth - Math.max(insets.left, insets.right, 26) * 2,
+		600,
+	)
+	const maxLandscapePreviewHeight = Math.max(
+		160,
+		Math.min(availModalHeight - 48, 440),
+	)
+	const maxLandscapePreviewWidth = Math.max(
+		120,
+		Math.round(landscapeModalWidth * 0.48),
+	)
+	const landscapePreviewWidth = Math.min(
+		Math.round(maxLandscapePreviewHeight * aspectRatio),
+		maxLandscapePreviewWidth,
+	)
+	const landscapePreviewHeight = Math.round(landscapePreviewWidth / aspectRatio)
 
-	const maxPreviewWidth = isLandscape
-		? Math.max(140, Math.min(windowWidth - 140, 260))
-		: Math.max(160, windowWidth - 104)
-	const previewHeight = isLandscape
-		? Math.max(180, Math.min(280, maxPreviewWidth / aspectRatio))
-		: Math.max(
-				180,
-				Math.min(scrollMaxHeight - 12, maxPreviewWidth / aspectRatio),
-			)
-	const previewWidth = Math.round(previewHeight * aspectRatio)
+	// 竖屏同样限制最大高度，兼容小屏设备
+	const portraitMaxWidth = Math.max(160, windowWidth - 104)
+	const portraitPreviewHeight = Math.max(
+		180,
+		Math.min(availModalHeight - 220, portraitMaxWidth / aspectRatio),
+	)
+	const portraitPreviewWidth = Math.round(portraitPreviewHeight * aspectRatio)
 
 	const renderPreviewMedia = (width: number, height: number) => (
 		<View
@@ -2048,38 +1997,62 @@ function BootSplashAssetPreview({
 			onDismiss={onDismiss}
 		>
 			{asset ? (
-				<View style={styles.previewModalRoot}>
-					{isLandscape ? (
-						<View style={styles.landscapeHeaderRow}>
-							<Text
-								variant='titleMedium'
-								numberOfLines={1}
-								style={styles.landscapeTitleText}
-							>
-								{asset.name}
-							</Text>
-							{asset.video ? (
-								<View style={styles.landscapeHeaderSegmented}>
-									<SegmentedControl
-										selectedIndex={mode === 'poster' ? 0 : 1}
-										onChange={(event) => {
-											const selectedIndex =
-												event.nativeEvent.selectedSegmentIndex
-											setSelectedMode({
-												assetId: asset.id,
-												mode: selectedIndex === 0 ? 'poster' : 'video',
-											})
-										}}
-										values={['静态海报', '动图']}
-									/>
-								</View>
-							) : null}
+				isLandscape ? (
+					<View style={styles.landscapePreviewContainer}>
+						<View style={styles.landscapePreviewMediaWrap}>
+							{renderPreviewMedia(
+								landscapePreviewWidth,
+								landscapePreviewHeight,
+							)}
 						</View>
-					) : (
-						<>
-							<Dialog.Title>{asset.name}</Dialog.Title>
+						<View style={styles.landscapePreviewSide}>
+							<View style={styles.landscapePreviewTop}>
+								<Text
+									variant='titleLarge'
+									numberOfLines={2}
+									style={{ fontWeight: '700' }}
+								>
+									{asset.name}
+								</Text>
+								{asset.video ? (
+									<View style={styles.landscapeSegmentedWrap}>
+										<SegmentedControl
+											selectedIndex={mode === 'poster' ? 0 : 1}
+											onChange={(event) => {
+												const selectedIndex =
+													event.nativeEvent.selectedSegmentIndex
+												setSelectedMode({
+													assetId: asset.id,
+													mode: selectedIndex === 0 ? 'poster' : 'video',
+												})
+											}}
+											values={['静态海报', '动图']}
+										/>
+									</View>
+								) : null}
+							</View>
+							<View style={styles.landscapePreviewActions}>
+								<Button
+									mode='contained'
+									onPress={() => onSelect(asset, mode)}
+								>
+									使用该{mode === 'poster' ? '海报' : '视频'}
+								</Button>
+								<Button
+									mode='outlined'
+									onPress={onDismiss}
+								>
+									取消
+								</Button>
+							</View>
+						</View>
+					</View>
+				) : (
+					<>
+						<Dialog.Title>{asset.name}</Dialog.Title>
+						<Dialog.Content style={styles.portraitPreviewContent}>
 							{asset.video ? (
-								<View style={styles.portraitSegmentedWrap}>
+								<View style={styles.segmentedControlContainer}>
 									<SegmentedControl
 										selectedIndex={mode === 'poster' ? 0 : 1}
 										onChange={(event) => {
@@ -2094,38 +2067,26 @@ function BootSplashAssetPreview({
 									/>
 								</View>
 							) : null}
-						</>
-					)}
-
-					<ScrollView
-						style={[styles.previewScrollView, { maxHeight: scrollMaxHeight }]}
-						contentContainerStyle={styles.previewScrollContent}
-						showsVerticalScrollIndicator
-						bounces={false}
-					>
-						{renderPreviewMedia(previewWidth, previewHeight)}
-					</ScrollView>
-
-					<View
-						style={[
-							styles.previewFooterActions,
-							isLandscape && styles.previewFooterActionsCompact,
-						]}
-					>
-						<Button
-							mode='outlined'
-							onPress={onDismiss}
-						>
-							取消
-						</Button>
-						<Button
-							mode='contained'
-							onPress={() => onSelect(asset, mode)}
-						>
-							使用该{mode === 'poster' ? '海报' : '视频'}
-						</Button>
-					</View>
-				</View>
+							<View style={styles.portraitPreviewFrameCenter}>
+								{renderPreviewMedia(
+									portraitPreviewWidth,
+									portraitPreviewHeight,
+								)}
+							</View>
+						</Dialog.Content>
+						<Dialog.Actions>
+							<Button
+								mode='outlined'
+								onPress={onDismiss}
+							>
+								取消
+							</Button>
+							<Button onPress={() => onSelect(asset, mode)}>
+								使用该{mode === 'poster' ? '海报' : '视频'}
+							</Button>
+						</Dialog.Actions>
+					</>
+				)
 			) : null}
 		</AnimatedModalOverlay>
 	)
@@ -2232,23 +2193,6 @@ const styles = StyleSheet.create({
 		height: 34,
 		alignItems: 'center',
 		justifyContent: 'center',
-	},
-	featurePanel: {
-		gap: 10,
-		marginBottom: 18,
-	},
-	featureGrid: {
-		flexDirection: 'row',
-		flexWrap: 'wrap',
-		gap: 8,
-	},
-	featurePill: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 4,
-		borderRadius: 8,
-		paddingHorizontal: 8,
-		paddingVertical: 5,
 	},
 	installedAssets: {
 		gap: 16,
@@ -2428,52 +2372,41 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
-	previewModalRoot: {
-		flexDirection: 'column',
-		flexShrink: 1,
-	},
-	landscapeHeaderRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-		gap: 12,
-		paddingHorizontal: 20,
-		paddingTop: 10,
-		paddingBottom: 10,
-	},
-	landscapeTitleText: {
-		flex: 1,
-		fontWeight: '700',
-	},
-	landscapeHeaderSegmented: {
-		width: 210,
-	},
-	portraitSegmentedWrap: {
-		paddingHorizontal: 24,
+	segmentedControlContainer: {
 		marginBottom: 12,
+		width: '100%',
 	},
-	previewScrollView: {
-		flexGrow: 0,
-		flexShrink: 1,
+	portraitPreviewContent: {
+		alignItems: 'center',
 	},
-	previewScrollContent: {
+	portraitPreviewFrameCenter: {
 		alignItems: 'center',
 		justifyContent: 'center',
-		paddingHorizontal: 20,
-		paddingVertical: 6,
 	},
-	previewFooterActions: {
+	landscapePreviewContainer: {
 		flexDirection: 'row',
-		justifyContent: 'flex-end',
-		alignItems: 'center',
-		gap: 10,
-		paddingHorizontal: 20,
-		paddingTop: 12,
-		paddingBottom: 18,
+		alignItems: 'stretch',
+		padding: 18,
+		gap: 18,
 	},
-	previewFooterActionsCompact: {
-		paddingTop: 8,
-		paddingBottom: 12,
+	landscapePreviewMediaWrap: {
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	landscapePreviewSide: {
+		flex: 1,
+		justifyContent: 'space-between',
+		paddingVertical: 4,
+		gap: 14,
+	},
+	landscapePreviewTop: {
+		gap: 14,
+	},
+	landscapeSegmentedWrap: {
+		width: '100%',
+	},
+	landscapePreviewActions: {
+		gap: 10,
 	},
 	previewFrame: {
 		borderRadius: 10,
