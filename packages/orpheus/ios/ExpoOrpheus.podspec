@@ -21,10 +21,22 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.dependency 'MMKV'
 
-  # Swift/Objective-C compatibility
-  s.pod_target_xcconfig = {
-    'DEFINES_MODULE' => 'YES'
-  }
+  # Swift/Objective-C compatibility + optional static FFmpeg audio soft-decoder
+  ffmpeg_dir = File.join(__dir__, 'ffmpeg')
+  if File.exist?(File.join(ffmpeg_dir, 'lib', 'libavformat.a'))
+    s.vendored_libraries = 'ffmpeg/lib/*.a'
+    s.libraries = 'z'
+    s.pod_target_xcconfig = {
+      'DEFINES_MODULE' => 'YES',
+      'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/ffmpeg/include"',
+      'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) ORPHEUS_HAS_FFMPEG=1',
+      'OTHER_SWIFT_FLAGS' => '$(inherited) -DORPHEUS_HAS_FFMPEG'
+    }
+  else
+    s.pod_target_xcconfig = {
+      'DEFINES_MODULE' => 'YES'
+    }
+  end
   
-  s.source_files = "**/*.{h,m,swift}"
+  s.source_files = "*.{h,m,swift}"
 end

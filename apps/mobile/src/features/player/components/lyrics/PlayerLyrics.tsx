@@ -65,18 +65,34 @@ const Lyrics = memo(function Lyrics({
 	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
+	const enableOldSchoolStyleLyric = useAppStore(
+		(state) => state.settings.enableOldSchoolStyleLyric,
+	)
+	const enableAppleStyleLyrics = useAppStore(
+		(state) => state.settings.enableAppleStyleLyrics ?? true,
+	)
 
 	const scrollToIndex = useCallback(
 		(index: number, animated = true) => {
 			const y = itemLayoutsRef.current[index]
 			if (y !== undefined && scrollViewRef.current) {
+				const anchorRatio = splitMode
+					? 0.25
+					: enableAppleStyleLyrics && !enableOldSchoolStyleLyric
+						? 0.26
+						: 0.18
 				scrollViewRef.current.scrollTo({
-					y: Math.max(0, y - windowHeight * (splitMode ? 0.26 : 0.18)),
+					y: Math.max(0, y - windowHeight * anchorRatio),
 					animated,
 				})
 			}
 		},
-		[windowHeight, splitMode],
+		[
+			windowHeight,
+			splitMode,
+			enableAppleStyleLyrics,
+			enableOldSchoolStyleLyric,
+		],
 	)
 
 	const [offsetMenuVisible, setOffsetMenuVisible] = useState(false)
@@ -94,12 +110,6 @@ const Lyrics = memo(function Lyrics({
 		}
 	}, [externalOpenOffsetSignal, currentIndex])
 	const track = useCurrentTrack()
-	const enableOldSchoolStyleLyric = useAppStore(
-		(state) => state.settings.enableOldSchoolStyleLyric,
-	)
-	const enableAppleStyleLyrics = useAppStore(
-		(state) => state.settings.enableAppleStyleLyrics ?? true,
-	)
 	const enableVerbatimLyrics = useAppStore(
 		(state) => state.settings.enableVerbatimLyrics,
 	)
@@ -174,6 +184,7 @@ const Lyrics = memo(function Lyrics({
 
 	const {
 		currentLyricIndex,
+		isUserScrolling,
 		onUserScrollEnd,
 		onUserScrollStart,
 		handleJumpToLyric,
@@ -362,11 +373,15 @@ const Lyrics = memo(function Lyrics({
 				contentContainerStyle={{
 					justifyContent: 'center',
 					pointerEvents: offsetMenuVisible ? 'none' : 'auto',
-					paddingTop: splitMode ? windowHeight * 0.08 : windowHeight * 0.04,
+					paddingTop: useAppleStyle
+						? windowHeight * (splitMode ? 0.12 : 0.15)
+						: splitMode
+							? windowHeight * 0.08
+							: windowHeight * 0.04,
 					paddingHorizontal: isTabletPortrait ? 56 : 0,
 				}}
 				showsVerticalScrollIndicator={false}
-				scrollEventThrottle={30}
+				scrollEventThrottle={16}
 				onScroll={scrollHandler}
 			>
 				{introGap ? (
@@ -435,6 +450,7 @@ const Lyrics = memo(function Lyrics({
 									enableVerbatimLyrics={enableVerbatimLyrics}
 									preferredLyricType={preferredLyricType}
 									compact={splitMode || isLandscape}
+									isUserScrolling={isUserScrolling}
 								/>
 							) : (
 								<ModernLyricLineItem

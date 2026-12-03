@@ -14,6 +14,7 @@ export default function useLyricSync(
 	enabled: boolean,
 ) {
 	const currentLyricIndex = useSharedValue(0)
+	const isUserScrolling = useSharedValue(false)
 	const isManualScrollingRef = useRef(false)
 	const manualScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
@@ -28,7 +29,8 @@ export default function useLyricSync(
 			manualScrollTimeoutRef.current = null
 		}
 		isManualScrollingRef.current = true
-	}, [lyrics.length])
+		isUserScrolling.set(true)
+	}, [lyrics.length, isUserScrolling])
 
 	const onUserScrollEnd = useCallback(() => {
 		if (!lyrics.length) return
@@ -38,10 +40,11 @@ export default function useLyricSync(
 		manualScrollTimeoutRef.current = setTimeout(() => {
 			manualScrollTimeoutRef.current = null
 			isManualScrollingRef.current = false
+			isUserScrolling.set(false)
 
 			scrollToIndex(currentLyricIndex.get(), true)
 		}, 2000)
-	}, [lyrics.length, scrollToIndex, currentLyricIndex])
+	}, [lyrics.length, scrollToIndex, currentLyricIndex, isUserScrolling])
 
 	const handleJumpToLyric = useCallback(
 		async (index: number) => {
@@ -55,12 +58,20 @@ export default function useLyricSync(
 				manualScrollTimeoutRef.current = null
 			}
 			isManualScrollingRef.current = false
+			isUserScrolling.set(false)
 			currentLyricIndex.set(index)
 			if (!enabled) return
 			if (isManualScrollingRef.current || manualScrollTimeoutRef.current) return
 			scrollToIndex(index, true)
 		},
-		[lyrics, offset, enabled, scrollToIndex, currentLyricIndex],
+		[
+			lyrics,
+			offset,
+			enabled,
+			scrollToIndex,
+			currentLyricIndex,
+			isUserScrolling,
+		],
 	)
 
 	const findIndexForTime = useCallback(
@@ -132,6 +143,7 @@ export default function useLyricSync(
 
 	return {
 		currentLyricIndex,
+		isUserScrolling,
 		handleJumpToLyric,
 		onUserScrollStart,
 		onUserScrollEnd,

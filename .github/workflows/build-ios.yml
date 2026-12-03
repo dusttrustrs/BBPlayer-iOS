@@ -2364,7 +2364,7 @@ jobs:
             }
             console.log("✅ 已校验 ExpoOrpheusModule.swift 包含 setAppVolume / getAppVolume 与 v2.9.0 音质/均衡器接口");
 
-            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 v2.9.0 均衡器 Tap 挂载 + 5 档音质解析 + DASH 快速预取代理、4.5s 启动看门狗与智能静默降级兜底 + 热切换方法
+            // 4. 为 patch_runtime.js 生成的 OrpheusPlayerManager.swift 注入 FFmpeg 7.1 软解主引擎 + 相邻曲目 256KB 预取秒切歌 + v2.9.0 均衡器/5 档音质 + AVPlayer 无缝兜底
             pm = fs.readFileSync(pmPath, "utf8");
             const loadIdPropAnchor = "    private var currentLoadId: UInt64 = 0";
             if (!pm.includes("struct PlaybackFallbackContext")) {
@@ -2396,6 +2396,325 @@ jobs:
                   "    private var activeFallbackContext: PlaybackFallbackContext?",
                   "    private var activeDashLoader: BilibiliDashResourceLoader?",
                   "    private var startupWatchdogWorkItem: DispatchWorkItem?",
+                  "    private lazy var ffmpegPlayer = OrpheusFFmpegPlayer()",
+                  "    private var isUsingFFmpeg: Bool = false",
+                  "    private var activeFFmpegLoadId: UInt64 = 0",
+                ].join("\n")
+              );
+            }
+
+            // 4.1 路由安全时间/时长/缓冲/播放状态读取到 FFmpeg 或 AVPlayer
+            const safeTimeAnchor = [
+              "    private func safeCurrentTimeOnMain() -> Double {",
+              "        if let target = pendingSeekTarget {",
+              "            return target",
+              "        }",
+            ].join("\n");
+            if (!pm.includes("if isUsingFFmpeg {\n            return ffmpegPlayer.currentTime")) {
+              if (!pm.includes(safeTimeAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 safeCurrentTimeOnMain 锚点");
+              }
+              pm = pm.replace(
+                safeTimeAnchor,
+                safeTimeAnchor + "\n        if isUsingFFmpeg {\n            return ffmpegPlayer.currentTime\n        }"
+              );
+            }
+
+            const safeDurAnchor = "    private func safeDurationOnMain() -> Double {\n        if let item = player.currentItem, item.status == .readyToPlay {";
+            if (!pm.includes("if isUsingFFmpeg {\n            let sec = ffmpegPlayer.duration")) {
+              if (!pm.includes(safeDurAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 safeDurationOnMain 锚点");
+              }
+              pm = pm.replace(
+                safeDurAnchor,
+                [
+                  "    private func safeDurationOnMain() -> Double {",
+                  "        if isUsingFFmpeg {",
+                  "            let sec = ffmpegPlayer.duration",
+                  "            if !sec.isNaN && !sec.isInfinite && sec > 0 {",
+                  "                return sec",
+                  "            }",
+                  "        }",
+                  "        if let item = player.currentItem, item.status == .readyToPlay {",
+                ].join("\n")
+              );
+            }
+
+            const safeBufAnchor = "    private func safeBufferedOnMain() -> Double {\n        guard let item = player.currentItem, item.status == .readyToPlay else {";
+            if (!pm.includes("if isUsingFFmpeg {\n            return ffmpegPlayer.bufferedSeconds")) {
+              if (!pm.includes(safeBufAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 safeBufferedOnMain 锚点");
+              }
+              pm = pm.replace(
+                safeBufAnchor,
+                [
+                  "    private func safeBufferedOnMain() -> Double {",
+                  "        if isUsingFFmpeg {",
+                  "            return ffmpegPlayer.bufferedSeconds",
+                  "        }",
+                  "        guard let item = player.currentItem, item.status == .readyToPlay else {",
+                ].join("\n")
+              );
+            }
+
+            const refreshMetricsAnchor = [
+              "        let playing = (player.rate > 0 || player.timeControlStatus == .playing) && player.error == nil",
+              "",
+              "        stateLock.lock()",
+              "        if player.currentItem != nil || currentTime > 0 || cachedPosition == 0 {",
+            ].join("\n");
+            if (!pm.includes("isUsingFFmpeg ? ffmpegPlayer.isPlaying")) {
+              if (!pm.includes(refreshMetricsAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 refreshCachedMetricsOnMain 锚点");
+              }
+              pm = pm.replace(
+                refreshMetricsAnchor,
+                [
+                  "        let playing = isUsingFFmpeg ? ffmpegPlayer.isPlaying : ((player.rate > 0 || player.timeControlStatus == .playing) && player.error == nil)",
+                  "",
+                  "        stateLock.lock()",
+                  "        if isUsingFFmpeg || player.currentItem != nil || currentTime > 0 || cachedPosition == 0 {",
+                ].join("\n")
+              );
+            }
+
+            const isPlayingGetterAnchor = "        if Thread.isMainThread {\n            return (player.rate > 0 || player.timeControlStatus == .playing) && player.error == nil\n        }";
+            if (!pm.includes("return isUsingFFmpeg ? ffmpegPlayer.isPlaying")) {
+              if (!pm.includes(isPlayingGetterAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 isPlaying() 锚点");
+              }
+              pm = pm.replace(
+                isPlayingGetterAnchor,
+                "        if Thread.isMainThread {\n            return isUsingFFmpeg ? ffmpegPlayer.isPlaying : ((player.rate > 0 || player.timeControlStatus == .playing) && player.error == nil)\n        }"
+              );
+            }
+
+            const nowPlayingStateAnchor = [
+              "        let isPlayingState = (player.timeControlStatus == .playing || player.timeControlStatus == .waitingToPlayAtSpecifiedRate || player.rate > 0)",
+              "        let playbackRate: Double = isPlayingState ? (player.rate > 0 ? Double(player.rate) : 1.0) : 0.0",
+            ].join("\n");
+            if (!pm.includes("let isPlayingState = isUsingFFmpeg")) {
+              if (!pm.includes(nowPlayingStateAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 updateNowPlayingInfo isPlayingState 锚点");
+              }
+              pm = pm.replace(
+                nowPlayingStateAnchor,
+                [
+                  "        let isPlayingState = isUsingFFmpeg ? ffmpegPlayer.isPlaying : (player.timeControlStatus == .playing || player.timeControlStatus == .waitingToPlayAtSpecifiedRate || player.rate > 0)",
+                  "        let playbackRate: Double = isPlayingState ? (isUsingFFmpeg ? Double(desiredPlaybackSpeed) : (player.rate > 0 ? Double(player.rate) : 1.0)) : 0.0",
+                ].join("\n")
+              );
+            }
+
+            // 4.2 路由 stop / play / pause / seek / skipToPrevious / speed / appVolume 到 FFmpeg 引擎
+            const stopAnchor = "            self.player.pause()\n            self.player.replaceCurrentItem(with: nil)";
+            if (!pm.includes("self.stopFFmpegOnMain()")) {
+              if (!pm.includes(stopAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 stopPlayback 锚点");
+              }
+              pm = pm.replace(
+                stopAnchor,
+                "            self.cancelStartupWatchdogOnMain()\n            self.stopFFmpegOnMain()\n            self.player.pause()\n            self.player.replaceCurrentItem(with: nil)"
+              );
+            }
+
+            const playMethodAnchor = [
+              "    func play() {",
+              "        performOnMain { [weak self] in",
+              "            guard let self = self else { return }",
+              "            let currentIndex = self.getCurrentIndex()",
+            ].join("\n");
+            if (!pm.includes("if self.isUsingFFmpeg {\n                self.setupAudioSession()")) {
+              if (!pm.includes(playMethodAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 play() 锚点");
+              }
+              pm = pm.replace(
+                playMethodAnchor,
+                [
+                  "    func play() {",
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self else { return }",
+                  "            if self.isUsingFFmpeg {",
+                  "                self.setupAudioSession()",
+                  "                UIApplication.shared.beginReceivingRemoteControlEvents()",
+                  "                self.ffmpegPlayer.play()",
+                  "                self.stateLock.lock()",
+                  "                self.cachedIsPlaying = true",
+                  "                self.stateLock.unlock()",
+                  "                self.onPlaybackStateChanged?(.ready)",
+                  "                self.onIsPlayingChanged?(true)",
+                  "                self.updateNowPlayingInfo()",
+                  "                return",
+                  "            }",
+                  "            let currentIndex = self.getCurrentIndex()",
+                ].join("\n")
+              );
+            }
+
+            const pauseMethodAnchor = [
+              "    func pause() {",
+              "        performOnMain { [weak self] in",
+              "            guard let self = self else { return }",
+              "            self.player.pause()",
+            ].join("\n");
+            if (!pm.includes("if self.isUsingFFmpeg {\n                self.ffmpegPlayer.pause()")) {
+              if (!pm.includes(pauseMethodAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 pause() 锚点");
+              }
+              pm = pm.replace(
+                pauseMethodAnchor,
+                [
+                  "    func pause() {",
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self else { return }",
+                  "            if self.isUsingFFmpeg {",
+                  "                self.ffmpegPlayer.pause()",
+                  "                self.stateLock.lock()",
+                  "                self.cachedIsPlaying = false",
+                  "                self.stateLock.unlock()",
+                  "                self.onIsPlayingChanged?(false)",
+                  "                if self.enableSystemMediaControl && !self.isSimultaneousPlaybackAllowed {",
+                  "                    MPNowPlayingInfoCenter.default().playbackState = .paused",
+                  "                }",
+                  "                self.updateNowPlayingInfo()",
+                  "                self.savePositionState()",
+                  "                return",
+                  "            }",
+                  "            self.player.pause()",
+                ].join("\n")
+              );
+            }
+
+            const skipPrevSeekAnchor = "            if self.safeCurrentTimeOnMain() > 3.0 {\n                self.player.seek(to: CMTime.zero)\n                return\n            }";
+            if (pm.includes(skipPrevSeekAnchor)) {
+              pm = pm.replace(
+                skipPrevSeekAnchor,
+                "            if self.safeCurrentTimeOnMain() > 3.0 {\n                self.seek(to: 0)\n                return\n            }"
+              );
+            }
+            const skipPrevFallbackAnchor = "            guard let targetIndex = prevIndex else {\n                self.player.seek(to: CMTime.zero)\n                return\n            }";
+            if (pm.includes(skipPrevFallbackAnchor)) {
+              pm = pm.replace(
+                skipPrevFallbackAnchor,
+                "            guard let targetIndex = prevIndex else {\n                self.seek(to: 0)\n                return\n            }"
+              );
+            }
+
+            const seekAnchor = [
+              "        performOnMain { [weak self] in",
+              "            guard let self = self else { return }",
+              "            if self.player.currentItem == nil {",
+            ].join("\n");
+            if (!pm.includes("if self.isUsingFFmpeg {\n                self.ffmpegPlayer.seek(to: target)")) {
+              if (!pm.includes(seekAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 seek() 锚点");
+              }
+              pm = pm.replace(
+                seekAnchor,
+                [
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self else { return }",
+                  "            if self.isUsingFFmpeg {",
+                  "                self.ffmpegPlayer.seek(to: target) { [weak self] _ in",
+                  "                    guard let self = self else { return }",
+                  "                    self.performOnMain {",
+                  "                        self.stateLock.lock()",
+                  "                        self.pendingSeekTarget = nil",
+                  "                        self.stateLock.unlock()",
+                  "                        self.notifyPositionUpdate()",
+                  "                        self.updateNowPlayingInfo()",
+                  "                        self.savePositionState()",
+                  "                    }",
+                  "                }",
+                  "                return",
+                  "            }",
+                  "            if self.player.currentItem == nil {",
+                ].join("\n")
+              );
+            }
+
+            const speedAnchor = "            if self.player.rate > 0 || self.player.timeControlStatus == .playing {\n                self.player.rate = clamped\n                self.updateNowPlayingInfo()\n            }";
+            if (!pm.includes("self.ffmpegPlayer.setRate(clamped)")) {
+              if (!pm.includes(speedAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 setPlaybackSpeed 锚点");
+              }
+              pm = pm.replace(
+                speedAnchor,
+                [
+                  "            if self.isUsingFFmpeg {",
+                  "                self.ffmpegPlayer.setRate(clamped)",
+                  "                self.updateNowPlayingInfo()",
+                  "            } else if self.player.rate > 0 || self.player.timeControlStatus == .playing {",
+                  "                self.player.rate = clamped",
+                  "                self.updateNowPlayingInfo()",
+                  "            }",
+                ].join("\n")
+              );
+            }
+
+            const appVolSetAnchor = "            self?.player.volume = clamped";
+            if (!pm.includes("self?.ffmpegPlayer.setVolume(clamped)")) {
+              if (!pm.includes(appVolSetAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 setAppVolume 赋值锚点");
+              }
+              pm = pm.replace(
+                appVolSetAnchor,
+                "            self?.player.volume = clamped\n            self?.ffmpegPlayer.setVolume(clamped)"
+              );
+            }
+
+            // 4.3 切歌时立即停掉前一个 FFmpeg 会话，并为本地缓存/非 B 站流启用 FFmpeg
+            const playTrackPauseAnchor = [
+              "        performOnMain { [weak self] in",
+              "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+              "            self.player.pause()",
+              "            self.updateNowPlayingInfo()",
+              "        }",
+              "",
+              "        let urlString = track.url",
+              "",
+              "        if let localUrl = OrpheusDownloadManager.shared.getDownloadedFileUrl(id: track.id) {",
+              "            loadAvPlayerItem(url: localUrl.absoluteString, headers: nil, startPosition: startPosition, loadId: loadId)",
+              "            return",
+              "        }",
+              "",
+              "        if urlString.starts(with: \"orpheus://bilibili\") {",
+              "            resolveAndPlayBilibili(url: urlString, startPosition: startPosition, loadId: loadId)",
+              "        } else {",
+              "            loadAvPlayerItem(url: urlString, headers: nil, startPosition: startPosition, loadId: loadId)",
+              "        }",
+            ].join("\n");
+            if (!pm.includes("loadPlaybackStream(url: localUrl.absoluteString")) {
+              if (!pm.includes(playTrackPauseAnchor)) {
+                throw new Error("未在 OrpheusPlayerManager.swift 找到 playTrack 加载路由锚点");
+              }
+              pm = pm.replace(
+                playTrackPauseAnchor,
+                [
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+                  "            self.cancelStartupWatchdogOnMain()",
+                  "            self.stopFFmpegOnMain()",
+                  "            self.player.pause()",
+                  "            self.updateNowPlayingInfo()",
+                  "        }",
+                  "",
+                  "        let urlString = track.url",
+                  "",
+                  "        if let localUrl = OrpheusDownloadManager.shared.getDownloadedFileUrl(id: track.id) {",
+                  "            AudioQualityManager.shared.recordLocalTrack(trackId: track.id, isDownloaded: true)",
+                  "            loadPlaybackStream(url: localUrl.absoluteString, headers: nil, mimeType: nil, prefetchedData: nil, totalLength: -1, startPosition: startPosition, loadId: loadId)",
+                  "            return",
+                  "        }",
+                  "",
+                  "        if urlString.starts(with: \"orpheus://bilibili\") {",
+                  "            resolveAndPlayBilibili(url: urlString, startPosition: startPosition, loadId: loadId)",
+                  "        } else {",
+                  "            if urlString.hasPrefix(\"file://\") || urlString.hasPrefix(\"/\") {",
+                  "                AudioQualityManager.shared.recordLocalTrack(trackId: track.id, isDownloaded: false)",
+                  "            }",
+                  "            loadPlaybackStream(url: urlString, headers: nil, mimeType: nil, prefetchedData: nil, totalLength: -1, startPosition: startPosition, loadId: loadId)",
+                  "        }",
                 ].join("\n")
               );
             }
@@ -2407,7 +2726,7 @@ jobs:
               }
               pm = pm.replace(
                 readyBranchAnchor,
-                "                if status == .readyToPlay {\n                    self.cancelStartupWatchdogOnMain()"
+                "                if status == .readyToPlay {\n                    self.cancelStartupWatchdogOnMain()\n                    self.prefetchAdjacentTracks()"
               );
             }
 
@@ -2492,6 +2811,7 @@ jobs:
                   "        guard isLoadIdCurrent(loadId), let nsUrl = URL(string: url) else {",
                   "            return",
                   "        }",
+                  "        AudioQualityManager.shared.setActiveDecoderEngine(\"avplayer\")",
                   "",
                   "        stateLock.lock()",
                   "        let prevLoader = activeDashLoader",
@@ -2518,7 +2838,6 @@ jobs:
                   "        }",
                   "",
                   "        let item = AVPlayerItem(asset: asset)",
-                  "        // 缩短首播前缓冲阈值（默认自定义代理会等待 10~15s 缓冲），大幅加快起播速度",
                   "        item.preferredForwardBufferDuration = 2.5",
                   "        if hasFallback {",
                   "            scheduleStartupWatchdog(for: item, loadId: loadId)",
@@ -2540,7 +2859,7 @@ jobs:
               "                ]",
               "                self.loadAvPlayerItem(url: realUrl, headers: headers, startPosition: startPosition, loadId: loadId)",
             ].join("\n");
-            if (!pm.includes("getPlayUrlWithQuality(")) {
+            if (!pm.includes("OrpheusStreamPrefetcher.shared.getEntry")) {
               if (!pm.includes(biliPlayAnchor)) {
                 throw new Error("未在 OrpheusPlayerManager.swift 找到 getPlayUrl 锚点");
               }
@@ -2548,34 +2867,44 @@ jobs:
                 biliPlayAnchor,
                 [
                   "        let currentTrackId = getCurrentTrack()?.id",
+                  "        let defaultHeaders: [String: String] = [",
+                  "            \"Referer\": \"https://www.bilibili.com/\",",
+                  "            \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
+                  "        ]",
+                  "        let startResolved: (AudioQualityManager.ResolvedStream, Data?, Int64) -> Void = { [weak self] resolved, headData, totalLen in",
+                  "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+                  "            var candidates: [FallbackCandidate] = resolved.backupUrls.map {",
+                  "                FallbackCandidate(url: $0, mimeType: resolved.mimeType, isSameStreamMirror: true)",
+                  "            }",
+                  "            if let fb = resolved.fallbackUrl, !fb.isEmpty, fb != resolved.url, !candidates.contains(where: { $0.url == fb }) {",
+                  "                candidates.append(FallbackCandidate(url: fb, mimeType: \"audio/mp4a-latm\", isSameStreamMirror: false))",
+                  "            }",
+                  "            let isAlreadyDurl = (resolved.qualityInfo[\"actualKind\"] as? String) == \"durl\"",
+                  "            self.stateLock.lock()",
+                  "            self.activeFallbackContext = PlaybackFallbackContext(",
+                  "                loadId: loadId,",
+                  "                bvid: bvid,",
+                  "                cid: cid,",
+                  "                trackId: currentTrackId,",
+                  "                startPosition: startPosition,",
+                  "                headers: defaultHeaders,",
+                  "                remainingCandidates: candidates,",
+                  "                triedDurlFallback: isAlreadyDurl",
+                  "            )",
+                  "            self.stateLock.unlock()",
+                  "            self.loadPlaybackStream(url: resolved.url, headers: defaultHeaders, mimeType: resolved.mimeType, prefetchedData: headData, totalLength: totalLen, startPosition: startPosition, loadId: loadId)",
+                  "        }",
+                  "        // 优先命中相邻曲目预取缓存（0ms API 耗时 + 256KB 头部秒解码起播）",
+                  "        if let cached = OrpheusStreamPrefetcher.shared.getEntry(bvid: bvid, cid: cid) {",
+                  "            AudioQualityManager.shared.applyCachedStream(cached.resolved, trackId: currentTrackId)",
+                  "            startResolved(cached.resolved, cached.headData, cached.totalLength)",
+                  "            return",
+                  "        }",
                   "        BilibiliApi.shared.getPlayUrlWithQuality(bvid: bvid, cid: cid, trackId: currentTrackId) { [weak self] result in",
                   "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
                   "            switch result {",
                   "            case .success(let resolved):",
-                  "                let headers: [String: String] = [",
-                  "                    \"Referer\": \"https://www.bilibili.com/\",",
-                  "                    \"User-Agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"",
-                  "                ]",
-                  "                var candidates: [FallbackCandidate] = resolved.backupUrls.map {",
-                  "                    FallbackCandidate(url: $0, mimeType: resolved.mimeType, isSameStreamMirror: true)",
-                  "                }",
-                  "                if let fb = resolved.fallbackUrl, !fb.isEmpty, fb != resolved.url, !candidates.contains(where: { $0.url == fb }) {",
-                  "                    candidates.append(FallbackCandidate(url: fb, mimeType: \"audio/mp4a-latm\", isSameStreamMirror: false))",
-                  "                }",
-                  "                let isAlreadyDurl = (resolved.qualityInfo[\"actualKind\"] as? String) == \"durl\"",
-                  "                self.stateLock.lock()",
-                  "                self.activeFallbackContext = PlaybackFallbackContext(",
-                  "                    loadId: loadId,",
-                  "                    bvid: bvid,",
-                  "                    cid: cid,",
-                  "                    trackId: currentTrackId,",
-                  "                    startPosition: startPosition,",
-                  "                    headers: headers,",
-                  "                    remainingCandidates: candidates,",
-                  "                    triedDurlFallback: isAlreadyDurl",
-                  "                )",
-                  "                self.stateLock.unlock()",
-                  "                self.loadAvPlayerItem(url: resolved.url, headers: headers, mimeType: resolved.mimeType, startPosition: startPosition, loadId: loadId)",
+                  "                startResolved(resolved, nil, -1)",
                 ].join("\n")
               );
             }
@@ -2594,6 +2923,167 @@ jobs:
               pm = pm.replace(
                 appVolGetterAnchor,
                 appVolGetterAnchor + "\n\n" + [
+                  "    private func stopFFmpegOnMain() {",
+                  "        if isUsingFFmpeg || activeFFmpegLoadId != 0 {",
+                  "            isUsingFFmpeg = false",
+                  "            activeFFmpegLoadId = 0",
+                  "            ffmpegPlayer.stop()",
+                  "        }",
+                  "    }",
+                  "",
+                  "    private func prefetchAdjacentTracks() {",
+                  "        stateLock.lock()",
+                  "        let queue = queueManager.getQueue()",
+                  "        let nextIdx = queueManager.getNextIndex(repeatMode: _repeatMode)",
+                  "        let prevIdx = queueManager.getPreviousIndex(repeatMode: _repeatMode)",
+                  "        var targets: [Track] = []",
+                  "        if let idx = nextIdx, idx >= 0 && idx < queue.count {",
+                  "            targets.append(queue[idx])",
+                  "        }",
+                  "        if let idx = prevIdx, idx >= 0 && idx < queue.count {",
+                  "            let t = queue[idx]",
+                  "            if !targets.contains(where: { $0.id == t.id }) {",
+                  "                targets.append(t)",
+                  "            }",
+                  "        }",
+                  "        stateLock.unlock()",
+                  "        if !targets.isEmpty {",
+                  "            OrpheusStreamPrefetcher.shared.prefetchTracks(targets)",
+                  "        }",
+                  "    }",
+                  "",
+                  "    private func loadPlaybackStream(",
+                  "        url: String,",
+                  "        headers: [String: String]?,",
+                  "        mimeType: String?,",
+                  "        prefetchedData: Data?,",
+                  "        totalLength: Int64,",
+                  "        startPosition: Double?,",
+                  "        loadId: UInt64",
+                  "    ) {",
+                  "        guard isLoadIdCurrent(loadId) else { return }",
+                  "        if OrpheusFFmpegPlayer.isAvailable,",
+                  "           let nsUrl = url.hasPrefix(\"/\") ? URL(fileURLWithPath: url) : URL(string: url) {",
+                  "            loadFFmpegStream(",
+                  "                url: nsUrl,",
+                  "                rawUrlString: url,",
+                  "                headers: headers,",
+                  "                mimeType: mimeType,",
+                  "                prefetchedData: prefetchedData,",
+                  "                totalLength: totalLength,",
+                  "                startPosition: startPosition,",
+                  "                loadId: loadId",
+                  "            )",
+                  "            return",
+                  "        }",
+                  "        loadAvPlayerItem(url: url, headers: headers, mimeType: mimeType, startPosition: startPosition, loadId: loadId)",
+                  "    }",
+                  "",
+                  "    private func loadFFmpegStream(",
+                  "        url: URL,",
+                  "        rawUrlString: String,",
+                  "        headers: [String: String]?,",
+                  "        mimeType: String?,",
+                  "        prefetchedData: Data?,",
+                  "        totalLength: Int64,",
+                  "        startPosition: Double?,",
+                  "        loadId: UInt64",
+                  "    ) {",
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self, self.isLoadIdCurrent(loadId) else { return }",
+                  "            self.setupAudioSession()",
+                  "            UIApplication.shared.beginReceivingRemoteControlEvents()",
+                  "            self.player.pause()",
+                  "            self.player.replaceCurrentItem(with: nil)",
+                  "            self.isUsingFFmpeg = true",
+                  "            self.activeFFmpegLoadId = loadId",
+                  "",
+                  "            self.stateLock.lock()",
+                  "            let rate = self.desiredPlaybackSpeed",
+                  "            let vol = self.desiredAppVolume",
+                  "            let hasFallback = (self.activeFallbackContext?.loadId == loadId) && (!(self.activeFallbackContext?.remainingCandidates.isEmpty ?? true) || !(self.activeFallbackContext?.triedDurlFallback ?? true))",
+                  "            self.stateLock.unlock()",
+                  "",
+                  "            self.ffmpegPlayer.onReady = { [weak self] info in",
+                  "                guard let self = self, self.isLoadIdCurrent(loadId), self.isUsingFFmpeg else { return }",
+                  "                self.cancelStartupWatchdogOnMain()",
+                  "                self.stateLock.lock()",
+                  "                if info.durationSeconds > 0 {",
+                  "                    self.cachedDuration = info.durationSeconds",
+                  "                }",
+                  "                self.pendingSeekTarget = nil",
+                  "                self.pendingInitialSeekPosition = nil",
+                  "                self.cachedIsPlaying = true",
+                  "                self.stateLock.unlock()",
+                  "                self.onPlaybackStateChanged?(.ready)",
+                  "                self.onIsPlayingChanged?(true)",
+                  "                self.notifyPositionUpdate()",
+                  "                self.updateNowPlayingInfo()",
+                  "                self.prefetchAdjacentTracks()",
+                  "            }",
+                  "",
+                  "            self.ffmpegPlayer.onPositionTick = { [weak self] in",
+                  "                guard let self = self, self.isLoadIdCurrent(loadId), self.isUsingFFmpeg else { return }",
+                  "                self.notifyPositionUpdate()",
+                  "            }",
+                  "",
+                  "            self.ffmpegPlayer.onEnded = { [weak self] in",
+                  "                guard let self = self, self.isLoadIdCurrent(loadId), self.isUsingFFmpeg else { return }",
+                  "                self.handleAutoAdvance()",
+                  "            }",
+                  "",
+                  "            self.ffmpegPlayer.onFailed = { [weak self] errorMsg in",
+                  "                guard let self = self, self.isLoadIdCurrent(loadId), self.isUsingFFmpeg else { return }",
+                  "                self.cancelStartupWatchdogOnMain()",
+                  "                self.stopFFmpegOnMain()",
+                  "                // 若命中的预取链接失效，清理该条预取缓存",
+                  "                self.stateLock.lock()",
+                  "                let ctx = self.activeFallbackContext",
+                  "                self.stateLock.unlock()",
+                  "                if let ctx = ctx, ctx.loadId == loadId {",
+                  "                    OrpheusStreamPrefetcher.shared.invalidate(bvid: ctx.bvid, cid: ctx.cid)",
+                  "                }",
+                  "                // 优先尝试同流切换 AVPlayer 兜底或走 CDN/音质降级链",
+                  "                if self.attemptPlaybackFallbackOnMain(isFormatError: false) {",
+                  "                    return",
+                  "                }",
+                  "                self.loadAvPlayerItem(url: rawUrlString, headers: headers, mimeType: mimeType, startPosition: startPosition, loadId: loadId)",
+                  "            }",
+                  "",
+                  "            if hasFallback {",
+                  "                self.scheduleFFmpegStartupWatchdog(loadId: loadId)",
+                  "            } else {",
+                  "                self.cancelStartupWatchdogOnMain()",
+                  "            }",
+                  "",
+                  "            self.ffmpegPlayer.load(",
+                  "                url: url,",
+                  "                headers: headers,",
+                  "                prefetchedData: prefetchedData,",
+                  "                totalLength: totalLength,",
+                  "                startPosition: startPosition,",
+                  "                rate: rate,",
+                  "                volume: vol",
+                  "            )",
+                  "        }",
+                  "    }",
+                  "",
+                  "    private func scheduleFFmpegStartupWatchdog(loadId: UInt64) {",
+                  "        performOnMain { [weak self] in",
+                  "            guard let self = self else { return }",
+                  "            self.cancelStartupWatchdogOnMain()",
+                  "            let work = DispatchWorkItem { [weak self] in",
+                  "                guard let self = self, self.isLoadIdCurrent(loadId), self.isUsingFFmpeg else { return }",
+                  "                if !self.ffmpegPlayer.isPlaying {",
+                  "                    self.stopFFmpegOnMain()",
+                  "                    _ = self.attemptPlaybackFallbackOnMain(isFormatError: false)",
+                  "                }",
+                  "            }",
+                  "            self.startupWatchdogWorkItem = work",
+                  "            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)",
+                  "        }",
+                  "    }",
+                  "",
                   "    private func cancelStartupWatchdogOnMain() {",
                   "        startupWatchdogWorkItem?.cancel()",
                   "        startupWatchdogWorkItem = nil",
@@ -2606,7 +3096,6 @@ jobs:
                   "            let work = DispatchWorkItem { [weak self, weak item] in",
                   "                guard let self = self, let item = item else { return }",
                   "                guard self.isLoadIdCurrent(loadId), self.player.currentItem === item else { return }",
-                  "                // 4.5s 后仍未进入 readyToPlay，说明当前 CDN 节点拥塞或慢响应，立即切到下一节点/渐进式 MP4",
                   "                if item.status != .readyToPlay {",
                   "                    _ = self.attemptPlaybackFallbackOnMain(isFormatError: false)",
                   "                }",
@@ -2623,7 +3112,6 @@ jobs:
                   "            stateLock.unlock()",
                   "            return false",
                   "        }",
-                  "        // 格式/容器错误无需重复尝试同流的其他 CDN 镜像，直接跳到低一档 AAC 或渐进式 MP4",
                   "        if isFormatError {",
                   "            ctx.remainingCandidates.removeAll { $0.isSameStreamMirror }",
                   "        }",
@@ -2632,7 +3120,7 @@ jobs:
                   "            activeFallbackContext = ctx",
                   "            stateLock.unlock()",
                   "            onPlaybackStateChanged?(.buffering)",
-                  "            loadAvPlayerItem(url: next.url, headers: ctx.headers, mimeType: next.mimeType, startPosition: ctx.startPosition, loadId: ctx.loadId)",
+                  "            loadPlaybackStream(url: next.url, headers: ctx.headers, mimeType: next.mimeType, prefetchedData: nil, totalLength: -1, startPosition: ctx.startPosition, loadId: ctx.loadId)",
                   "            return true",
                   "        }",
                   "        if !ctx.triedDurlFallback {",
@@ -2645,7 +3133,7 @@ jobs:
                   "                switch result {",
                   "                case .success(let mp4Url):",
                   "                    AudioQualityManager.shared.recordDurlFallback(url: mp4Url, trackId: ctx.trackId)",
-                  "                    self.loadAvPlayerItem(url: mp4Url, headers: ctx.headers, mimeType: nil, startPosition: ctx.startPosition, loadId: ctx.loadId)",
+                  "                    self.loadPlaybackStream(url: mp4Url, headers: ctx.headers, mimeType: nil, prefetchedData: nil, totalLength: -1, startPosition: ctx.startPosition, loadId: ctx.loadId)",
                   "                case .failure(let err):",
                   "                    AudioQualityManager.shared.recordError(err.localizedDescription)",
                   "                    self.performOnMain {",
@@ -2665,7 +3153,10 @@ jobs:
                   "",
                   "    func refreshAudioTapForCurrentItem() {",
                   "        performOnMain { [weak self] in",
-                  "            guard let self = self, let item = self.player.currentItem else { return }",
+                  "            guard let self = self else { return }",
+                  "            // FFmpeg 引擎内置直连 EqualizerDsp 与 AudioSpectrumAnalyzer，无需挂载 MTAudioProcessingTap",
+                  "            if self.isUsingFFmpeg { return }",
+                  "            guard let item = self.player.currentItem else { return }",
                   "            let needsTap = GeneralStorage.shared.isSpectrumVisualizerEnabled || EqualizerDsp.shared.isEnabled",
                   "            guard needsTap else {",
                   "                item.audioMix = nil",
@@ -2691,6 +3182,7 @@ jobs:
                   "    }",
                   "",
                   "    func reloadCurrentTrackForQualityChange() -> [String: Any] {",
+                  "        OrpheusStreamPrefetcher.shared.clearAll()",
                   "        let index = getCurrentIndex()",
                   "        guard index >= 0, let track = getCurrentTrack() else {",
                   "            return [\"status\": \"no_track\"]",
@@ -2706,7 +3198,7 @@ jobs:
               );
             }
             fs.writeFileSync(pmPath, pm, "utf8");
-            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 DASH 头部预取代理、4.5s 启动看门狗、智能静默降级兜底、均衡器 Tap 与热切换支持");
+            console.log("✅ 已为 OrpheusPlayerManager.swift 注入 FFmpeg 7.1 软解主引擎、相邻曲目 256KB 预取秒切歌与 AVPlayer 无缝兜底");
           '
           node -e '
             const fs = require("fs");
@@ -3548,6 +4040,87 @@ jobs:
           }
           EOF
 
+      - name: 🎧 恢复 FFmpeg 7.1.1 纯音频静态库缓存
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: packages/orpheus/ios/ffmpeg
+          key: ffmpeg-7.1.1-ios15-arm64-audio-v1
+      - name: 🛠️ 编译 FFmpeg 7.1.1 纯音频软解静态库（iOS arm64）
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          FFMPEG_VER="7.1.1"
+          OUT_DIR="$(pwd)/packages/orpheus/ios/ffmpeg"
+          WORK_DIR="$RUNNER_TEMP/ffmpeg-build"
+          rm -rf "$WORK_DIR" "$OUT_DIR"
+          mkdir -p "$WORK_DIR" "$OUT_DIR"
+          cd "$WORK_DIR"
+
+          echo "⬇️ 下载 FFmpeg ${FFMPEG_VER} 源码..."
+          if ! curl -fL --retry 5 --retry-delay 3 -o "ffmpeg.tar.xz" "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VER}.tar.xz"; then
+            echo "⚠️ 主源下载失败，切换 GitHub 镜像..."
+            curl -fL --retry 5 --retry-delay 3 -o "ffmpeg.tar.gz" "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VER}.tar.gz"
+            tar -xzf "ffmpeg.tar.gz"
+            cd "FFmpeg-n${FFMPEG_VER}"
+          else
+            tar -xJf "ffmpeg.tar.xz"
+            cd "ffmpeg-${FFMPEG_VER}"
+          fi
+
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          CC_PATH="$(xcrun --sdk iphoneos -f clang)"
+          AR_PATH="$(xcrun --sdk iphoneos -f ar)"
+          RANLIB_PATH="$(xcrun --sdk iphoneos -f ranlib)"
+          STRIP_PATH="$(xcrun --sdk iphoneos -f strip)"
+          CFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0 -O3"
+          LDFLAGS="-arch arm64 -isysroot ${SDK_PATH} -mios-version-min=15.0"
+
+          echo "⚙️ 配置极简纯音频 LGPL FFmpeg（AAC / FLAC / E-AC-3 / MP3 / Opus / Vorbis / ALAC / PCM）..."
+          ./configure \
+            --prefix="${OUT_DIR}" \
+            --enable-cross-compile \
+            --target-os=darwin \
+            --arch=arm64 \
+            --cc="${CC_PATH}" \
+            --ar="${AR_PATH}" \
+            --ranlib="${RANLIB_PATH}" \
+            --strip="${STRIP_PATH}" \
+            --sysroot="${SDK_PATH}" \
+            --extra-cflags="${CFLAGS}" \
+            --extra-ldflags="${LDFLAGS}" \
+            --enable-static \
+            --disable-shared \
+            --disable-programs \
+            --disable-doc \
+            --disable-debug \
+            --disable-autodetect \
+            --disable-network \
+            --disable-asm \
+            --disable-avdevice \
+            --disable-avfilter \
+            --disable-swscale \
+            --disable-postproc \
+            --disable-everything \
+            --enable-zlib \
+            --enable-protocol=file \
+            --enable-demuxer=mov,mp3,flac,ogg,wav,aac,matroska,flv,eac3,ac3,mpegts \
+            --enable-decoder=aac,aac_latm,flac,alac,mp3,mp3float,opus,vorbis,eac3,ac3,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_f32le \
+            --enable-parser=aac,aac_latm,flac,mpegaudio,opus,vorbis,ac3 \
+            --enable-swresample \
+            --enable-pic
+
+          NCPU="$(sysctl -n hw.ncpu || echo 4)"
+          echo "🔨 并行编译 FFmpeg (${NCPU} 线程)..."
+          make -j"${NCPU}"
+          make install
+          rm -rf "${OUT_DIR}/lib/pkgconfig" "${OUT_DIR}/share"
+          ls -lh "${OUT_DIR}/lib/"
+          test -f "${OUT_DIR}/lib/libavformat.a"
+          test -f "${OUT_DIR}/lib/libavcodec.a"
+          test -f "${OUT_DIR}/lib/libswresample.a"
+          test -f "${OUT_DIR}/lib/libavutil.a"
+          echo "✅ FFmpeg ${FFMPEG_VER} 纯音频静态库构建完成！"
       - name: 🍎 安装 CocoaPods 依赖 (iOS 15.0 源码编译)
         env:
           EXPO_USE_SOURCE: '1'

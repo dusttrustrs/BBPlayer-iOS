@@ -37,6 +37,8 @@ final class AudioQualityManager {
     private var lastErrorMessage: String? = nil
     private var errorCount: Int = 0
     private var isLocalPlayback: Bool = false
+    private var activeDecoderEngine: String = "avplayer"
+    private var activeFFmpegCodec: String? = nil
 
     var onAudioQualityChanged: (([String: Any]) -> Void)?
 
@@ -68,6 +70,27 @@ final class AudioQualityManager {
         if sampleRate > 0 { liveSampleRate = sampleRate }
         if channelCount > 0 { liveChannelCount = channelCount }
         lock.unlock()
+    }
+
+    func setActiveDecoderEngine(_ engine: String, codecName: String? = nil) {
+        lock.lock()
+        activeDecoderEngine = engine
+        activeFFmpegCodec = codecName
+        lock.unlock()
+    }
+
+    /// 当命中预取缓存秒切歌时直接应用已解析的音质信息，无需重复请求 playurl
+    func applyCachedStream(_ resolved: ResolvedStream, trackId: String?) {
+        lock.lock()
+        currentTrackId = trackId
+        currentQualityInfo = resolved.qualityInfo
+        currentSourceHost = resolved.host
+        currentMimeType = resolved.mimeType
+        currentCodecs = resolved.qualityInfo["codecs"] as? String
+        currentBitrateBps = (resolved.qualityInfo["bandwidth"] as? NSNumber)?.int64Value
+        isLocalPlayback = false
+        lock.unlock()
+        emitQuality(resolved.qualityInfo)
     }
 
     func recordLocalTrack(trackId: String, isDownloaded: Bool) {
@@ -165,7 +188,7 @@ final class AudioQualityManager {
     // MARK: - Bilibili Quality Stream Selection
 
     /// 解析 B 站 playurl JSON，按照用户偏好音质挑选最优流并自动降档
-    func selectStreamFromPlayUrlData(_ data: Data, trackId: String?) -> ResolvedStream? {
+    func selectStreamFromPlayUrlData(_ data: Data, trackId: String?, updateLiveState: Bool = true) -> ResolvedStream? {
         guard let root = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
               let code = root["code"] as? Int, code == 0,
               let payload = root["data"] as? [String: Any] else {
@@ -325,16 +348,18 @@ final class AudioQualityManager {
                 uniqueBackups.append(firstMirror)
             }
 
-            lock.lock()
-            currentTrackId = trackId
-            currentQualityInfo = info
-            currentSourceHost = host
-            currentMimeType = chosen.mime
-            currentCodecs = chosen.codecs
-            currentBitrateBps = chosen.bandwidth
-            isLocalPlayback = false
-            lock.unlock()
-            emitQuality(info)
+            if updateLiveState {
+                lock.lock()
+                currentTrackId = trackId
+                currentQualityInfo = info
+                currentSourceHost = host
+                currentMimeType = chosen.mime
+                currentCodecs = chosen.codecs
+                currentBitrateBps = chosen.bandwidth
+                isLocalPlayback = false
+                lock.unlock()
+                emitQuality(info)
+            }
 
             return ResolvedStream(
                 url: chosen.url,
@@ -359,16 +384,18 @@ final class AudioQualityManager {
                 "qualityBandwidths": bandwidthMap
             ]
             let host = URL(string: mp4Url)?.host ?? "bilivideo.com"
-            lock.lock()
-            currentTrackId = trackId
-            currentQualityInfo = info
-            currentSourceHost = host
-            currentMimeType = "audio/mp4a-latm"
-            currentCodecs = "mp4a.40.2"
-            currentBitrateBps = nil
-            isLocalPlayback = false
-            lock.unlock()
-            emitQuality(info)
+            if updateLiveState {
+                lock.lock()
+                currentTrackId = trackId
+                currentQualityInfo = info
+                currentSourceHost = host
+                currentMimeType = "audio/mp4a-latm"
+                currentCodecs = "mp4a.40.2"
+                currentBitrateBps = nil
+                isLocalPlayback = false
+                lock.unlock()
+                emitQuality(info)
+            }
 
             return ResolvedStream(
                 url: mp4Url,
@@ -457,6 +484,8 @@ final class AudioQualityManager {
         let local = isLocalPlayback
         let errCount = errorCount
         let lastErr = lastErrorMessage
+        let engine = activeDecoderEngine
+        let ffmpegCodec = activeFFmpegCodec
         lock.unlock()
 
         let fmtClock: (Double) -> String = { sec in
@@ -494,17 +523,29 @@ final class AudioQualityManager {
         let session = AVAudioSession.sharedInstance()
         let hwSampleRate = session.sampleRate > 0 ? Int(session.sampleRate) : Int(sampleRate)
 
+        let decoderName: String
         let decoderDetail: String
         let dolbyStatus: String
-        if mime.contains("eac3") {
-            decoderDetail = "系统解码器（Apple AudioToolbox E-AC-3 JOC），输出 \(channels) 声道 PCM"
-            dolbyStatus = "已保留（iOS 原生杜比全景声解码）"
-        } else if mime.contains("flac") {
-            decoderDetail = "系统解码器（Apple AudioToolbox FLAC），输出 \(channels) 声道无损 PCM"
-            dolbyStatus = "不是杜比音轨"
+        let outputMode: String
+        if engine == "ffmpeg" {
+            let codecLabel = (ffmpegCodec ?? codecs ?? "audio").uppercased()
+            decoderName = "FFmpeg 7.1 软解（libavcodec）"
+            decoderDetail = "FFmpeg 软解（\(codecLabel) → libswresample Float32 PCM），输出 \(channels) 声道"
+            dolbyStatus = mime.contains("eac3") ? "FFmpeg 软解 E-AC-3 下混立体声" : "不是杜比音轨"
+            outputMode = "PCM（AVAudioEngine / FFmpeg）"
         } else {
-            decoderDetail = "系统解码器（Apple AudioToolbox AAC），输出 \(channels) 声道 PCM"
-            dolbyStatus = "不是杜比音轨"
+            decoderName = "Apple CoreAudio AudioToolbox"
+            outputMode = "PCM（AVPlayer）"
+            if mime.contains("eac3") {
+                decoderDetail = "系统解码器（Apple AudioToolbox E-AC-3 JOC），输出 \(channels) 声道 PCM"
+                dolbyStatus = "已保留（iOS 原生杜比全景声解码）"
+            } else if mime.contains("flac") {
+                decoderDetail = "系统解码器（Apple AudioToolbox FLAC），输出 \(channels) 声道无损 PCM"
+                dolbyStatus = "不是杜比音轨"
+            } else {
+                decoderDetail = "系统解码器（Apple AudioToolbox AAC），输出 \(channels) 声道 PCM"
+                dolbyStatus = "不是杜比音轨"
+            }
         }
 
         return [
@@ -526,7 +567,7 @@ final class AudioQualityManager {
                 "title": "音频格式（解码器输入）",
                 "items": [
                     ["label": "MIME", "value": mime],
-                    ["label": "编解码器", "value": codecs ?? "—"],
+                    ["label": "编解码器", "value": ffmpegCodec ?? codecs ?? "—"],
                     ["label": "采样率", "value": "\(Int(sampleRate)) Hz"],
                     ["label": "声道数", "value": "\(channels)"],
                     ["label": "码率", "value": bitrateStr]
@@ -535,7 +576,7 @@ final class AudioQualityManager {
             [
                 "title": "解码器",
                 "items": [
-                    ["label": "解码器", "value": "Apple CoreAudio AudioToolbox"],
+                    ["label": "解码器", "value": decoderName],
                     ["label": "解码路径", "value": decoderDetail],
                     ["label": "杜比全景声", "value": dolbyStatus],
                     ["label": "解码器错误", "value": "\(errCount)"]
@@ -544,7 +585,7 @@ final class AudioQualityManager {
             [
                 "title": "音频输出（AudioTrack）",
                 "items": [
-                    ["label": "输出模式", "value": "PCM（AVPlayer）"],
+                    ["label": "输出模式", "value": outputMode],
                     ["label": "采样率", "value": "\(hwSampleRate) Hz"],
                     ["label": "输出设备", "value": routeDesc],
                     ["label": "欠载（underrun）次数", "value": "0"],
