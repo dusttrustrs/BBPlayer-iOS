@@ -266,7 +266,9 @@ export function SplitLyricsPlayer({
 	if (!currentTrack) return null
 
 	const isIPad = Math.min(width, height) >= 600
-	const isPhonePortrait = !isIPad && height >= width
+	const isPortrait = height >= width
+	const isIPadPortrait = isIPad && isPortrait
+	const isLargeIPadPortrait = isIPadPortrait && Math.min(width, height) >= 900
 	const isPhoneLandscape = !isIPad && width > height
 
 	const playModeIcon = shuffleMode
@@ -443,19 +445,36 @@ export function SplitLyricsPlayer({
 		</View>
 	)
 
-	// iPhone 竖屏分栏布局：顶部紧凑封面+歌曲信息，中部全宽沉浸歌词/评论，底部黄金比例操控区
-	if (isPhonePortrait) {
-		const padH = Math.max(insets.left, insets.right, 20)
-		const padBottom = Math.max(insets.bottom, 12)
+	// 竖屏分栏布局（iPhone 竖屏与 iPad 竖屏共用：顶部紧凑封面+歌曲信息，中部全宽沉浸歌词/评论，底部黄金比例操控区）
+	if (isPortrait) {
+		const padH = Math.max(
+			insets.left,
+			insets.right,
+			isLargeIPadPortrait ? 56 : isIPadPortrait ? 36 : 20,
+		)
+		const padBottom = Math.max(
+			insets.bottom,
+			isLargeIPadPortrait ? 24 : isIPadPortrait ? 18 : 12,
+		)
 		const showPhoneHalo = enableSpectrumVisualizer
-		const coverSize = showPhoneHalo
-			? height >= 840
-				? 54
-				: 48
-			: height >= 840
-				? 64
-				: 56
-		const coverSlotSize = showPhoneHalo ? coverSize + 28 : coverSize
+		const coverSize = isIPadPortrait
+			? showPhoneHalo
+				? isLargeIPadPortrait
+					? 78
+					: 68
+				: isLargeIPadPortrait
+					? 92
+					: 80
+			: showPhoneHalo
+				? height >= 840
+					? 54
+					: 48
+				: height >= 840
+					? 64
+					: 56
+		const coverSlotSize = showPhoneHalo
+			? coverSize + (isIPadPortrait ? 38 : 28)
+			: coverSize
 
 		return (
 			<Show if={playbackContextStore$.ready}>
@@ -466,10 +485,25 @@ export function SplitLyricsPlayer({
 							paddingHorizontal: padH,
 							paddingBottom: padBottom,
 						},
+						isIPadPortrait && {
+							width: '100%',
+							maxWidth: isLargeIPadPortrait ? 780 : 680,
+							alignSelf: 'center',
+						},
 					]}
 					testID='split-lyrics-player'
 				>
-					<Animated.View style={[styles.phonePortraitHeader, leftAnimStyle]}>
+					<Animated.View
+						style={[
+							styles.phonePortraitHeader,
+							isIPadPortrait && {
+								gap: 16,
+								paddingTop: 8,
+								paddingBottom: 14,
+							},
+							leftAnimStyle,
+						]}
+					>
 						<View
 							style={{
 								width: coverSlotSize,
@@ -481,7 +515,7 @@ export function SplitLyricsPlayer({
 							<TrackInfo
 								part='cover'
 								forceCircle
-								spectrumMaxBarHeight={10}
+								spectrumMaxBarHeight={isIPadPortrait ? 14 : 10}
 								coverMaxSize={coverSize}
 								onArtistPress={() => void 0}
 								onPressCover={() => void 0}
@@ -494,8 +528,13 @@ export function SplitLyricsPlayer({
 								onPress={() => setIsTitleExpanded((prev) => !prev)}
 							>
 								<Text
-									variant='titleMedium'
-									style={styles.trackTitle}
+									variant={isIPadPortrait ? 'titleLarge' : 'titleMedium'}
+									style={[
+										styles.trackTitle,
+										isLargeIPadPortrait && { fontSize: 24, lineHeight: 30 },
+										isIPadPortrait &&
+											!isLargeIPadPortrait && { fontSize: 21, lineHeight: 27 },
+									]}
 									numberOfLines={isTitleExpanded ? 2 : 1}
 									ellipsizeMode='tail'
 								>
@@ -514,8 +553,11 @@ export function SplitLyricsPlayer({
 									}
 								>
 									<Text
-										variant='bodySmall'
-										style={{ color: colors.onSurfaceVariant }}
+										variant={isIPadPortrait ? 'bodyMedium' : 'bodySmall'}
+										style={[
+											{ color: colors.onSurfaceVariant },
+											isLargeIPadPortrait && { fontSize: 16, lineHeight: 22 },
+										]}
 										numberOfLines={1}
 									>
 										{currentTrack.artist.name}
@@ -523,7 +565,12 @@ export function SplitLyricsPlayer({
 								</TouchableRipple>
 							)}
 						</View>
-						{renderActionButtons(36, 19)}
+						{isIPadPortrait
+							? renderActionButtons(
+									isLargeIPadPortrait ? 46 : 42,
+									isLargeIPadPortrait ? 23 : 21,
+								)
+							: renderActionButtons(36, 19)}
 					</Animated.View>
 
 					<Animated.View
@@ -533,19 +580,35 @@ export function SplitLyricsPlayer({
 					</Animated.View>
 
 					<Animated.View
-						style={[styles.phonePortraitBottomDeck, leftAnimStyle]}
+						style={[
+							styles.phonePortraitBottomDeck,
+							isIPadPortrait && {
+								paddingTop: 12,
+								gap: isLargeIPadPortrait ? 14 : 10,
+							},
+							leftAnimStyle,
+						]}
 					>
 						<View style={styles.sliderSection}>
 							<PlayerSlider fullWidth />
 						</View>
-						{renderTransportRow({
-							transportBtnSize: 38,
-							sideIconSize: 21,
-							mainSkipSize: 34,
-							mainPlaySize: 66,
-							mainControlsGap: 18,
-							compactSize: false,
-						})}
+						{isIPadPortrait
+							? renderTransportRow({
+									transportBtnSize: isLargeIPadPortrait ? 48 : 44,
+									sideIconSize: isLargeIPadPortrait ? 26 : 24,
+									mainSkipSize: isLargeIPadPortrait ? 46 : 40,
+									mainPlaySize: isLargeIPadPortrait ? 92 : 80,
+									mainControlsGap: isLargeIPadPortrait ? 44 : 32,
+									compactSize: false,
+								})
+							: renderTransportRow({
+									transportBtnSize: 38,
+									sideIconSize: 21,
+									mainSkipSize: 34,
+									mainPlaySize: 66,
+									mainControlsGap: 18,
+									compactSize: false,
+								})}
 						<View style={styles.phoneVolumeSection}>
 							<AppVolumeSlider />
 						</View>

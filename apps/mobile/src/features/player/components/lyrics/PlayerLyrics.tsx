@@ -316,10 +316,11 @@ const Lyrics = memo(function Lyrics({
 
 	if (!track) return null
 
+	const isPortraitSplit = splitMode && dimensions.height >= dimensions.width
 	const isPhonePortraitSplit =
-		splitMode &&
-		Math.min(dimensions.width, dimensions.height) < 600 &&
-		dimensions.height >= dimensions.width
+		isPortraitSplit && Math.min(dimensions.width, dimensions.height) < 600
+	const isIPadPortraitSplit =
+		isPortraitSplit && Math.min(dimensions.width, dimensions.height) >= 600
 	const showSourcePicker = splitMode || !isLandscape
 	const sourcePickerNode = showSourcePicker ? (
 		<LyricSourcePicker
@@ -335,15 +336,19 @@ const Lyrics = memo(function Lyrics({
 			onEditLyrics={handleEditLyrics}
 			onOpenOffsetMenu={handleOpenOffsetMenu}
 			bottomOffset={
-				isPhonePortraitSplit
-					? 4
+				isPortraitSplit
+					? isIPadPortraitSplit
+						? 8
+						: 4
 					: splitMode
 						? undefined
 						: portraitControlsPaddingBottom + 140
 			}
 			rightOffset={
-				isPhonePortraitSplit
-					? 0
+				isPortraitSplit
+					? isIPadPortraitSplit
+						? 4
+						: 0
 					: splitMode
 						? 12
 						: isTabletPortrait
@@ -504,6 +509,13 @@ const Lyrics = memo(function Lyrics({
 			paused={currentIndex !== 1}
 			color={isDarkLyricsSurface ? '#FFFFFF' : '#000000'}
 			blendMode={isDarkLyricsSurface ? 'plus' : 'normal'}
+			fontSize={
+				isIPadPortraitSplit
+					? Math.min(dimensions.width, dimensions.height) >= 900
+						? 40
+						: 35
+					: undefined
+			}
 			fadeTop={60}
 			fadeBottom={60}
 			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}

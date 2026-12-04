@@ -68,6 +68,7 @@ public class BBPlayerLyricsViewModule: Module {
             OrpheusKeyboardShortcutManager.shared.setEnabled(false)
             OrpheusKeyboardShortcutManager.shared.setGlobalEnabled(false)
             OrpheusKeyboardShortcutManager.shared.setHomeTabsEnabled(false)
+            OrpheusKeyboardShortcutManager.shared.setLibraryTabEnabled(false)
             OrpheusKeyboardShortcutManager.shared.setModalDismissKey(nil)
             OrpheusKeyboardShortcutManager.shared.setHandler(nil)
         }
@@ -97,6 +98,15 @@ public class BBPlayerLyricsViewModule: Module {
                 }
             }
             OrpheusKeyboardShortcutManager.shared.setHomeTabsEnabled(enabled)
+        }
+
+        Function("setLibraryTabKeyboardShortcutsEnabled") { (enabled: Bool) in
+            if enabled {
+                OrpheusKeyboardShortcutManager.shared.setHandler { [weak self] action in
+                    self?.sendEvent("onPlayerKeyboardShortcut", ["action": action])
+                }
+            }
+            OrpheusKeyboardShortcutManager.shared.setLibraryTabEnabled(enabled)
         }
 
         Function("setModalDismissShortcutKey") { (key: String?) in
