@@ -17,7 +17,8 @@ import {
 export function PodcastControls({ compact = false }: { compact?: boolean }) {
 	const { colors } = useTheme()
 	const { width, height } = useWindowDimensions()
-	const secondaryIconSize = width >= 600 && height > width ? 26 : 24
+	const shortSide = Math.min(width, height)
+	const secondaryIconSize = shortSide >= 900 ? 28 : shortSide >= 600 ? 26 : 24
 	const { speed, sleepEndTime } = usePlaybackOptions()
 	const [now, setNow] = useState(() => Date.now())
 	useEffect(() => {
@@ -59,7 +60,7 @@ export function PodcastControls({ compact = false }: { compact?: boolean }) {
 	]
 	return (
 		<View>
-			<View style={{ marginTop: compact ? 6 : 24 }}>
+			<View style={{ marginTop: compact ? 6 : shortSide >= 900 ? 20 : 24 }}>
 				<MainPlaybackControls
 					podcast
 					size={compact ? 'compact' : 'normal'}

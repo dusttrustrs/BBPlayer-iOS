@@ -1,4 +1,8 @@
-import { Orpheus, subscribeGlobalKeyboardShortcuts } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	setModalDismissShortcutKey,
+	subscribeGlobalKeyboardShortcuts,
+} from '@bbplayer/orpheus'
 import {
 	addEventListener as addNetInfoEventListener,
 	fetch as fetchNetInfo,
@@ -7,9 +11,9 @@ import * as Sentry from '@sentry/react-native'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import * as Application from 'expo-application'
 import { Observe, ObserveRoot } from 'expo-observe'
-import { router, Stack } from 'expo-router'
+import { router, Stack, useSegments } from 'expo-router'
 import * as Updates from 'expo-updates'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AppStateStatus } from 'react-native'
 import { AppState, Platform, StyleSheet, View } from 'react-native'
 import { hide as hideBootSplash } from 'react-native-bootsplash'
@@ -31,6 +35,7 @@ import {
 	shouldHideNowPlayingBar,
 } from '@/hooks/stores/nowPlayingBarStore'
 import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
+import { triggerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
 import { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import useAppStoreObj from '@/hooks/stores/useAppStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
@@ -53,6 +58,7 @@ import {
 } from '@/lib/services/updateTelemetry'
 import { playlistSyncWorker } from '@/lib/workers/PlaylistSyncWorker'
 import { ProjectScope } from '@/types/core/scope'
+import * as Haptics from '@/utils/haptics'
 import log, { cleanOldLogFiles, reportErrorToSentry } from '@/utils/log'
 import { storage } from '@/utils/mmkv'
 import { isActuallyOffline } from '@/utils/network'
@@ -60,6 +66,13 @@ import { isActuallyOffline } from '@/utils/network'
 import migrations from '../../drizzle/migrations'
 
 const logger = log.extend('UI.RootLayout')
+
+const MODAL_DISMISS_SHORTCUT_KEYS: Partial<Record<string, string>> = {
+	PlaybackSpeed: 't',
+	AddVideoToBilibiliFavorite: 'i',
+	UpdateTrackLocalPlaylists: 'o',
+	SongShare: 'p',
+}
 
 Observe.configure({
 	dispatchingEnabled: useAppStoreObj.getState().settings.enableDataCollection,
@@ -152,6 +165,18 @@ function runAppInit() {
 
 function RootLayout() {
 	const [isReady, setIsReady] = useState(false)
+	const [isForeground, setIsForeground] = useState(
+		AppState.currentState === 'active',
+	)
+	const segments = useSegments()
+	const segmentsRef = useRef(segments)
+	useEffect(() => {
+		segmentsRef.current = segments
+	}, [segments])
+
+	const topModal = useModalStore(
+		(state) => state.modals[state.modals.length - 1],
+	)
 	const enableIPadMode = useAppStoreObj(
 		(state) => state.settings.enableIPadMode ?? false,
 	)
@@ -189,7 +214,10 @@ function RootLayout() {
 		void logAppInfo()
 		reportUpdateActivity()
 
-		const subscription = AppState.addEventListener('change', onAppStateChange)
+		const subscription = AppState.addEventListener('change', (status) => {
+			onAppStateChange(status)
+			setIsForeground(status === 'active')
+		})
 		return () => subscription.remove()
 	}, [])
 
@@ -201,12 +229,78 @@ function RootLayout() {
 
 	useEffect(() => {
 		if (Platform.OS !== 'ios') return
-		let lastTriggeredAt = 0
+		const canDismiss =
+			isForeground &&
+			topModal !== undefined &&
+			topModal.options?.dismissible !== false
+		const dismissKey = canDismiss
+			? (MODAL_DISMISS_SHORTCUT_KEYS[topModal.key] ?? null)
+			: null
+		setModalDismissShortcutKey(dismissKey)
+		return () => {
+			setModalDismissShortcutKey(null)
+		}
+	}, [isForeground, topModal])
+
+	useEffect(() => {
+		if (Platform.OS !== 'ios') return
+		let lastBackAt = 0
+		let lastDismissModalAt = 0
+		let lastTogglePlayerAt = 0
 		return subscribeGlobalKeyboardShortcuts((action) => {
-			if (action !== 'navigateBack') return
 			const now = Date.now()
-			if (now - lastTriggeredAt < 220) return
-			lastTriggeredAt = now
+			if (action === 'dismissModal') {
+				if (now - lastDismissModalAt < 220) return
+				lastDismissModalAt = now
+				const modalStore = useModalStore.getState()
+				const currentTop = modalStore.modals[modalStore.modals.length - 1]
+				if (
+					!currentTop ||
+					!MODAL_DISMISS_SHORTCUT_KEYS[currentTop.key] ||
+					currentTop.options?.dismissible === false
+				) {
+					return
+				}
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				modalStore.closeTop()
+				return
+			}
+
+			if (action === 'togglePlayer') {
+				if (now - lastTogglePlayerAt < 250) return
+				lastTogglePlayerAt = now
+				const currentSegments = segmentsRef.current
+				if (currentSegments[0] === 'player') {
+					if (
+						useModalStore.getState().modals.length > 0 ||
+						useCommentImageViewerStore.getState().visible
+					) {
+						return
+					}
+					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+					if (!triggerPlayerForceDismiss() && router.canGoBack()) {
+						router.back()
+					}
+					return
+				}
+
+				const isBarVisible =
+					currentSegments[0] !== 'modal' &&
+					!nowPlayingBarStore$.hiddenScreenActive.peek() &&
+					!shouldHideNowPlayingBar(currentSegments.join('/')) &&
+					usePlayerStore.getState().internalTrack !== null &&
+					useModalStore.getState().modals.length === 0 &&
+					!usePlayerQueueSheetStore.getState().isOpen &&
+					!useCommentImageViewerStore.getState().visible
+				if (!isBarVisible) return
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				router.navigate('/player')
+				return
+			}
+
+			if (action !== 'navigateBack') return
+			if (now - lastBackAt < 220) return
+			lastBackAt = now
 
 			const imageViewer = useCommentImageViewerStore.getState()
 			if (imageViewer.visible) {

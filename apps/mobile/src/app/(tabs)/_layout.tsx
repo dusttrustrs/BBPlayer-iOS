@@ -1,3 +1,4 @@
+import { subscribeHomeTabsKeyboardShortcuts } from '@bbplayer/orpheus'
 import type {
 	BottomTabBarProps,
 	NativeBottomTabNavigationEventMap,
@@ -6,18 +7,22 @@ import type {
 import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation'
 import { useValue } from '@legendapp/state/react'
 import Icon from '@react-native-vector-icons/material-design-icons'
-import { withLayoutContext } from 'expo-router'
-import type {
-	ParamListBase,
-	TabNavigationState,
+import { router, useSegments, withLayoutContext } from 'expo-router'
+import {
+	TabActions,
+	type ParamListBase,
+	type TabNavigationState,
 } from 'expo-router/react-navigation'
-import { useCallback, useMemo } from 'react'
-import { useColorScheme } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AppState, Platform, useColorScheme } from 'react-native'
 import { useTheme } from 'react-native-paper'
 
 import { FloatingTabBar } from '@/components/navigation/FloatingTabBar'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
+import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
@@ -25,8 +30,17 @@ import {
 	getTabSavedBackground,
 	useExtractedBackgroundThemeColor,
 } from '@/lib/theme/tabBackgroundColor'
+import * as Haptics from '@/utils/haptics'
 
 const BottomTabNavigator = createNativeBottomTabNavigator().Navigator
+
+const HOME_TAB_ROUTES = ['index', 'library/[tab]', 'my'] as const
+const HOME_TAB_KEYS = ['search', 'library', 'my'] as const
+
+type TabNavigatorLike = {
+	dispatch: (action: ReturnType<typeof TabActions.jumpTo>) => void
+	getState?: () => { index?: number }
+}
 
 const Tabs = withLayoutContext<
 	NativeBottomTabNavigationOptions,
@@ -47,6 +61,73 @@ const profileIcon = Icon.getImageSourceSync('account', 24) as nonNullableIcon
 export default function TabLayout() {
 	const parentThemes = useTheme().colors
 	const colorScheme = useColorScheme()
+	const segments = useSegments()
+	const [isForeground, setIsForeground] = useState(
+		AppState.currentState === 'active',
+	)
+	const modalsCount = useModalStore((state) => state.modals.length)
+	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
+	const imageViewerVisible = useCommentImageViewerStore(
+		(state) => state.visible,
+	)
+	const tabNavRef = useRef<TabNavigatorLike | null>(null)
+
+	useEffect(() => {
+		const sub = AppState.addEventListener('change', (status) => {
+			setIsForeground(status === 'active')
+		})
+		return () => sub.remove()
+	}, [])
+
+	const homeTabShortcutsEnabled =
+		Platform.OS === 'ios' &&
+		segments[0] === '(tabs)' &&
+		isForeground &&
+		modalsCount === 0 &&
+		!queueOpen &&
+		!imageViewerVisible
+
+	useEffect(() => {
+		if (!homeTabShortcutsEnabled) return
+		let lastTriggeredAt = 0
+		return subscribeHomeTabsKeyboardShortcuts((action) => {
+			const now = Date.now()
+			if (now - lastTriggeredAt < 160) return
+			lastTriggeredAt = now
+
+			const stateIndex = tabNavRef.current?.getState?.()?.index
+			const fallbackIndex = HOME_TAB_KEYS.indexOf(
+				nowPlayingBarStore$.activeHomeTab.peek(),
+			)
+			const currentIndex =
+				typeof stateIndex === 'number' &&
+				stateIndex >= 0 &&
+				stateIndex < HOME_TAB_ROUTES.length
+					? stateIndex
+					: fallbackIndex >= 0
+						? fallbackIndex
+						: 0
+
+			const nextIndex =
+				action === 'prevHomeTab'
+					? Math.max(0, currentIndex - 1)
+					: Math.min(HOME_TAB_ROUTES.length - 1, currentIndex + 1)
+
+			if (nextIndex === currentIndex) return
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+
+			if (tabNavRef.current) {
+				tabNavRef.current.dispatch(
+					TabActions.jumpTo(HOME_TAB_ROUTES[nextIndex]),
+				)
+			} else {
+				router.navigate(
+					nextIndex === 0 ? '/' : nextIndex === 1 ? '/library/0' : '/my',
+				)
+			}
+		})
+	}, [homeTabShortcutsEnabled])
+
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
@@ -132,6 +213,11 @@ export default function TabLayout() {
 			screenOptions={{
 				sceneStyle: { backgroundColor: themes.background },
 			}}
+			screenListeners={({ navigation }) => ({
+				focus: () => {
+					tabNavRef.current = navigation as unknown as TabNavigatorLike
+				},
+			})}
 			disablePageAnimations
 			disableTintColor={!tabBarIconSilhouette && useAllSkinIcons}
 			iconSize={useAnySkinIcon ? 50 : undefined}

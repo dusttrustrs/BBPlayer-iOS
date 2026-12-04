@@ -17,7 +17,9 @@ export const LyricsControlOverlay = memo(function LyricsControlOverlay() {
 		return null
 	}
 
-	const isTabletPortrait = width >= 600 && !isLandscape
+	const shortSide = Math.min(width, height)
+	const isTabletPortrait = shortSide >= 600 && !isLandscape
+	const isLargeTabletPortrait = shortSide >= 900 && !isLandscape
 	const paddingBottom = Math.max(insets.bottom + 14, 24)
 	const overlayHeight = 148 + paddingBottom
 
@@ -36,12 +38,14 @@ export const LyricsControlOverlay = memo(function LyricsControlOverlay() {
 					styles.playerControls,
 					{ paddingBottom },
 					isTabletPortrait && {
-						maxWidth: Math.min(width - 96, 620),
+						maxWidth: isLargeTabletPortrait
+							? Math.min(width - 144, 680)
+							: Math.min(width - 96, 620),
 						alignSelf: 'center',
 					},
 				]}
 			>
-				<PlayerSlider />
+				<PlayerSlider fullWidth={isLargeTabletPortrait} />
 				<View style={styles.playbackButtonsWrapper}>
 					<MainPlaybackControls size='compact' />
 				</View>

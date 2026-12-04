@@ -4,9 +4,9 @@ on:
   workflow_dispatch: # 支持在 GitHub Actions 页面手动一键触发构建
     inputs:
       release_version:
-        description: '应用版本号（x.y.z，例如 1.3.1）'
+        description: '应用版本号（x.y.z，例如 1.3.2）'
         required: true
-        default: '1.3.1'
+        default: '1.3.2'
         type: string
   push:
     branches:
@@ -32,7 +32,7 @@ jobs:
     env:
       APP_VARIANT: production
       EXPO_NO_TELEMETRY: '1'
-      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.3.1' }}
+      RELEASE_VERSION: ${{ github.event.inputs.release_version || '1.3.2' }}
 
     steps:
       - name: 🏗️ 检出代码
@@ -3869,7 +3869,7 @@ jobs:
           const path = require("path");
           let releaseVersion = (process.env.RELEASE_VERSION || "").trim().replace(/^v/i, "").split("-")[0];
           if (!/^\d+\.\d+\.\d+$/.test(releaseVersion)) {
-            releaseVersion = "1.3.1";
+            releaseVersion = "1.3.2";
           }
           const iosRoot = path.resolve("ios");
           const walk = (dir, result = []) => {
@@ -3891,7 +3891,7 @@ jobs:
             updated = updated.replace(/IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;/g, `IPHONEOS_DEPLOYMENT_TARGET = 15.0;`);
             if (updated !== project) {
               fs.writeFileSync(projectPath, updated, "utf8");
-              projectCount++;
+              projectCount += 1;
             }
           }
           if (projectFiles.length === 0) throw new Error("Expo prebuild 后未找到 iOS .pbxproj");
@@ -3982,6 +3982,14 @@ jobs:
               execSync(`/usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "${plistPath}" 2>/dev/null || true`);
               console.log("✅ PlistBuddy: 已追加 UIBackgroundModes (audio 后台播放)");
             }
+            execSync(`/usr/libexec/PlistBuddy -c "Set :CFBundleDevelopmentRegion zh_CN" "${plistPath}" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleDevelopmentRegion string zh_CN" "${plistPath}"`);
+            execSync(`/usr/libexec/PlistBuddy -c "Set :CFBundleAllowMixedLocalizations true" "${plistPath}" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleAllowMixedLocalizations bool true" "${plistPath}"`);
+            execSync(`/usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" "${plistPath}" 2>/dev/null || true`);
+            execSync(`/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "${plistPath}"`);
+            execSync(`/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string zh_CN" "${plistPath}"`);
+            execSync(`/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:1 string zh-Hans" "${plistPath}"`);
+            execSync(`/usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:2 string en" "${plistPath}"`);
+            console.log("✅ PlistBuddy: 已设置 CFBundleDevelopmentRegion=zh_CN 与 CFBundleLocalizations=[zh_CN, zh-Hans, en]");
             content = fs.readFileSync(plistPath, "utf8");
             if (!content.includes("UIApplicationSceneManifest")) {
               const sceneManifestXml = "\t<key>UIApplicationSceneManifest</key>\n\t<dict>\n\t\t<key>UIApplicationSupportsMultipleScenes</key>\n\t\t<false/>\n\t\t<key>UISceneConfigurations</key>\n\t\t<dict>\n\t\t\t<key>UIWindowSceneSessionRoleApplication</key>\n\t\t\t<array>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>UISceneConfigurationName</key>\n\t\t\t\t\t<string>Default Configuration</string>\n\t\t\t\t\t<key>UISceneDelegateClassName</key>\n\t\t\t\t\t<string>EXExpoAppSceneDelegate</string>\n\t\t\t\t</dict>\n\t\t\t</array>\n\t\t</dict>\n\t</dict>\n</dict>\n</plist>";

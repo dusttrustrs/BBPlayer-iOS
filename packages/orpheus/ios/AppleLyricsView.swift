@@ -291,6 +291,9 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.delegate = self
         pan.cancelsTouchesInView = true
+        if #available(iOS 13.4, *) {
+            pan.allowedScrollTypesMask = .all
+        }
         return pan
     }()
 
@@ -627,8 +630,13 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
     public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === panGesture {
             let vel = panGesture.velocity(in: self)
-            // 仅在垂直滑动主导时接管，避免阻断播放器封面页与歌词页的水平左右滑动切换
-            return abs(vel.y) > abs(vel.x)
+            if abs(vel.y) > 0.01 || abs(vel.x) > 0.01 {
+                // 仅在垂直滑动主导时接管，避免阻断播放器封面页与歌词页的水平左右滑动切换
+                return abs(vel.y) > abs(vel.x)
+            }
+            // 触控板双指滚动初始事件 velocity 可能为 0，回退检查 translation
+            let trans = panGesture.translation(in: self)
+            return abs(trans.y) > abs(trans.x)
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
@@ -638,6 +646,11 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         case .began:
             clearPressedLine()
             layoutState.startDrag()
+            let initialTranslation = recognizer.translation(in: self)
+            if abs(initialTranslation.y) > 0.01 {
+                recognizer.setTranslation(.zero, in: self)
+                layoutState.dragBy(initialTranslation.y)
+            }
         case .changed:
             let translation = recognizer.translation(in: self)
             recognizer.setTranslation(.zero, in: self)

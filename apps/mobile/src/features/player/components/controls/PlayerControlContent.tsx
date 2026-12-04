@@ -129,13 +129,18 @@ export function MainPlaybackControls({
 	}, [debouncedIsPlaying, debouncedBuffering])
 
 	const { width, height } = useWindowDimensions()
-	const isTabletPortrait = width >= 600 && height > width
+	const shortSide = Math.min(width, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
 	const skipButtonSize =
-		skipSize ?? (size === 'compact' ? 40 : isTabletPortrait ? 54 : 46)
+		skipSize ??
+		(size === 'compact' ? 40 : isLargeTablet ? 58 : isTablet ? 54 : 46)
 	const playButtonSize =
-		playSize ?? (size === 'compact' ? 80 : isTabletPortrait ? 108 : 96)
+		playSize ??
+		(size === 'compact' ? 80 : isLargeTablet ? 114 : isTablet ? 108 : 96)
 	const gap =
-		gapOverride ?? (size === 'compact' ? 24 : isTabletPortrait ? 52 : 40)
+		gapOverride ??
+		(size === 'compact' ? 24 : isLargeTablet ? 58 : isTablet ? 52 : 40)
 	const podcastCustomSize =
 		skipSize !== undefined ? Math.round(skipSize * 1.15) : undefined
 
@@ -356,13 +361,16 @@ export function SecondaryPlaybackControls({
 	compact?: boolean
 }) {
 	const { width, height } = useWindowDimensions()
-	const isTabletPortrait = width >= 600 && height > width
+	const shortSide = Math.min(width, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
 	return (
 		<View
 			style={[
 				styles.secondaryControlsContainer,
 				compact && { marginTop: 2 },
-				isTabletPortrait && { gap: 48 },
+				!compact && isTablet && { gap: 48 },
+				!compact && isLargeTablet && { gap: 54, marginTop: 18 },
 			]}
 		>
 			{children}

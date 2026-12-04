@@ -13,11 +13,14 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     private let lock = NSLock()
     private var globalEnabledFlag: Bool = false
     private var playerEnabledFlag: Bool = false
+    private var homeTabsEnabledFlag: Bool = false
+    private var modalDismissKeyFlag: String? = nil
     private var shortcutHandler: ((String) -> Void)?
 
     @MainActor private var cachedGlobalCommands: [UIKeyCommand]?
     @MainActor private var cachedTextInputEscapeCommand: [UIKeyCommand]?
     @MainActor private var cachedPlayerCommands: [UIKeyCommand]?
+    @MainActor private var cachedHomeTabCommands: [UIKeyCommand]?
     @MainActor fileprivate weak var capturedFirstResponder: UIResponder?
     @MainActor private var isSwizzled: Bool = false
 
@@ -94,6 +97,39 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         }
     }
 
+    func setHomeTabsEnabled(_ enabled: Bool) {
+        lock.lock()
+        let changed = (homeTabsEnabledFlag != enabled)
+        homeTabsEnabledFlag = enabled
+        lock.unlock()
+
+        Task { @MainActor in
+            if enabled {
+                self.installSwizzleIfNeeded()
+            }
+            if changed {
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+    }
+
+    func setModalDismissKey(_ key: String?) {
+        let normalized: String? = (key?.isEmpty == false) ? key : nil
+        lock.lock()
+        let changed = (modalDismissKeyFlag != normalized)
+        modalDismissKeyFlag = normalized
+        lock.unlock()
+
+        Task { @MainActor in
+            if normalized != nil {
+                self.installSwizzleIfNeeded()
+            }
+            if changed {
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+    }
+
     var isGlobalEnabled: Bool {
         lock.lock()
         let value = globalEnabledFlag
@@ -108,11 +144,27 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         return value
     }
 
+    var isHomeTabsEnabled: Bool {
+        lock.lock()
+        let value = homeTabsEnabledFlag
+        lock.unlock()
+        return value
+    }
+
+    var activeModalDismissKey: String? {
+        lock.lock()
+        let value = modalDismissKeyFlag
+        lock.unlock()
+        return value
+    }
+
     @MainActor
     func activeKeyCommands() -> [UIKeyCommand] {
         let globalOn = isGlobalEnabled
         let playerOn = isEnabled
-        guard globalOn || playerOn else {
+        let homeTabsOn = isHomeTabsEnabled
+        let modalKey = activeModalDismissKey
+        guard globalOn || playerOn || homeTabsOn || modalKey != nil else {
             return []
         }
 
@@ -127,6 +179,12 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         }
         if playerOn {
             commands.append(contentsOf: playerKeyCommands())
+        } else if let modalKey = modalKey {
+            commands.append(contentsOf: buildCommands([
+                ("关闭弹窗", modalKey, [], "dismissModal"),
+            ]))
+        } else if homeTabsOn {
+            commands.append(contentsOf: homeTabKeyCommands())
         }
         return commands
     }
@@ -147,8 +205,12 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             return
         }
 
-        if action == "navigateBack" {
+        if action == "navigateBack" || action == "togglePlayer" {
             guard isGlobalEnabled else { return }
+        } else if action == "dismissModal" {
+            guard activeModalDismissKey != nil else { return }
+        } else if action == "prevHomeTab" || action == "nextHomeTab" {
+            guard isHomeTabsEnabled && !isEnabled && activeModalDismissKey == nil else { return }
         } else {
             guard isEnabled else { return }
         }
@@ -196,13 +258,27 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         if let cached = cachedGlobalCommands {
             return cached
         }
-        // 同时监听 Esc、英文反引号 "`" 以及中文拼音输入法下同键位的 "·" (U+00B7)
+        // 同时监听 Esc、英文反引号 "`" 以及中文拼音输入法下同键位的 "·" (U+00B7)，以及全局 M 打开/关闭播放器
         let commands = buildCommands([
             ("返回上一级", UIKeyCommand.inputEscape, [], "navigateBack"),
             ("返回上一级", "`", [], "navigateBack"),
             ("返回上一级", "·", [], "navigateBack"),
+            ("打开 / 关闭播放器", "m", [], "togglePlayer"),
         ])
         cachedGlobalCommands = commands
+        return commands
+    }
+
+    @MainActor
+    private func homeTabKeyCommands() -> [UIKeyCommand] {
+        if let cached = cachedHomeTabCommands {
+            return cached
+        }
+        let commands = buildCommands([
+            ("上一底栏标签", UIKeyCommand.inputLeftArrow, [], "prevHomeTab"),
+            ("下一底栏标签", UIKeyCommand.inputRightArrow, [], "nextHomeTab"),
+        ])
+        cachedHomeTabCommands = commands
         return commands
     }
 
@@ -227,7 +303,7 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("分享歌曲", "p", [], "shareTrack"),
             ("搜索歌词", "s", .alternate, "searchLyrics"),
             ("下载歌曲", "d", .alternate, "downloadTrack"),
-            ("调整倍速 / 确认时间轴偏移", "t", [], "playbackSpeed"),
+            ("调整倍速", "t", [], "playbackSpeed"),
             ("调整时间轴偏移", "y", [], "lyricsOffset"),
         ])
 

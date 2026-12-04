@@ -67,6 +67,8 @@ public class BBPlayerLyricsViewModule: Module {
         OnDestroy {
             OrpheusKeyboardShortcutManager.shared.setEnabled(false)
             OrpheusKeyboardShortcutManager.shared.setGlobalEnabled(false)
+            OrpheusKeyboardShortcutManager.shared.setHomeTabsEnabled(false)
+            OrpheusKeyboardShortcutManager.shared.setModalDismissKey(nil)
             OrpheusKeyboardShortcutManager.shared.setHandler(nil)
         }
 
@@ -86,6 +88,24 @@ public class BBPlayerLyricsViewModule: Module {
                 }
             }
             OrpheusKeyboardShortcutManager.shared.setGlobalEnabled(enabled)
+        }
+
+        Function("setHomeTabsKeyboardShortcutsEnabled") { (enabled: Bool) in
+            if enabled {
+                OrpheusKeyboardShortcutManager.shared.setHandler { [weak self] action in
+                    self?.sendEvent("onPlayerKeyboardShortcut", ["action": action])
+                }
+            }
+            OrpheusKeyboardShortcutManager.shared.setHomeTabsEnabled(enabled)
+        }
+
+        Function("setModalDismissShortcutKey") { (key: String?) in
+            if let key = key, !key.isEmpty {
+                OrpheusKeyboardShortcutManager.shared.setHandler { [weak self] action in
+                    self?.sendEvent("onPlayerKeyboardShortcut", ["action": action])
+                }
+            }
+            OrpheusKeyboardShortcutManager.shared.setModalDismissKey(key)
         }
 
         AsyncFunction("cropImage") { (uri: String, normX: Double, normY: Double, normW: Double, normH: Double) -> String? in

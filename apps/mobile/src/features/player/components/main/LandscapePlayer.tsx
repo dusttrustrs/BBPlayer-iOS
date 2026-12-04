@@ -43,6 +43,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
+import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
@@ -539,15 +540,30 @@ export function LandscapePlayer({
 	}))
 
 	if (!currentTrack) return null
-	const isTabletScreen = Math.min(width, height) >= 600
-	const padL = Math.max(insets.left, isTabletScreen ? 40 : 24)
-	const padR = Math.max(insets.right, isTabletScreen ? 40 : 24)
+	const shortSide = Math.min(width, height)
+	const isTabletScreen = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const padL = Math.max(
+		insets.left,
+		isLargeTablet ? 72 : isTabletScreen ? 44 : 24,
+	)
+	const padR = Math.max(
+		insets.right,
+		isLargeTablet ? 72 : isTabletScreen ? 44 : 24,
+	)
+	const colGap = isLargeTablet ? 64 : isTabletScreen ? 40 : 20
+	const leftFlex = isLargeTablet ? 0.48 : 0.44
+	const rightFlex = isLargeTablet ? 0.52 : 0.56
 
-	const availHeight = height - insets.top - 52 - Math.max(insets.bottom, 12)
-	const availWidth = (width - padL - padR - (isTabletScreen ? 44 : 28)) * 0.44
-	const maxCoverCap = isTabletScreen ? 430 : 340
+	const availHeight = height - insets.top - 56 - Math.max(insets.bottom, 16)
+	const availWidth = (width - padL - padR - colGap) * leftFlex
+	const maxCoverCap = isLargeTablet ? 500 : isTabletScreen ? 430 : 340
 	const coverSize = Math.floor(
-		Math.min(availWidth, availHeight * 0.92, maxCoverCap),
+		Math.min(
+			availWidth * (isLargeTablet ? 0.9 : 1),
+			availHeight * (isLargeTablet ? 0.72 : 0.92),
+			maxCoverCap,
+		),
 	)
 	const isPodcast = playbackContextStore$.context.mode.peek() === 'podcast'
 
@@ -560,7 +576,7 @@ export function LandscapePlayer({
 						paddingLeft: padL,
 						paddingRight: padR,
 						paddingBottom: Math.max(insets.bottom, 8),
-						gap: isTabletScreen ? 36 : 20,
+						gap: colGap,
 					},
 				]}
 			>
@@ -569,6 +585,7 @@ export function LandscapePlayer({
 					<View
 						style={[
 							styles.left,
+							{ flex: leftFlex },
 							{ overflow: isSwitchingTrack ? 'hidden' : 'visible' },
 						]}
 						onLayout={handleLeftLayout}
@@ -627,7 +644,7 @@ export function LandscapePlayer({
 				</GestureDetector>
 
 				{/* 右侧区域：开启卡片评论区时仅占据右侧区域；否则展示 主控制页 / 纯歌词页 */}
-				<Animated.View style={[styles.right, rightStyle]}>
+				<Animated.View style={[styles.right, { flex: rightFlex }, rightStyle]}>
 					{isCommentsOpen ? (
 						<PlayerCommentsCard
 							bvid={bvid}
@@ -656,7 +673,9 @@ export function LandscapePlayer({
 										<View
 											style={[
 												styles.rightMainBox,
-												isTabletScreen && styles.rightMainBoxTablet,
+												isLargeTablet
+													? styles.rightMainBoxLargeTablet
+													: isTabletScreen && styles.rightMainBoxTablet,
 											]}
 										>
 											<GestureDetector gesture={swipeTrackGesture}>
@@ -687,10 +706,14 @@ export function LandscapePlayer({
 													<View
 														style={[
 															styles.gap,
+															isLargeTablet && styles.gapLargeTablet,
 															height < 500 && styles.gapCompact,
 														]}
 													>
-														<PlayerSlider onDragStateChange={setIsScrubbing} />
+														<PlayerSlider
+															fullWidth={isTabletScreen}
+															onDragStateChange={setIsScrubbing}
+														/>
 													</View>
 													<PlayerControls
 														compact={height < 500}
@@ -698,6 +721,17 @@ export function LandscapePlayer({
 															void usePlayerQueueSheetStore.getState().open()
 														}}
 													/>
+													{isTabletScreen && height >= 500 && (
+														<View
+															style={
+																isLargeTablet
+																	? styles.volumeWrapLarge
+																	: styles.volumeWrapTablet
+															}
+														>
+															<AppVolumeSlider />
+														</View>
+													)}
 													{enableSwipeToOpenComments && (
 														<View style={styles.bottomPillArea}>
 															<View style={styles.bottomPill} />
@@ -794,17 +828,31 @@ const styles = StyleSheet.create({
 		maxWidth: 520,
 		alignSelf: 'center',
 	},
+	rightMainBoxLargeTablet: {
+		maxWidth: 560,
+		alignSelf: 'center',
+	},
 	gap: {
 		marginTop: 14,
 		marginBottom: 16,
+	},
+	gapLargeTablet: {
+		marginTop: 26,
+		marginBottom: 22,
 	},
 	gapCompact: {
 		marginTop: 4,
 		marginBottom: 6,
 	},
+	volumeWrapTablet: {
+		marginTop: 18,
+	},
+	volumeWrapLarge: {
+		marginTop: 26,
+	},
 	bottomPillArea: {
 		alignItems: 'center',
-		paddingTop: 8,
+		paddingTop: 10,
 		paddingBottom: 2,
 	},
 	bottomPill: {

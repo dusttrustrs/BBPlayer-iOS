@@ -1,4 +1,7 @@
-import type { Track as OrpheusTrack } from '@bbplayer/orpheus'
+import {
+	useSpectrumVisualizerEnabled,
+	type Track as OrpheusTrack,
+} from '@bbplayer/orpheus'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { type ComponentProps, memo } from 'react'
@@ -41,35 +44,67 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 	const colors = theme.colors
 	const isDark = useColorScheme() === 'dark'
 	const { height } = useWindowDimensions()
+	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 
 	if (!track) return null
 
 	const podcast = playbackContextStore$.context.mode.get() === 'podcast'
-	const isTabletPortrait = width >= 600 && height > width
-	const tabletContentMaxWidth = Math.min(width - 96, 620)
+	const shortSide = Math.min(width, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const isTabletPortrait = isTablet && height > width
+	const isLargeTabletPortrait = isLargeTablet && height > width
+	const tabletContentMaxWidth = isLargeTabletPortrait
+		? Math.min(width - 144, 680)
+		: Math.min(width - 96, 620)
 	const portraitAvailCoverHeight = Math.max(220, height - 460)
-	const coverSizeRect = isTabletPortrait
+	const largeAvailCoverHeight = Math.max(240, height - 540)
+	const coverSizeRect = isLargeTabletPortrait
+		? Math.floor(
+				Math.min(
+					tabletContentMaxWidth * 0.78,
+					largeAvailCoverHeight * 0.68,
+					520,
+				),
+			)
+		: isTabletPortrait
+			? Math.floor(
+					Math.min(
+						tabletContentMaxWidth * 0.72,
+						portraitAvailCoverHeight * 0.62,
+						420,
+					),
+				)
+			: Math.floor(Math.min(width - 80, portraitAvailCoverHeight))
+	const coverSizeCircle = isLargeTabletPortrait
 		? Math.floor(
 				Math.min(
 					tabletContentMaxWidth * 0.72,
-					portraitAvailCoverHeight * 0.62,
-					420,
+					largeAvailCoverHeight * 0.62,
+					480,
 				),
 			)
-		: Math.floor(Math.min(width - 80, portraitAvailCoverHeight))
-	const coverSizeCircle = isTabletPortrait
-		? Math.floor(
-				Math.min(
-					tabletContentMaxWidth * 0.66,
-					portraitAvailCoverHeight * 0.56,
-					380,
-				),
-			)
-		: Math.floor(Math.min(width - 120, portraitAvailCoverHeight - 24))
+		: isTabletPortrait
+			? Math.floor(
+					Math.min(
+						tabletContentMaxWidth * 0.66,
+						portraitAvailCoverHeight * 0.56,
+						380,
+					),
+				)
+			: Math.floor(Math.min(width - 120, portraitAvailCoverHeight - 24))
 	const coverSize = podcast ? coverSizeRect : coverSizeCircle
 	const coverRadius = podcast
 		? coverSizeRect * SQUIRCLE_RADIUS_RATIO
 		: coverSize / 2
+	const showSpectrum = !podcast && enableSpectrumVisualizer
+	const portraitSlotHeight = isLargeTabletPortrait
+		? showSpectrum
+			? Math.max(coverSize + 104, coverSizeRect + 44)
+			: coverSizeRect + 36
+		: showSpectrum
+			? Math.max(coverSize + 96, coverSizeRect + 48)
+			: coverSizeRect + 48
 	const rawCover = track.artwork ?? ''
 	const coverUri = resolveBilibiliImageUrl(
 		resolveTrackCover(track.id, rawCover) ?? rawCover,
@@ -83,20 +118,39 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 			: undefined
 
 	const durationStr = formatDurationToHHMMSS(Math.trunc(track.duration ?? 0))
-	const tabletColumnStyle = isTabletPortrait
+	const tabletColumnStyle = isLargeTabletPortrait
 		? {
 				width: '100%' as const,
 				maxWidth: tabletContentMaxWidth,
 				alignSelf: 'center' as const,
+				paddingHorizontal: 0,
 			}
-		: null
+		: isTabletPortrait
+			? {
+					width: '100%' as const,
+					maxWidth: tabletContentMaxWidth,
+					alignSelf: 'center' as const,
+				}
+			: null
+	const heartSize = isLargeTablet ? 28 : isTablet ? 26 : 24
+	const heartBoxSize = heartSize + 16
 
 	return (
-		<View style={styles.container}>
+		<View
+			style={[
+				styles.container,
+				isLargeTabletPortrait && styles.containerLargeTablet,
+			]}
+		>
 			{/* 与 PlayerMainTab trackInfoWrapper + TrackInfo 100% 像素级对齐 */}
-			<View style={styles.trackInfoWrapper}>
+			<View
+				style={[
+					styles.trackInfoWrapper,
+					isLargeTabletPortrait && styles.trackInfoWrapperLargeTablet,
+				]}
+			>
 				<View style={styles.trackInfoRoot}>
-					<View style={[styles.coverWrapper, { height: coverSizeRect + 48 }]}>
+					<View style={[styles.coverWrapper, { height: portraitSlotHeight }]}>
 						<Animated.View
 							style={[
 								{ width: coverSize, height: coverSize },
@@ -147,14 +201,31 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 						</Animated.View>
 					</View>
 
-					<View style={[styles.trackInfoContainer, tabletColumnStyle]}>
-						<View style={styles.trackTitleContainer}>
+					<View
+						style={[
+							styles.trackInfoContainer,
+							tabletColumnStyle,
+							isLargeTabletPortrait && { marginTop: 12 },
+						]}
+					>
+						<View
+							style={[
+								styles.trackTitleContainer,
+								isLargeTablet && { minHeight: 64 },
+								isTablet && !isLargeTablet && { minHeight: 58 },
+							]}
+						>
 							<View style={styles.trackTitleTextContainer}>
 								<Text
 									variant='titleLarge'
 									numberOfLines={1}
 									ellipsizeMode='tail'
-									style={styles.title}
+									style={[
+										styles.title,
+										isLargeTablet && { fontSize: 28, lineHeight: 36 },
+										isTablet &&
+											!isLargeTablet && { fontSize: 24, lineHeight: 32 },
+									]}
 								>
 									{track.title || '正在加载'}
 								</Text>
@@ -162,17 +233,35 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									<Text
 										variant='bodyMedium'
 										numberOfLines={1}
-										style={{ color: colors.onSurfaceVariant }}
+										style={[
+											{ color: colors.onSurfaceVariant },
+											isLargeTablet && {
+												fontSize: 17,
+												lineHeight: 24,
+												marginTop: 4,
+											},
+											isTablet &&
+												!isLargeTablet && {
+													fontSize: 15,
+													lineHeight: 22,
+													marginTop: 2,
+												},
+										]}
 									>
 										{track.artist}
 									</Text>
 								)}
 							</View>
 							{isBilibiliVideo && (
-								<View style={styles.heartPlaceholder}>
+								<View
+									style={[
+										styles.heartPlaceholder,
+										{ width: heartBoxSize, height: heartBoxSize },
+									]}
+								>
 									<Icon
 										source='heart-outline'
-										size={24}
+										size={heartSize}
 										color={colors.onSurfaceVariant}
 									/>
 								</View>
@@ -185,7 +274,11 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 			{/* 与 PlayerMainTab controlsContainer (PlayerSlider + PlayerControls + bottomPill) 100% 像素级等高 */}
 			<View
 				style={[
-					{ paddingBottom: Math.max(insets.bottom + 20, 20) },
+					{
+						paddingBottom: isLargeTabletPortrait
+							? Math.max(insets.bottom + 24, 32)
+							: Math.max(insets.bottom + 20, 20),
+					},
 					styles.controlsContainer,
 					tabletColumnStyle,
 				]}
@@ -193,10 +286,20 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 				{/* PlayerSlider 等高占位 */}
 				<View style={styles.sliderRoot}>
 					{podcast && <View style={styles.podcastChapterSpacer} />}
-					<View style={podcast ? styles.podcastSliderRow : styles.sliderBox}>
+					<View
+						style={
+							podcast
+								? styles.podcastSliderRow
+								: [styles.sliderBox, isLargeTabletPortrait && { width: '100%' }]
+						}
+					>
 						{podcast && <View style={styles.seekBtnBox} />}
 						<View
-							style={podcast ? styles.podcastSliderInner : styles.sliderInner}
+							style={
+								podcast || isLargeTabletPortrait
+									? styles.podcastSliderInner
+									: styles.sliderInner
+							}
 						>
 							<View
 								style={[
@@ -213,7 +316,12 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 						</View>
 						{podcast && <View style={styles.seekBtnBox} />}
 					</View>
-					<View style={styles.timeContainer}>
+					<View
+						style={[
+							styles.timeContainer,
+							(podcast || isLargeTabletPortrait) && { width: '100%' },
+						]}
+					>
 						<Text
 							variant='bodySmall'
 							style={[styles.timeText, { color: colors.onSurfaceVariant }]}
@@ -231,31 +339,47 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 
 				{/* PlayerControls 等高占位 */}
 				<View>
-					<View style={styles.mainControlsWrapper}>
+					<View
+						style={[
+							styles.mainControlsWrapper,
+							isLargeTablet && { marginTop: 20 },
+						]}
+					>
 						<View
-							style={[styles.mainControlsRow, isTabletPortrait && { gap: 52 }]}
+							style={[
+								styles.mainControlsRow,
+								isTablet && { gap: 52 },
+								isLargeTablet && { gap: 58 },
+							]}
 						>
 							<View
 								style={[
 									styles.skipBtnBox,
-									isTabletPortrait && { width: 54, height: 54 },
+									isTablet && { width: 54, height: 54 },
+									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
 								<Icon
 									source='skip-previous'
-									size={isTabletPortrait ? 36 : 32}
+									size={isLargeTablet ? 38 : isTablet ? 36 : 32}
 									color={colors.onSurfaceVariant}
 								/>
 							</View>
 							<View
 								style={[
 									styles.playBtnBox,
-									isTabletPortrait && { width: 108, height: 108 },
+									isTablet && { width: 108, height: 108 },
+									isLargeTablet && { width: 114, height: 114 },
 								]}
 							>
 								<View
 									style={[
 										styles.playBtnCircle,
+										isLargeTablet && {
+											width: 72,
+											height: 72,
+											borderRadius: 36,
+										},
 										{ backgroundColor: colors.primaryContainer },
 									]}
 								>
@@ -269,12 +393,13 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 							<View
 								style={[
 									styles.skipBtnBox,
-									isTabletPortrait && { width: 54, height: 54 },
+									isTablet && { width: 54, height: 54 },
+									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
 								<Icon
 									source='skip-next'
-									size={isTabletPortrait ? 36 : 32}
+									size={isLargeTablet ? 38 : isTablet ? 36 : 32}
 									color={colors.onSurfaceVariant}
 								/>
 							</View>
@@ -283,7 +408,8 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 					<View
 						style={[
 							styles.secondaryControlsRow,
-							isTabletPortrait && { gap: 48 },
+							isTablet && { gap: 48 },
+							isLargeTablet && { gap: 54, marginTop: 18 },
 						]}
 					>
 						{(podcast
@@ -306,13 +432,17 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 							>
 								<Icon
 									source={iconName}
-									size={isTabletPortrait ? 26 : 24}
+									size={isLargeTablet ? 28 : isTablet ? 26 : 24}
 									color={colors.onSurfaceVariant}
 								/>
 							</View>
 						))}
 					</View>
 				</View>
+
+				{isLargeTabletPortrait && (
+					<View style={styles.volumePlaceholderLargeTablet} />
+				)}
 
 				{enableSwipeToOpenComments && (
 					<View style={styles.bottomPillArea}>
@@ -329,9 +459,17 @@ const styles = StyleSheet.create({
 		flex: 1,
 		justifyContent: 'space-between',
 	},
+	containerLargeTablet: {
+		justifyContent: 'center',
+		paddingTop: 8,
+	},
 	trackInfoWrapper: {
 		flex: 1,
 		justifyContent: 'center',
+	},
+	trackInfoWrapperLargeTablet: {
+		flex: 0,
+		marginBottom: 28,
 	},
 	trackInfoRoot: {
 		position: 'relative',
@@ -473,6 +611,11 @@ const styles = StyleSheet.create({
 		margin: 6,
 		alignItems: 'center',
 		justifyContent: 'center',
+	},
+	volumePlaceholderLargeTablet: {
+		marginTop: 24,
+		marginBottom: 4,
+		height: 30,
 	},
 	bottomPillArea: {
 		alignItems: 'center',

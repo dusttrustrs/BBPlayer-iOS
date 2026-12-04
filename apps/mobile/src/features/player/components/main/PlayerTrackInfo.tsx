@@ -171,27 +171,50 @@ export function TrackInfo({
 
 	if (!currentTrack) return null
 
-	const isTabletPortrait = screenWidth >= 600 && screenHeight > screenWidth
-	const tabletContentMaxWidth = Math.min(screenWidth - 96, 620)
+	const shortSide = Math.min(screenWidth, screenHeight)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const isTabletPortrait = isTablet && screenHeight > screenWidth
+	const isLargeTabletPortrait = isLargeTablet && screenHeight > screenWidth
+	const tabletContentMaxWidth = isLargeTabletPortrait
+		? Math.min(screenWidth - 144, 680)
+		: Math.min(screenWidth - 96, 620)
 	const portraitAvailCoverHeight = Math.max(220, screenHeight - 460)
-	const coverSizeRect = isTabletPortrait
+	const largeAvailCoverHeight = Math.max(240, screenHeight - 540)
+	const coverSizeRect = isLargeTabletPortrait
+		? Math.floor(
+				Math.min(
+					tabletContentMaxWidth * 0.78,
+					largeAvailCoverHeight * 0.68,
+					520,
+				),
+			)
+		: isTabletPortrait
+			? Math.floor(
+					Math.min(
+						tabletContentMaxWidth * 0.72,
+						portraitAvailCoverHeight * 0.62,
+						420,
+					),
+				)
+			: Math.floor(Math.min(screenWidth - 80, portraitAvailCoverHeight))
+	const coverSizeCircle = isLargeTabletPortrait
 		? Math.floor(
 				Math.min(
 					tabletContentMaxWidth * 0.72,
-					portraitAvailCoverHeight * 0.62,
-					420,
+					largeAvailCoverHeight * 0.62,
+					480,
 				),
 			)
-		: Math.floor(Math.min(screenWidth - 80, portraitAvailCoverHeight))
-	const coverSizeCircle = isTabletPortrait
-		? Math.floor(
-				Math.min(
-					tabletContentMaxWidth * 0.66,
-					portraitAvailCoverHeight * 0.56,
-					380,
-				),
-			)
-		: Math.floor(Math.min(screenWidth - 120, portraitAvailCoverHeight - 24))
+		: isTabletPortrait
+			? Math.floor(
+					Math.min(
+						tabletContentMaxWidth * 0.66,
+						portraitAvailCoverHeight * 0.56,
+						380,
+					),
+				)
+			: Math.floor(Math.min(screenWidth - 120, portraitAvailCoverHeight - 24))
 
 	return (
 		<View
@@ -219,9 +242,13 @@ export function TrackInfo({
 							!hideSpectrum &&
 							(!podcast || forceCircle) &&
 							enableSpectrumVisualizer
-						const portraitSlotHeight = showSpectrum
-							? Math.max(coverSize + 96, coverSizeRect + 48)
-							: coverSizeRect + 48
+						const portraitSlotHeight = isLargeTabletPortrait
+							? showSpectrum
+								? Math.max(coverSize + 104, coverSizeRect + 44)
+								: coverSizeRect + 36
+							: showSpectrum
+								? Math.max(coverSize + 96, coverSizeRect + 48)
+								: coverSizeRect + 48
 						return (
 							<Pressable
 								style={[
@@ -350,23 +377,41 @@ export function TrackInfo({
 						styles.trackInfoContainer,
 						coverMaxSize !== undefined || part === 'info'
 							? { paddingHorizontal: 0 }
-							: isTabletPortrait
+							: isLargeTabletPortrait
 								? {
 										width: '100%',
 										maxWidth: tabletContentMaxWidth,
 										alignSelf: 'center',
+										paddingHorizontal: 0,
+										marginTop: 12,
 									}
-								: null,
+								: isTabletPortrait
+									? {
+											width: '100%',
+											maxWidth: tabletContentMaxWidth,
+											alignSelf: 'center',
+										}
+									: null,
 					]}
 				>
-					<View style={styles.trackTitleContainer}>
+					<View
+						style={[
+							styles.trackTitleContainer,
+							isLargeTablet && styles.trackTitleContainerLarge,
+							isTablet && !isLargeTablet && styles.trackTitleContainerTablet,
+						]}
+					>
 						<View style={styles.trackTitleTextContainer}>
 							<TouchableRipple
 								onPress={() => setIsTitleExpanded((expanded) => !expanded)}
 							>
 								<Text
 									variant='titleLarge'
-									style={styles.trackTitle}
+									style={[
+										styles.trackTitle,
+										isLargeTablet && styles.trackTitleLarge,
+										isTablet && !isLargeTablet && styles.trackTitleTablet,
+									]}
 									numberOfLines={isTitleExpanded ? undefined : 1}
 									ellipsizeMode='tail'
 								>
@@ -377,7 +422,11 @@ export function TrackInfo({
 								<TouchableRipple onPress={onArtistPress}>
 									<Text
 										variant='bodyMedium'
-										style={{ color: colors.onSurfaceVariant }}
+										style={[
+											{ color: colors.onSurfaceVariant },
+											isLargeTablet && styles.trackArtistLarge,
+											isTablet && !isLargeTablet && styles.trackArtistTablet,
+										]}
 										numberOfLines={1}
 									>
 										{currentTrack.artist.name}
@@ -393,7 +442,7 @@ export function TrackInfo({
 								/>
 								<IconButton
 									icon={isThumbUp ? 'heart' : 'heart-outline'}
-									size={24}
+									size={isLargeTablet ? 28 : isTablet ? 26 : 24}
 									iconColor={isThumbUp ? colors.error : colors.onSurfaceVariant}
 									onPress={onThumbUpPress}
 								/>
@@ -430,12 +479,36 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 		minHeight: 52,
 	},
+	trackTitleContainerTablet: {
+		minHeight: 58,
+	},
+	trackTitleContainerLarge: {
+		minHeight: 64,
+	},
 	trackTitleTextContainer: {
 		flex: 1,
 		marginRight: 8,
 	},
 	trackTitle: {
 		fontWeight: 'bold',
+	},
+	trackTitleTablet: {
+		fontSize: 24,
+		lineHeight: 32,
+	},
+	trackTitleLarge: {
+		fontSize: 28,
+		lineHeight: 36,
+	},
+	trackArtistTablet: {
+		fontSize: 15,
+		lineHeight: 22,
+		marginTop: 2,
+	},
+	trackArtistLarge: {
+		fontSize: 17,
+		lineHeight: 24,
+		marginTop: 4,
 	},
 	thumbUpButtonContainer: {
 		position: 'relative',

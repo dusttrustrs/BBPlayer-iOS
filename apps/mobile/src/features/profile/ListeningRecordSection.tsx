@@ -61,7 +61,7 @@ export default function ListeningRecordSection() {
 			<View style={styles.header}>
 				<Text
 					variant='titleMedium'
-					style={styles.bold}
+					style={[styles.bold, { color: colors.primary }]}
 				>
 					听歌记录
 				</Text>
