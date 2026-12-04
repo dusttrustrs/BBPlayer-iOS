@@ -1,7 +1,6 @@
 import {
 	Orpheus,
 	RepeatMode,
-	useIsPlaying,
 	useSpectrumVisualizerEnabled,
 } from '@bbplayer/orpheus'
 import { Computed, Show, useValue } from '@legendapp/state/react'
@@ -38,7 +37,6 @@ import { MainPlaybackControls } from '@/features/player/components/controls/Play
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
-import { HarmonicWaveVisualizer } from '@/features/player/components/visuals/SpectrumVisualizer'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -49,7 +47,6 @@ import {
 } from '@/hooks/player/usePlaybackOptions'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
-import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
@@ -81,11 +78,7 @@ export function SplitLyricsPlayer({
 	const { width, height } = useWindowDimensions()
 
 	const currentTrack = useCurrentTrack()
-	const isPlaying = useIsPlaying()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
-	const spectrumStyle = useAppStore((state) =>
-		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
-	)
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
@@ -454,17 +447,15 @@ export function SplitLyricsPlayer({
 	if (isPhonePortrait) {
 		const padH = Math.max(insets.left, insets.right, 20)
 		const padBottom = Math.max(insets.bottom, 12)
-		const showPhoneWave = enableSpectrumVisualizer && spectrumStyle === 'wave'
-		const showPhoneNativeHalo =
-			enableSpectrumVisualizer && spectrumStyle === 'native'
-		const coverSize = showPhoneNativeHalo
+		const showPhoneHalo = enableSpectrumVisualizer
+		const coverSize = showPhoneHalo
 			? height >= 840
 				? 54
 				: 48
 			: height >= 840
 				? 64
 				: 56
-		const coverSlotSize = showPhoneNativeHalo ? coverSize + 28 : coverSize
+		const coverSlotSize = showPhoneHalo ? coverSize + 28 : coverSize
 
 		return (
 			<Show if={playbackContextStore$.ready}>
@@ -490,7 +481,6 @@ export function SplitLyricsPlayer({
 							<TrackInfo
 								part='cover'
 								forceCircle
-								hideSpectrum={showPhoneWave}
 								spectrumMaxBarHeight={10}
 								coverMaxSize={coverSize}
 								onArtistPress={() => void 0}
@@ -545,20 +535,6 @@ export function SplitLyricsPlayer({
 					<Animated.View
 						style={[styles.phonePortraitBottomDeck, leftAnimStyle]}
 					>
-						{showPhoneWave && (
-							<View
-								pointerEvents='none'
-								style={styles.phoneWaveWrap}
-							>
-								<HarmonicWaveVisualizer
-									isPlaying={isPlaying}
-									color={colors.primary}
-									secondaryColor={colors.tertiary}
-									width={Math.max(180, width - padH * 2)}
-									height={30}
-								/>
-							</View>
-						)}
 						<View style={styles.sliderSection}>
 							<PlayerSlider fullWidth />
 						</View>
@@ -588,10 +564,7 @@ export function SplitLyricsPlayer({
 		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
 		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.44, 268), 348)
 		const availHeight = Math.max(260, height - insets.top - 52 - padBottom)
-		const showPhoneLandscapeWave =
-			enableSpectrumVisualizer && spectrumStyle === 'wave' && availHeight >= 300
-		const showPhoneLandscapeHalo =
-			enableSpectrumVisualizer && spectrumStyle === 'native'
+		const showPhoneLandscapeHalo = enableSpectrumVisualizer
 		const baseCoverSize = Math.floor(
 			Math.min(Math.max(availHeight * 0.28, 72), 96),
 		)
@@ -633,7 +606,6 @@ export function SplitLyricsPlayer({
 								<TrackInfo
 									part='cover'
 									forceCircle
-									hideSpectrum={!showPhoneLandscapeHalo}
 									spectrumMaxBarHeight={10}
 									coverMaxSize={coverSize}
 									onArtistPress={() => void 0}
@@ -680,21 +652,6 @@ export function SplitLyricsPlayer({
 								{renderActionButtons(32, 17)}
 							</View>
 						</View>
-
-						{showPhoneLandscapeWave && (
-							<View
-								pointerEvents='none'
-								style={styles.phoneWaveWrap}
-							>
-								<HarmonicWaveVisualizer
-									isPlaying={isPlaying}
-									color={colors.primary}
-									secondaryColor={colors.tertiary}
-									width={Math.max(180, leftColumnWidth - 12)}
-									height={24}
-								/>
-							</View>
-						)}
 
 						<View style={styles.phoneLandscapeControls}>
 							<View style={styles.sliderSection}>
@@ -798,7 +755,6 @@ export function SplitLyricsPlayer({
 					part='cover'
 					forceCircle
 					coverMaxSize={coverSize}
-					waveWidth={leftContentWidth}
 					spectrumVisibleHeight={Math.max(coverSize + 90, availHeight * 0.56)}
 					onArtistPress={() => void 0}
 					onPressCover={() => void 0}
@@ -1032,10 +988,6 @@ const styles = StyleSheet.create({
 		width: '100%',
 		paddingTop: 8,
 		gap: 8,
-	},
-	phoneWaveWrap: {
-		alignItems: 'center',
-		justifyContent: 'center',
 	},
 	phoneVolumeSection: {
 		width: '100%',
