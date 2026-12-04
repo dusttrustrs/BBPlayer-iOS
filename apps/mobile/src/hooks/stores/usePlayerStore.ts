@@ -5,6 +5,7 @@ import {
 } from '@bbplayer/orpheus'
 import { create } from 'zustand'
 
+import { ServiceError } from '@/lib/errors'
 import { trackService } from '@/lib/services/trackService'
 import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -13,6 +14,7 @@ import log from '@/utils/log'
 const logger = log.extend('Store.Player')
 let syncRevision = 0
 let initialized = false
+let clearingMissingTrackId: string | null = null
 
 interface PlayerState {
 	orpheusTrack: OrpheusTrack | null
@@ -72,6 +74,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 					return
 
 				if (result.isErr()) {
+					if (
+						result.error instanceof ServiceError &&
+						result.error.type === 'TrackNotFound'
+					) {
+						set({
+							orpheusTrack: null,
+							internalTrack: null,
+							currentIndex: -1,
+						})
+						if (clearingMissingTrackId !== currentTrack.id) {
+							clearingMissingTrackId = currentTrack.id
+							logger.warning(
+								'当前队列中的曲目在本地数据库中不存在，已自动清理失效播放队列',
+								{ trackId: currentTrack.id },
+							)
+							void Orpheus.clear()
+								.catch((e) => {
+									logger.warning('清理失效播放队列失败', { error: e })
+								})
+								.finally(() => {
+									if (clearingMissingTrackId === currentTrack.id) {
+										clearingMissingTrackId = null
+									}
+								})
+						}
+						return
+					}
 					set({ internalTrack: null })
 					toastAndLogError('读取当前曲目信息失败', result.error, 'Store.Player')
 					return

@@ -6,7 +6,7 @@ import {
 	type WebDavBackupConfig,
 } from '@/hooks/queries/backup'
 import { createBackup } from '@/lib/backup/export'
-import { restoreBackup } from '@/lib/backup/import'
+import { restoreBackup, type RestoreBackupSummary } from '@/lib/backup/import'
 import {
 	createMobileWebDavClient,
 	joinWebDavPath,
@@ -66,7 +66,9 @@ export function useCloudBackupMutation() {
 	})
 }
 
-export function useCloudRestoreMutation(onSuccess: () => void) {
+export function useCloudRestoreMutation(
+	onSuccess: (summary: RestoreBackupSummary) => void,
+) {
 	return useMutation({
 		mutationKey: ['webDavBackups', 'restore'],
 		mutationFn: async ({
@@ -81,7 +83,7 @@ export function useCloudRestoreMutation(onSuccess: () => void) {
 				'bbplayer-webdav-restore.bbplayer',
 			)
 			cacheFile.write(new Uint8Array(data))
-			await restoreBackup(cacheFile.uri)
+			return await restoreBackup(cacheFile.uri)
 		},
 		onSuccess,
 		onError: (error) =>
