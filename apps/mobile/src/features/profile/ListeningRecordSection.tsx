@@ -144,10 +144,16 @@ export default function ListeningRecordSection() {
 					]}
 					testID='listening-heatmap-collapse-button'
 				>
+					<Text
+						variant='titleSmall'
+						style={styles.heatmapTitle}
+					>
+						热力图
+					</Text>
 					<View style={styles.collapseIconAnchor}>
 						<Icon
 							source={isHeatmapCollapsed ? 'chevron-down' : 'chevron-up'}
-							size={22}
+							size={20}
 							color={colors.onSurfaceVariant}
 						/>
 					</View>
@@ -156,7 +162,7 @@ export default function ListeningRecordSection() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							展开热力图
+							展开
 						</Text>
 					) : null}
 				</Pressable>
@@ -243,15 +249,19 @@ const styles = StyleSheet.create({
 	collapseButton: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 6,
+		gap: 4,
 		minHeight: 24,
+	},
+	heatmapTitle: {
+		fontWeight: '600',
+		lineHeight: 20,
 	},
 	collapseButtonPressed: {
 		opacity: 0.6,
 	},
 	collapseIconAnchor: {
-		width: 24,
-		height: 24,
+		width: 22,
+		height: 22,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},

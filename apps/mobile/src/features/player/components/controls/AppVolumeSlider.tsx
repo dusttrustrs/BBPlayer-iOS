@@ -226,6 +226,7 @@ export const AppVolumeSlider = memo(function AppVolumeSlider({
 
 			<Text
 				variant='labelSmall'
+				numberOfLines={1}
 				style={[
 					styles.percentText,
 					{
@@ -268,7 +269,7 @@ const styles = StyleSheet.create({
 		borderRadius: 999,
 	},
 	percentText: {
-		width: 34,
+		minWidth: 38,
 		textAlign: 'right',
 		fontVariant: ['tabular-nums'],
 	},
