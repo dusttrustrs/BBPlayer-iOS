@@ -14,6 +14,7 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     private var globalEnabledFlag: Bool = false
     private var playerEnabledFlag: Bool = false
     private var homeTabsEnabledFlag: Bool = false
+    private var libraryTabEnabledFlag: Bool = false
     private var modalDismissKeyFlag: String? = nil
     private var shortcutHandler: ((String) -> Void)?
 
@@ -21,6 +22,7 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     @MainActor private var cachedTextInputEscapeCommand: [UIKeyCommand]?
     @MainActor private var cachedPlayerCommands: [UIKeyCommand]?
     @MainActor private var cachedHomeTabCommands: [UIKeyCommand]?
+    @MainActor private var cachedLibraryTabCommands: [UIKeyCommand]?
     @MainActor fileprivate weak var capturedFirstResponder: UIResponder?
     @MainActor private var isSwizzled: Bool = false
 
@@ -113,6 +115,22 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         }
     }
 
+    func setLibraryTabEnabled(_ enabled: Bool) {
+        lock.lock()
+        let changed = (libraryTabEnabledFlag != enabled)
+        libraryTabEnabledFlag = enabled
+        lock.unlock()
+
+        Task { @MainActor in
+            if enabled {
+                self.installSwizzleIfNeeded()
+            }
+            if changed {
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+    }
+
     func setModalDismissKey(_ key: String?) {
         let normalized: String? = (key?.isEmpty == false) ? key : nil
         lock.lock()
@@ -151,6 +169,13 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         return value
     }
 
+    var isLibraryTabEnabled: Bool {
+        lock.lock()
+        let value = libraryTabEnabledFlag
+        lock.unlock()
+        return value
+    }
+
     var activeModalDismissKey: String? {
         lock.lock()
         let value = modalDismissKeyFlag
@@ -163,8 +188,9 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         let globalOn = isGlobalEnabled
         let playerOn = isEnabled
         let homeTabsOn = isHomeTabsEnabled
+        let libraryTabOn = isLibraryTabEnabled
         let modalKey = activeModalDismissKey
-        guard globalOn || playerOn || homeTabsOn || modalKey != nil else {
+        guard globalOn || playerOn || homeTabsOn || libraryTabOn || modalKey != nil else {
             return []
         }
 
@@ -183,8 +209,13 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             commands.append(contentsOf: buildCommands([
                 ("关闭弹窗", modalKey, [], "dismissModal"),
             ]))
-        } else if homeTabsOn {
-            commands.append(contentsOf: homeTabKeyCommands())
+        } else {
+            if homeTabsOn {
+                commands.append(contentsOf: homeTabKeyCommands())
+            }
+            if libraryTabOn {
+                commands.append(contentsOf: libraryTabKeyCommands())
+            }
         }
         return commands
     }
@@ -211,6 +242,8 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             guard activeModalDismissKey != nil else { return }
         } else if action == "prevHomeTab" || action == "nextHomeTab" {
             guard isHomeTabsEnabled && !isEnabled && activeModalDismissKey == nil else { return }
+        } else if action == "nextLibraryTab" || action == "prevLibraryTab" {
+            guard isLibraryTabEnabled && !isEnabled && activeModalDismissKey == nil else { return }
         } else {
             guard isEnabled else { return }
         }
@@ -279,6 +312,19 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("下一底栏标签", UIKeyCommand.inputRightArrow, [], "nextHomeTab"),
         ])
         cachedHomeTabCommands = commands
+        return commands
+    }
+
+    @MainActor
+    private func libraryTabKeyCommands() -> [UIKeyCommand] {
+        if let cached = cachedLibraryTabCommands {
+            return cached
+        }
+        let commands = buildCommands([
+            ("切换音乐库分类", "\t", [], "nextLibraryTab"),
+            ("切换上一音乐库分类", "\t", .shift, "prevLibraryTab"),
+        ])
+        cachedLibraryTabCommands = commands
         return commands
     }
 

@@ -1,8 +1,10 @@
+import { subscribeLibraryTabKeyboardShortcuts } from '@bbplayer/orpheus'
+import { useValue } from '@legendapp/state/react'
 import Icon from '@react-native-vector-icons/material-design-icons'
 import { useObserve } from 'expo-observe'
-import { useLocalSearchParams } from 'expo-router'
+import { useIsFocused, useLocalSearchParams, useSegments } from 'expo-router'
 import { useEffect, useState, useTransition } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { AppState, Platform, StyleSheet, View } from 'react-native'
 import { Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SceneMap, TabBar, TabView } from 'react-native-tab-view'
@@ -15,9 +17,14 @@ import FavoriteFolderListComponent from '@/features/library/favorite/FavoriteFol
 import LocalPlaylistListComponent from '@/features/library/local/LocalPlaylistList'
 import RecommendListComponent from '@/features/library/recommend/RecommendList'
 import { YearInReviewBanner } from '@/features/yearInReview/YearInReviewBanner'
+import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
+import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
+import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import { markPerfInteractive } from '@/lib/performance'
+import * as Haptics from '@/utils/haptics'
 
 const renderScene = SceneMap({
 	local: LocalPlaylistListComponent,
@@ -57,6 +64,24 @@ function LibraryContent() {
 	const headerForegroundColor = useSkinForegroundColor('library')
 	const { tab } = useLocalSearchParams<{ tab: string }>()
 	const { markInteractive } = useObserve()
+	const isFocused = useIsFocused()
+	const segments = useSegments()
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
+	const [isForeground, setIsForeground] = useState(
+		AppState.currentState === 'active',
+	)
+	const modalsCount = useModalStore((state) => state.modals.length)
+	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
+	const imageViewerVisible = useCommentImageViewerStore(
+		(state) => state.visible,
+	)
+
+	useEffect(() => {
+		const subscription = AppState.addEventListener('change', (status) => {
+			setIsForeground(status === 'active')
+		})
+		return () => subscription.remove()
+	}, [])
 
 	useEffect(() => {
 		markInteractive()
@@ -73,6 +98,34 @@ function LibraryContent() {
 			setIndex(numTab)
 		})
 	}, [tab, startTransition])
+
+	const libraryTabShortcutEnabled =
+		Platform.OS === 'ios' &&
+		isFocused &&
+		segments[0] === '(tabs)' &&
+		activeHomeTab === 'library' &&
+		isForeground &&
+		modalsCount === 0 &&
+		!queueOpen &&
+		!imageViewerVisible
+
+	useEffect(() => {
+		if (!libraryTabShortcutEnabled) return
+		let lastTriggeredAt = 0
+		return subscribeLibraryTabKeyboardShortcuts((action) => {
+			const now = Date.now()
+			if (now - lastTriggeredAt < 140) return
+			lastTriggeredAt = now
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+			startTransition(() => {
+				setIndex((prev) =>
+					action === 'prevLibraryTab'
+						? (prev - 1 + routes.length) % routes.length
+						: (prev + 1) % routes.length,
+				)
+			})
+		})
+	}, [libraryTabShortcutEnabled, startTransition])
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
