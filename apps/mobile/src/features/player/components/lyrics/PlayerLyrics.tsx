@@ -29,6 +29,7 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
 import { lyricsQueryKeys, useSmartFetchLyrics } from '@/hooks/queries/lyrics'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { queryClient } from '@/lib/config/queryClient'
 import lyricService from '@/lib/services/lyricService'
@@ -155,13 +156,12 @@ const Lyrics = memo(function Lyrics({
 	>('translation')
 
 	const [tempOffset, setTempOffset] = useState(0)
+	const tempOffsetRef = useRef(0)
 
 	useEffect(() => {
-		if (lyrics?.misc?.userOffset !== undefined) {
-			setTempOffset(lyrics.misc.userOffset)
-		} else {
-			setTempOffset(0)
-		}
+		const initialOffset = lyrics?.misc?.userOffset ?? 0
+		tempOffsetRef.current = initialOffset
+		setTempOffset(initialOffset)
 	}, [lyrics?.misc?.userOffset])
 
 	const offsetSharedValue = useSharedValue(0)
@@ -249,20 +249,23 @@ const Lyrics = memo(function Lyrics({
 	})
 
 	const handleChangeOffset = (delta: number) => {
-		setTempOffset((prev) => prev + delta)
+		const nextOffset = Number((tempOffsetRef.current + delta).toFixed(1))
+		tempOffsetRef.current = nextOffset
+		setTempOffset(nextOffset)
 	}
 
 	const handleCloseOffsetMenu = () => {
 		setOffsetMenuVisible(false)
 		if (!lyrics || !track) return
 
+		const offsetToSave = tempOffsetRef.current
 		requestAnimationFrame(async () => {
 			const currentLyrics = lyrics
 			const newLyrics = {
 				...currentLyrics,
 				misc: {
 					...currentLyrics.misc,
-					userOffset: tempOffset,
+					userOffset: offsetToSave,
 				},
 			}
 			queryClient.setQueryData(
@@ -279,9 +282,25 @@ const Lyrics = memo(function Lyrics({
 			}
 		})
 	}
+	const changeOffsetRef = useRef<(delta: number) => void>(() => void 0)
 	useEffect(() => {
+		changeOffsetRef.current = handleChangeOffset
 		closeOffsetMenuRef.current = handleCloseOffsetMenu
 	})
+
+	useEffect(() => {
+		if (!offsetMenuVisible) {
+			useLyricsOffsetKeyboardStore.getState().unregister()
+			return
+		}
+		useLyricsOffsetKeyboardStore.getState().register({
+			adjustOffset: (delta) => changeOffsetRef.current(delta),
+			confirmAndClose: () => closeOffsetMenuRef.current(),
+		})
+		return () => {
+			useLyricsOffsetKeyboardStore.getState().unregister()
+		}
+	}, [offsetMenuVisible])
 
 	const handleEditLyrics = () => {
 		if (!track || !lyrics) return

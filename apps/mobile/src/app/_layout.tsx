@@ -1,4 +1,4 @@
-import { Orpheus } from '@bbplayer/orpheus'
+import { Orpheus, subscribeGlobalKeyboardShortcuts } from '@bbplayer/orpheus'
 import {
 	addEventListener as addNetInfoEventListener,
 	fetch as fetchNetInfo,
@@ -33,6 +33,11 @@ import {
 import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
 import { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import useAppStoreObj from '@/hooks/stores/useAppStore'
+import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
+import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
+import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
+import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { initPlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import { initializeSentry } from '@/lib/config/sentry'
@@ -192,6 +197,51 @@ function RootLayout() {
 		runAppInit()
 		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-initialize-state, set-state-in-effect
 		setIsReady(true)
+	}, [])
+
+	useEffect(() => {
+		if (Platform.OS !== 'ios') return
+		let lastTriggeredAt = 0
+		return subscribeGlobalKeyboardShortcuts((action) => {
+			if (action !== 'navigateBack') return
+			const now = Date.now()
+			if (now - lastTriggeredAt < 220) return
+			lastTriggeredAt = now
+
+			const imageViewer = useCommentImageViewerStore.getState()
+			if (imageViewer.visible) {
+				imageViewer.close()
+				return
+			}
+
+			const modalStore = useModalStore.getState()
+			if (modalStore.modals.length > 0) {
+				modalStore.closeTop()
+				return
+			}
+
+			const offsetStore = useLyricsOffsetKeyboardStore.getState()
+			if (offsetStore.isOpen && offsetStore.confirmAndClose) {
+				offsetStore.confirmAndClose()
+				return
+			}
+
+			const commentsStore = usePlayerCommentsStore.getState()
+			if (commentsStore.isOpen) {
+				commentsStore.close()
+				return
+			}
+
+			const queueStore = usePlayerQueueSheetStore.getState()
+			if (queueStore.isOpen) {
+				void queueStore.close()
+				return
+			}
+
+			if (router.canGoBack()) {
+				router.back()
+			}
+		})
 	}, [])
 
 	useEffect(() => {

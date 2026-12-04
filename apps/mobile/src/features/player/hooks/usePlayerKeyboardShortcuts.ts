@@ -11,6 +11,7 @@ import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
+import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
@@ -212,6 +213,13 @@ export function usePlayerKeyboardShortcuts({
 				}
 
 				case 'prevTrack': {
+					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+					if (offsetCtrl.isOpen && offsetCtrl.adjustOffset) {
+						if (!allowAction('lyricsOffsetStep', 80)) return
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						offsetCtrl.adjustOffset(0.5)
+						return
+					}
 					if (!track || !allowAction('trackSwitch', 260)) return
 					seekBurstRef.current = null
 					state.onRequestTrackSwitch('prev')
@@ -219,9 +227,26 @@ export function usePlayerKeyboardShortcuts({
 				}
 
 				case 'nextTrack': {
+					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+					if (offsetCtrl.isOpen && offsetCtrl.adjustOffset) {
+						if (!allowAction('lyricsOffsetStep', 80)) return
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						offsetCtrl.adjustOffset(-0.5)
+						return
+					}
 					if (!track || !allowAction('trackSwitch', 260)) return
 					seekBurstRef.current = null
 					state.onRequestTrackSwitch('next')
+					return
+				}
+
+				case 'confirm': {
+					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+					if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
+						if (!allowAction('lyricsOffsetConfirm', 200)) return
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						offsetCtrl.confirmAndClose()
+					}
 					return
 				}
 
@@ -318,6 +343,13 @@ export function usePlayerKeyboardShortcuts({
 				}
 
 				case 'playbackSpeed': {
+					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+					if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
+						if (!allowAction('lyricsOffsetConfirm', 200)) return
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						offsetCtrl.confirmAndClose()
+						return
+					}
 					if (!allowAction('playbackSpeed', 250)) return
 					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 					useModalStore.getState().open('PlaybackSpeed', undefined)
@@ -325,6 +357,13 @@ export function usePlayerKeyboardShortcuts({
 				}
 
 				case 'lyricsOffset': {
+					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+					if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
+						if (!allowAction('lyricsOffsetConfirm', 200)) return
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						offsetCtrl.confirmAndClose()
+						return
+					}
 					if (!track || !allowAction('lyricsOffset', 220)) return
 					if (playbackContextStore$.context.mode.peek() === 'podcast') {
 						toast.show('播客模式不支持调整歌词时间轴偏移')

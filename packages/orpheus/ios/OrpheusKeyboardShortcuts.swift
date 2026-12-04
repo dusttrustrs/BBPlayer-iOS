@@ -1,20 +1,23 @@
 import ObjectiveC.runtime
 import UIKit
 
-/// Manages hardware keyboard shortcuts (e.g. iPad Magic Keyboard) on the Player screen.
+/// Manages hardware keyboard shortcuts (e.g. iPad Magic Keyboard) globally and on the Player screen.
 ///
 /// Uses a safe one-time swizzle on `UIApplication.keyCommands` so shortcuts work reliably
 /// across React Native screens, PagerViews, ScrollViews, and presented sheets (e.g. TrueSheet)
-/// without fighting `firstResponder`, while automatically yielding whenever any `UITextInput`
-/// is focused.
+/// without fighting `firstResponder`, while automatically yielding typing keys whenever any
+/// `UITextInput` is focused.
 final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     static let shared = OrpheusKeyboardShortcutManager()
 
     private let lock = NSLock()
-    private var enabledFlag: Bool = false
+    private var globalEnabledFlag: Bool = false
+    private var playerEnabledFlag: Bool = false
     private var shortcutHandler: ((String) -> Void)?
 
-    @MainActor private var cachedCommands: [UIKeyCommand]?
+    @MainActor private var cachedGlobalCommands: [UIKeyCommand]?
+    @MainActor private var cachedTextInputEscapeCommand: [UIKeyCommand]?
+    @MainActor private var cachedPlayerCommands: [UIKeyCommand]?
     @MainActor fileprivate weak var capturedFirstResponder: UIResponder?
     @MainActor private var isSwizzled: Bool = false
 
@@ -59,10 +62,10 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         lock.unlock()
     }
 
-    func setEnabled(_ enabled: Bool) {
+    func setGlobalEnabled(_ enabled: Bool) {
         lock.lock()
-        let changed = (enabledFlag != enabled)
-        enabledFlag = enabled
+        let changed = (globalEnabledFlag != enabled)
+        globalEnabledFlag = enabled
         lock.unlock()
 
         Task { @MainActor in
@@ -75,25 +78,80 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         }
     }
 
+    func setEnabled(_ enabled: Bool) {
+        lock.lock()
+        let changed = (playerEnabledFlag != enabled)
+        playerEnabledFlag = enabled
+        lock.unlock()
+
+        Task { @MainActor in
+            if enabled {
+                self.installSwizzleIfNeeded()
+            }
+            if changed {
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+    }
+
+    var isGlobalEnabled: Bool {
+        lock.lock()
+        let value = globalEnabledFlag
+        lock.unlock()
+        return value
+    }
+
     var isEnabled: Bool {
         lock.lock()
-        let value = enabledFlag
+        let value = playerEnabledFlag
         lock.unlock()
         return value
     }
 
     @MainActor
     func activeKeyCommands() -> [UIKeyCommand] {
-        guard isEnabled, !isTextInputActive() else {
+        let globalOn = isGlobalEnabled
+        let playerOn = isEnabled
+        guard globalOn || playerOn else {
             return []
         }
-        return playerKeyCommands()
+
+        if isTextInputActive() {
+            // 正在输入文字时不劫持字母/空格/符号/回车键，但允许 Esc 收起键盘
+            return globalOn ? textInputEscapeCommands() : []
+        }
+
+        var commands: [UIKeyCommand] = []
+        if globalOn {
+            commands.append(contentsOf: globalKeyCommands())
+        }
+        if playerOn {
+            commands.append(contentsOf: playerKeyCommands())
+        }
+        return commands
     }
 
     @MainActor
     func dispatch(command: UIKeyCommand) {
-        guard isEnabled, !isTextInputActive() else { return }
         guard let action = command.propertyList as? String, !action.isEmpty else { return }
+
+        if isTextInputActive() {
+            if action == "dismissTextInput" || (action == "navigateBack" && command.input == UIKeyCommand.inputEscape) {
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil,
+                    from: nil,
+                    for: nil
+                )
+            }
+            return
+        }
+
+        if action == "navigateBack" {
+            guard isGlobalEnabled else { return }
+        } else {
+            guard isEnabled else { return }
+        }
 
         lock.lock()
         let handler = shortcutHandler
@@ -102,31 +160,11 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     }
 
     @MainActor
-    private func playerKeyCommands() -> [UIKeyCommand] {
-        if let cached = cachedCommands {
-            return cached
-        }
-
-        let specs: [(title: String, input: String, modifiers: UIKeyModifierFlags, action: String)] = [
-            ("播放 / 暂停", " ", [], "playPause"),
-            ("后退进度", UIKeyCommand.inputLeftArrow, [], "seekBackward"),
-            ("前进进度", UIKeyCommand.inputRightArrow, [], "seekForward"),
-            ("上一首", UIKeyCommand.inputUpArrow, [], "prevTrack"),
-            ("下一首", UIKeyCommand.inputDownArrow, [], "nextTrack"),
-            ("打开 / 关闭评论区", "q", [], "toggleComments"),
-            ("打开 / 关闭播放列表", "w", [], "toggleQueue"),
-            ("点赞 / 取消点赞", "e", [], "toggleLike"),
-            ("添加到 B 站收藏夹", "i", [], "addToBilibiliFavorite"),
-            ("添加到本地播放列表", "o", [], "addToLocalPlaylist"),
-            ("分享歌曲", "p", [], "shareTrack"),
-            ("搜索歌词", "s", .alternate, "searchLyrics"),
-            ("下载歌曲", "d", .alternate, "downloadTrack"),
-            ("调整倍速", "t", [], "playbackSpeed"),
-            ("调整时间轴偏移", "y", [], "lyricsOffset"),
-        ]
-
+    private func buildCommands(
+        _ specs: [(title: String, input: String, modifiers: UIKeyModifierFlags, action: String)]
+    ) -> [UIKeyCommand] {
         let selector = #selector(UIApplication.bbplayer_handleKeyboardShortcut(_:))
-        let commands: [UIKeyCommand] = specs.map { spec in
+        return specs.map { spec in
             let cmd = UIKeyCommand(
                 title: spec.title,
                 action: selector,
@@ -139,8 +177,61 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             }
             return cmd
         }
+    }
 
-        cachedCommands = commands
+    @MainActor
+    private func textInputEscapeCommands() -> [UIKeyCommand] {
+        if let cached = cachedTextInputEscapeCommand {
+            return cached
+        }
+        let commands = buildCommands([
+            ("收起键盘", UIKeyCommand.inputEscape, [], "dismissTextInput"),
+        ])
+        cachedTextInputEscapeCommand = commands
+        return commands
+    }
+
+    @MainActor
+    private func globalKeyCommands() -> [UIKeyCommand] {
+        if let cached = cachedGlobalCommands {
+            return cached
+        }
+        // 同时监听 Esc、英文反引号 "`" 以及中文拼音输入法下同键位的 "·" (U+00B7)
+        let commands = buildCommands([
+            ("返回上一级", UIKeyCommand.inputEscape, [], "navigateBack"),
+            ("返回上一级", "`", [], "navigateBack"),
+            ("返回上一级", "·", [], "navigateBack"),
+        ])
+        cachedGlobalCommands = commands
+        return commands
+    }
+
+    @MainActor
+    private func playerKeyCommands() -> [UIKeyCommand] {
+        if let cached = cachedPlayerCommands {
+            return cached
+        }
+
+        let commands = buildCommands([
+            ("播放 / 暂停", " ", [], "playPause"),
+            ("后退进度", UIKeyCommand.inputLeftArrow, [], "seekBackward"),
+            ("前进进度", UIKeyCommand.inputRightArrow, [], "seekForward"),
+            ("上一首 / 时间轴 +0.5s", UIKeyCommand.inputUpArrow, [], "prevTrack"),
+            ("下一首 / 时间轴 -0.5s", UIKeyCommand.inputDownArrow, [], "nextTrack"),
+            ("确认时间轴偏移", "\r", [], "confirm"),
+            ("打开 / 关闭评论区", "q", [], "toggleComments"),
+            ("打开 / 关闭播放列表", "w", [], "toggleQueue"),
+            ("点赞 / 取消点赞", "e", [], "toggleLike"),
+            ("添加到 B 站收藏夹", "i", [], "addToBilibiliFavorite"),
+            ("添加到本地播放列表", "o", [], "addToLocalPlaylist"),
+            ("分享歌曲", "p", [], "shareTrack"),
+            ("搜索歌词", "s", .alternate, "searchLyrics"),
+            ("下载歌曲", "d", .alternate, "downloadTrack"),
+            ("调整倍速 / 确认时间轴偏移", "t", [], "playbackSpeed"),
+            ("调整时间轴偏移", "y", [], "lyricsOffset"),
+        ])
+
+        cachedPlayerCommands = commands
         return commands
     }
 
@@ -173,11 +264,11 @@ private extension UIResponder {
 extension UIApplication {
     @objc var bbplayer_keyCommands: [UIKeyCommand]? {
         let base = self.bbplayer_keyCommands ?? []
-        let playerCommands = OrpheusKeyboardShortcutManager.shared.activeKeyCommands()
-        if playerCommands.isEmpty {
+        let shortcutCommands = OrpheusKeyboardShortcutManager.shared.activeKeyCommands()
+        if shortcutCommands.isEmpty {
             return base.isEmpty ? nil : base
         }
-        return base + playerCommands
+        return base + shortcutCommands
     }
 
     @objc func bbplayer_handleKeyboardShortcut(_ command: UIKeyCommand) {
