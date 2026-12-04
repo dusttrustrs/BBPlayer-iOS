@@ -40,6 +40,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
+import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -548,6 +549,12 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	})
 
 	if (!currentTrack) return null
+	const shortSide = Math.min(width, height)
+	const isTabletPortrait = shortSide >= 600 && !isLandscape
+	const isLargeTabletPortrait = shortSide >= 900 && !isLandscape
+	const tabletStageMaxWidth = isLargeTabletPortrait
+		? Math.min(width - 144, 680)
+		: Math.min(width - 96, 620)
 
 	// 横屏布局：左侧封面，右侧播放控制区域（评论区开启时卡片只占据右侧区域）
 	if (isLandscape) {
@@ -626,9 +633,20 @@ const PlayerMainTab = memo(function PlayerMainTab({
 				style={[styles.viewportWrapper, subtitlesHint.animatedStyle]}
 				onLayout={handleViewportLayout}
 			>
-				<Animated.View style={[styles.container, swipeAnimatedStyle]}>
+				<Animated.View
+					style={[
+						styles.container,
+						isLargeTabletPortrait && styles.containerLargeTablet,
+						swipeAnimatedStyle,
+					]}
+				>
 					<GestureDetector gesture={panGesture}>
-						<View style={styles.trackInfoWrapper}>
+						<View
+							style={[
+								styles.trackInfoWrapper,
+								isLargeTabletPortrait && styles.trackInfoWrapperLargeTablet,
+							]}
+						>
 							<TrackInfo
 								onArtistPress={() =>
 									currentTrack.artist?.remoteId
@@ -656,12 +674,15 @@ const PlayerMainTab = memo(function PlayerMainTab({
 							style={[
 								{ paddingBottom: Math.max(insets.bottom + 20, 20) },
 								styles.controlsContainer,
-								width >= 600 &&
-									height > width && {
-										width: '100%',
-										maxWidth: Math.min(width - 96, 620),
-										alignSelf: 'center',
-									},
+								isTabletPortrait && {
+									width: '100%',
+									maxWidth: tabletStageMaxWidth,
+									alignSelf: 'center',
+								},
+								isLargeTabletPortrait && {
+									paddingHorizontal: 0,
+									paddingBottom: Math.max(insets.bottom + 24, 32),
+								},
 							]}
 						>
 							{subtitlesHint.visible && (
@@ -683,13 +704,21 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									</Text>
 								</Animated.View>
 							)}
-							<PlayerSlider onDragStateChange={setIsDraggingSlider} />
+							<PlayerSlider
+								fullWidth={isLargeTabletPortrait}
+								onDragStateChange={setIsDraggingSlider}
+							/>
 							<PlayerControls
 								onOpenQueue={() => {
 									onPresent()
 									void usePlayerQueueSheetStore.getState().open()
 								}}
 							/>
+							{isLargeTabletPortrait && (
+								<View style={styles.volumeSliderLargeTablet}>
+									<AppVolumeSlider />
+								</View>
+							)}
 							{enableSwipeToOpenComments && (
 								<View style={styles.bottomPillArea}>
 									<View style={styles.bottomPill} />
@@ -753,9 +782,17 @@ const styles = StyleSheet.create({
 		flex: 1,
 		justifyContent: 'space-between',
 	},
+	containerLargeTablet: {
+		justifyContent: 'center',
+		paddingTop: 8,
+	},
 	trackInfoWrapper: {
 		flex: 1,
 		justifyContent: 'center',
+	},
+	trackInfoWrapperLargeTablet: {
+		flex: 0,
+		marginBottom: 28,
 	},
 	previewContainer: {
 		position: 'absolute',
@@ -764,6 +801,12 @@ const styles = StyleSheet.create({
 	},
 	controlsContainer: {
 		paddingHorizontal: 24,
+	},
+	volumeSliderLargeTablet: {
+		marginTop: 24,
+		marginBottom: 4,
+		height: 30,
+		justifyContent: 'center',
 	},
 	// 悬浮在控件区上方，出现和消失都不挤动布局。
 	subtitlesHint: {

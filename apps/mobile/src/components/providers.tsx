@@ -8,11 +8,22 @@ import * as Sentry from '@sentry/react-native'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef } from 'react'
-import { Appearance, StyleSheet, useColorScheme, View } from 'react-native'
+import {
+	Appearance,
+	Platform,
+	StyleSheet,
+	useColorScheme,
+	View,
+} from 'react-native'
 import { SystemBars } from 'react-native-edge-to-edge'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
-import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper'
+import {
+	MD3DarkTheme,
+	MD3LightTheme,
+	type MD3Theme,
+	PaperProvider,
+} from 'react-native-paper'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import RNShake from 'react-native-shake'
 
@@ -34,6 +45,24 @@ import { installPaperAppbarPatch } from '@/lib/ui/patchPaperAppbar'
 import { storage } from '@/utils/mmkv'
 
 installPaperAppbarPatch()
+
+// Paper 默认给 iOS 字体 token 写入 fontFamily: 'System'，会导致 RN Fabric 跳过系统字体快路径，
+// 使 SnowBoard Fonts Extension 这类系统字体挂载插件在应用内失效。
+function withoutIosSystemFontFamily(
+	fonts: MD3Theme['fonts'],
+): MD3Theme['fonts'] {
+	if (Platform.OS !== 'ios') return fonts
+	return Object.fromEntries(
+		Object.entries(fonts).map(([key, token]) => {
+			const nextToken = { ...token } as Partial<typeof token>
+			delete nextToken.fontFamily
+			return [key, nextToken]
+		}),
+	) as unknown as MD3Theme['fonts']
+}
+
+const lightPaperFonts = withoutIosSystemFontFamily(MD3LightTheme.fonts)
+const darkPaperFonts = withoutIosSystemFontFamily(MD3DarkTheme.fonts)
 
 function DevTools() {
 	useTanStackQueryDevTools(queryClient)
@@ -100,14 +129,20 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 	const paperTheme = useMemo(
 		() =>
 			pureWhiteBackground
-				? { ...MD3LightTheme, colors: buildPureWhitePaperColors() }
+				? {
+						...MD3LightTheme,
+						fonts: lightPaperFonts,
+						colors: buildPureWhitePaperColors(),
+					}
 				: colorScheme === 'dark'
 					? {
 							...MD3DarkTheme,
+							fonts: darkPaperFonts,
 							colors: buildMaterial3PaperColors(colorScheme),
 						}
 					: {
 							...MD3LightTheme,
+							fonts: lightPaperFonts,
 							colors: buildMaterial3PaperColors(colorScheme),
 						},
 		[colorScheme, pureWhiteBackground],

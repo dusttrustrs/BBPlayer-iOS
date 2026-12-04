@@ -344,12 +344,7 @@ export function usePlayerKeyboardShortcuts({
 
 				case 'playbackSpeed': {
 					const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
-					if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
-						if (!allowAction('lyricsOffsetConfirm', 200)) return
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						offsetCtrl.confirmAndClose()
-						return
-					}
+					if (offsetCtrl.isOpen) return
 					if (!allowAction('playbackSpeed', 250)) return
 					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 					useModalStore.getState().open('PlaybackSpeed', undefined)

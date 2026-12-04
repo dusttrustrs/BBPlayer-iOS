@@ -5,7 +5,12 @@ import { Platform, type ColorValue, type ViewProps } from 'react-native'
 export const isNativeLyricsViewSupported =
 	Platform.OS === 'ios' || Platform.OS === 'android'
 
-export type GlobalKeyboardShortcutAction = 'navigateBack'
+export type GlobalKeyboardShortcutAction =
+	| 'navigateBack'
+	| 'togglePlayer'
+	| 'dismissModal'
+
+export type HomeTabsKeyboardShortcutAction = 'prevHomeTab' | 'nextHomeTab'
 
 export type PlayerKeyboardShortcutAction =
 	| 'playPause'
@@ -25,6 +30,17 @@ export type PlayerKeyboardShortcutAction =
 	| 'playbackSpeed'
 	| 'lyricsOffset'
 
+const GLOBAL_KEYBOARD_ACTIONS = new Set<string>([
+	'navigateBack',
+	'togglePlayer',
+	'dismissModal',
+])
+
+const HOME_TABS_KEYBOARD_ACTIONS = new Set<string>([
+	'prevHomeTab',
+	'nextHomeTab',
+])
+
 interface LyricsNativeModuleShape {
 	cropImage?: (
 		uri: string,
@@ -35,6 +51,8 @@ interface LyricsNativeModuleShape {
 	) => Promise<string | null>
 	setPlayerKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setGlobalKeyboardShortcutsEnabled?: (enabled: boolean) => void
+	setHomeTabsKeyboardShortcutsEnabled?: (enabled: boolean) => void
+	setModalDismissShortcutKey?: (key: string | null) => void
 	addListener?: (
 		eventName: 'onPlayerKeyboardShortcut',
 		listener: (payload: { action?: string }) => void,
@@ -43,6 +61,7 @@ interface LyricsNativeModuleShape {
 
 let activeKeyboardShortcutSubscribers = 0
 let activeGlobalKeyboardShortcutSubscribers = 0
+let activeHomeTabsKeyboardShortcutSubscribers = 0
 
 export function subscribeGlobalKeyboardShortcuts(
 	listener: (action: GlobalKeyboardShortcutAction) => void,
@@ -68,8 +87,12 @@ export function subscribeGlobalKeyboardShortcuts(
 		const subscription = mod.addListener(
 			'onPlayerKeyboardShortcut',
 			(payload) => {
-				if (payload && payload.action === 'navigateBack') {
-					listener('navigateBack')
+				if (
+					payload &&
+					typeof payload.action === 'string' &&
+					GLOBAL_KEYBOARD_ACTIONS.has(payload.action)
+				) {
+					listener(payload.action as GlobalKeyboardShortcutAction)
 				}
 			},
 		)
@@ -93,6 +116,75 @@ export function subscribeGlobalKeyboardShortcuts(
 		}
 	} catch {
 		return () => void 0
+	}
+}
+
+export function subscribeHomeTabsKeyboardShortcuts(
+	listener: (action: HomeTabsKeyboardShortcutAction) => void,
+): () => void {
+	if (Platform.OS !== 'ios') {
+		return () => void 0
+	}
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (
+			typeof mod?.addListener !== 'function' ||
+			typeof mod?.setHomeTabsKeyboardShortcutsEnabled !== 'function'
+		) {
+			return () => void 0
+		}
+
+		activeHomeTabsKeyboardShortcutSubscribers += 1
+		if (activeHomeTabsKeyboardShortcutSubscribers === 1) {
+			mod.setHomeTabsKeyboardShortcutsEnabled(true)
+		}
+
+		const subscription = mod.addListener(
+			'onPlayerKeyboardShortcut',
+			(payload) => {
+				if (
+					payload &&
+					typeof payload.action === 'string' &&
+					HOME_TABS_KEYBOARD_ACTIONS.has(payload.action)
+				) {
+					listener(payload.action as HomeTabsKeyboardShortcutAction)
+				}
+			},
+		)
+
+		let cleanedUp = false
+		return () => {
+			if (cleanedUp) return
+			cleanedUp = true
+			subscription.remove()
+			activeHomeTabsKeyboardShortcutSubscribers = Math.max(
+				0,
+				activeHomeTabsKeyboardShortcutSubscribers - 1,
+			)
+			if (activeHomeTabsKeyboardShortcutSubscribers === 0) {
+				try {
+					mod.setHomeTabsKeyboardShortcutsEnabled?.(false)
+				} catch {
+					// ignore native teardown errors
+				}
+			}
+		}
+	} catch {
+		return () => void 0
+	}
+}
+
+export function setModalDismissShortcutKey(key: string | null): void {
+	if (Platform.OS !== 'ios') return
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (typeof mod?.setModalDismissShortcutKey === 'function') {
+			mod.setModalDismissShortcutKey(key)
+		}
+	} catch {
+		// ignore native bridge errors
 	}
 }
 
@@ -123,7 +215,8 @@ export function subscribePlayerKeyboardShortcuts(
 				if (
 					payload &&
 					typeof payload.action === 'string' &&
-					payload.action !== 'navigateBack'
+					!GLOBAL_KEYBOARD_ACTIONS.has(payload.action) &&
+					!HOME_TABS_KEYBOARD_ACTIONS.has(payload.action)
 				) {
 					listener(payload.action as PlayerKeyboardShortcutAction)
 				}

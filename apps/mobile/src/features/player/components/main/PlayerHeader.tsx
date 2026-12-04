@@ -1,5 +1,5 @@
 import { DownloadState } from '@bbplayer/orpheus'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Text } from 'react-native-paper'
 import Animated from 'react-native-reanimated'
 import type { SharedValue } from 'react-native-reanimated'
@@ -22,6 +22,7 @@ export function PlayerHeader({
 	scrollX?: SharedValue<number>
 }) {
 	const insets = useSafeAreaInsets()
+	const { width, height } = useWindowDimensions()
 	const currentTrack = useCurrentTrack()
 	const { data: downloadStatus } = useBatchDownloadStatus(
 		currentTrack?.uniqueKey ? [currentTrack.uniqueKey] : [],
@@ -35,8 +36,13 @@ export function PlayerHeader({
 
 	const { titleStyle, statusStyle } = usePlayerHeaderAnimation(index, scrollX)
 
-	const padLeft = Math.max(insets.left, 8) + 4
-	const padRight = Math.max(insets.right, 8) + 4
+	const shortSide = Math.min(width, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const baseInset = isLargeTablet ? 28 : isTablet ? 16 : 8
+	const padLeft = Math.max(insets.left, baseInset) + 4
+	const padRight = Math.max(insets.right, baseInset) + 4
+	const iconSize = isLargeTablet ? 26 : 24
 	const symmetricTitleInset = Math.max(padLeft, padRight) + 52
 
 	return (
@@ -51,7 +57,7 @@ export function PlayerHeader({
 		>
 			<IconButton
 				icon={index === 0 ? 'chevron-down' : 'chevron-left'}
-				size={24}
+				size={iconSize}
 				onPress={onBack}
 			/>
 			<View
@@ -91,7 +97,7 @@ export function PlayerHeader({
 			</View>
 			<IconButton
 				icon='dots-vertical'
-				size={24}
+				size={iconSize}
 				onPress={onMorePress}
 			/>
 		</View>

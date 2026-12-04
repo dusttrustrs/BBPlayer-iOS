@@ -320,6 +320,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 				googleServicesPlistRealPath,
 			),
 			infoPlist: {
+				CFBundleDevelopmentRegion: 'zh_CN',
+				CFBundleLocalizations: ['zh_CN', 'zh-Hans', 'en'],
+				CFBundleAllowMixedLocalizations: true,
 				UISupportedInterfaceOrientations: [
 					'UIInterfaceOrientationPortrait',
 					'UIInterfaceOrientationPortraitUpsideDown',

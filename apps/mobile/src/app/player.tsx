@@ -50,8 +50,10 @@ import {
 	playbackContextStore$,
 	playerSliderDragging$,
 } from '@/hooks/stores/playbackContextStore'
+import { registerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
+import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
@@ -252,6 +254,26 @@ export default function PlayerPage() {
 		dismissPlayer()
 	}
 
+	const forceDismissPendingRef = useRef(false)
+	const forceDismissPlayer = useCallback(() => {
+		const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
+		if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
+			offsetCtrl.confirmAndClose()
+		}
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+		if (usePlayerChaptersSheetStore.getState().isOpen) {
+			void usePlayerChaptersSheetStore.getState().close()
+		}
+		if (usePlayerQueueSheetStore.getState().isOpen) {
+			void usePlayerQueueSheetStore.getState().close()
+		}
+		setMenuVisible(false)
+		forceDismissPendingRef.current = true
+		setIsPreventingBack(false)
+	}, [])
+
 	useEffect(() => {
 		const subscription = AppState.addEventListener('change', (nextAppState) => {
 			setIsForeground(nextAppState === 'active')
@@ -425,6 +447,20 @@ export default function PlayerPage() {
 		}
 		handleDismiss()
 	})
+
+	useEffect(() => {
+		if (!isPreventingBack && forceDismissPendingRef.current) {
+			forceDismissPendingRef.current = false
+			if (router.canGoBack()) {
+				router.back()
+			}
+		}
+	}, [isPreventingBack])
+
+	useEffect(() => {
+		registerPlayerForceDismiss(forceDismissPlayer)
+		return () => registerPlayerForceDismiss(null)
+	}, [forceDismissPlayer])
 
 	const scrimEndVec = vec(0, height * 0.5)
 
