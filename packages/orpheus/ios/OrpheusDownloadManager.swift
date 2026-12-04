@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import ExpoModulesCore
 import MMKV
 
@@ -11,10 +12,17 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
     private var downloadTasks: [String: DownloadState] = [:] // Map taskID/url to state
     private var activeTasks: [String: URLSessionDownloadTask] = [:] // Map ID to task
     private var trackMap: [String: Track] = [:] // Map ID to Track metadata
+    private var downloadAudioOnly: Bool = true
     private var fallbackUrlsMap: [String: [String]] = [:] // Remaining CDN fallback URLs per track ID
     private var isBilibiliMap: [String: Bool] = [:] // Whether task needs Bilibili Referer/UA headers
     private var lastProgressNotifyAt: [String: TimeInterval] = [:]
     var onDownloadUpdated: ((DownloadTask) -> Void)?
+
+    func setDownloadAudioOnly(_ audioOnly: Bool) {
+        stateQueue.sync {
+            self.downloadAudioOnly = audioOnly
+        }
+    }
     
     override init() {
         super.init()
@@ -86,14 +94,14 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
         
         let rawCid = components.queryItems?.first(where: { $0.name == "cid" })?.value
         if let cid = rawCid, !cid.isEmpty, cid != "0" {
-            fetchAndDownloadBilibili(bvid: bvid, cid: cid, track: track)
+            fetchAndStartBilibiliDownload(bvid: bvid, cid: cid, track: track)
         } else {
             // 单 P 视频的内部 URI 不包含 cid，需先拉取分 P 列表获取默认 cid
             BilibiliApi.shared.getPageList(bvid: bvid) { [weak self] result in
                 DispatchQueue.main.async {
                     switch result {
                     case .success(let cidInt):
-                        self?.fetchAndDownloadBilibili(bvid: bvid, cid: String(cidInt), track: track)
+                        self?.fetchAndStartBilibiliDownload(bvid: bvid, cid: String(cidInt), track: track)
                     case .failure:
                         self?.markFailed(id: track.id, track: track)
                     }
@@ -102,7 +110,26 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    private func fetchAndDownloadBilibili(bvid: String, cid: String, track: Track) {
+    private func fetchAndStartBilibiliDownload(bvid: String, cid: String, track: Track) {
+        let isAudioOnly = stateQueue.sync { self.downloadAudioOnly }
+        if !isAudioOnly {
+            BilibiliApi.shared.getPlayUrl(bvid: bvid, cid: cid) { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    switch result {
+                    case .success(let realUrl):
+                        self.startDownload(urls: [realUrl], track: track, isBilibili: true)
+                    case .failure:
+                        self.fetchDashAudioAndDownload(bvid: bvid, cid: cid, track: track)
+                    }
+                }
+            }
+            return
+        }
+        fetchDashAudioAndDownload(bvid: bvid, cid: cid, track: track)
+    }
+
+    private func fetchDashAudioAndDownload(bvid: String, cid: String, track: Track) {
         // 优先走支持首选音质与多 CDN 候选列表的 DASH 解析接口，与播放链路完全对齐
         BilibiliApi.shared.getPlayUrlWithQuality(
             bvid: bvid,
@@ -469,12 +496,83 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
 
             try fileManager.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
             let dest = downloadsDir.appendingPathComponent("\(id).mp4")
-            
-            if fileManager.fileExists(atPath: dest.path) {
-                try fileManager.removeItem(at: dest)
+            let rawDest = downloadsDir.appendingPathComponent("\(id)_raw.mp4")
+            if fileManager.fileExists(atPath: rawDest.path) {
+                try? fileManager.removeItem(at: rawDest)
             }
-            try fileManager.moveItem(at: location, to: dest)
-            
+            try fileManager.moveItem(at: location, to: rawDest)
+
+            let isAudioOnly = stateQueue.sync { self.downloadAudioOnly }
+            if isAudioOnly {
+                let asset = AVURLAsset(url: rawDest)
+                let videoTracks = asset.tracks(withMediaType: .video)
+                let audioTracks = asset.tracks(withMediaType: .audio)
+
+                if !videoTracks.isEmpty && !audioTracks.isEmpty {
+                    let composition = AVMutableComposition()
+                    if let compositionAudioTrack = composition.addMutableTrack(
+                        withMediaType: .audio,
+                        preferredTrackID: kCMPersistentTrackID_Invalid
+                    ), let sourceAudioTrack = audioTracks.first {
+                        let timeRange = CMTimeRange(start: .zero, duration: asset.duration)
+                        try? compositionAudioTrack.insertTimeRange(timeRange, of: sourceAudioTrack, at: .zero)
+
+                        let exportDest = downloadsDir.appendingPathComponent("\(id)_export.m4a")
+                        if fileManager.fileExists(atPath: exportDest.path) {
+                            try? fileManager.removeItem(at: exportDest)
+                        }
+
+                        if let exportSession = AVAssetExportSession(
+                            asset: composition,
+                            presetName: AVAssetExportPresetAppleM4A
+                        ) {
+                            exportSession.outputURL = exportDest
+                            exportSession.outputFileType = .m4a
+                            let semaphore = DispatchSemaphore(value: 0)
+                            exportSession.exportAsynchronously {
+                                semaphore.signal()
+                            }
+                            _ = semaphore.wait(timeout: .now() + 30)
+
+                            if exportSession.status == .completed && fileManager.fileExists(atPath: exportDest.path) {
+                                if fileManager.fileExists(atPath: dest.path) {
+                                    try? fileManager.removeItem(at: dest)
+                                }
+                                try fileManager.moveItem(at: exportDest, to: dest)
+                                try? fileManager.removeItem(at: rawDest)
+                            } else {
+                                if fileManager.fileExists(atPath: dest.path) {
+                                    try? fileManager.removeItem(at: dest)
+                                }
+                                try fileManager.moveItem(at: rawDest, to: dest)
+                            }
+                        } else {
+                            if fileManager.fileExists(atPath: dest.path) {
+                                try? fileManager.removeItem(at: dest)
+                            }
+                            try fileManager.moveItem(at: rawDest, to: dest)
+                        }
+                    } else {
+                        if fileManager.fileExists(atPath: dest.path) {
+                            try? fileManager.removeItem(at: dest)
+                        }
+                        try fileManager.moveItem(at: rawDest, to: dest)
+                    }
+                } else {
+                    if fileManager.fileExists(atPath: dest.path) {
+                        try? fileManager.removeItem(at: dest)
+                    }
+                    try fileManager.moveItem(at: rawDest, to: dest)
+                }
+            } else {
+                if fileManager.fileExists(atPath: dest.path) {
+                    try? fileManager.removeItem(at: dest)
+                }
+                try fileManager.moveItem(at: rawDest, to: dest)
+            }
+
+            let finalSize = ((try? fileManager.attributesOfItem(atPath: dest.path)[.size]) as? NSNumber)?.int64Value ?? fileSize
+
             var track: Track?
             var isCurrent = false
             stateQueue.sync {
@@ -487,15 +585,33 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
                 saveTasksLocked()
                 track = trackMap[id]
             }
-            
+
             if isCurrent, let t = track {
+                // 同步副本到「文件」App 可见的 Documents/Music 目录
+                let musicDir = docs.appendingPathComponent("Music")
+                try? fileManager.createDirectory(at: musicDir, withIntermediateDirectories: true)
+                let safeTitle = (t.title ?? id)
+                    .replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: ":", with: "_")
+                    .replacingOccurrences(of: "\\", with: "_")
+                let safeArtist = t.artist?
+                    .replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: ":", with: "_")
+                    .replacingOccurrences(of: "\\", with: "_")
+                let cleanName = (safeArtist != nil && !safeArtist!.isEmpty)
+                    ? "\(safeArtist!) - \(safeTitle).m4a"
+                    : "\(safeTitle).m4a"
+                let musicDest = musicDir.appendingPathComponent(cleanName)
+                try? fileManager.removeItem(at: musicDest)
+                try? fileManager.copyItem(at: dest, to: musicDest)
+
                 notifyUpdate(
                     id: id,
                     state: .completed,
                     track: t,
                     percent: 1.0,
-                    bytesDownloaded: Double(fileSize),
-                    contentLength: Double(fileSize)
+                    bytesDownloaded: Double(finalSize),
+                    contentLength: Double(finalSize)
                 )
             }
         } catch {
