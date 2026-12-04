@@ -13,7 +13,13 @@ import {
 	StyleSheet,
 	View,
 } from 'react-native'
-import { Appbar, Text, TouchableRipple, useTheme } from 'react-native-paper'
+import {
+	Appbar,
+	Icon,
+	Text,
+	TouchableRipple,
+	useTheme,
+} from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { MenuView } from '@/components/common/FunctionalMenu'
@@ -205,10 +211,16 @@ export default function PlaybackSettingsPage() {
 								当前：{audioQualityLabel}（不可用时自动降档，下载同步生效）
 							</Text>
 						</View>
-						<IconButton
-							icon='chevron-right'
-							size={20}
-						/>
+						<View
+							pointerEvents='none'
+							style={styles.chevronIconWrap}
+						>
+							<Icon
+								source='chevron-right'
+								size={20}
+								color={colors.onSurfaceVariant}
+							/>
+						</View>
 					</View>
 				</TouchableRipple>
 				<TouchableRipple
@@ -228,10 +240,16 @@ export default function PlaybackSettingsPage() {
 									: '已关闭 · 内置 8 套预设，支持自定义 10 段调音'}
 							</Text>
 						</View>
-						<IconButton
-							icon='chevron-right'
-							size={20}
-						/>
+						<View
+							pointerEvents='none'
+							style={styles.chevronIconWrap}
+						>
+							<Icon
+								source='chevron-right'
+								size={20}
+								color={colors.onSurfaceVariant}
+							/>
+						</View>
 					</View>
 				</TouchableRipple>
 
@@ -580,5 +598,11 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
+	},
+	chevronIconWrap: {
+		width: 36,
+		height: 36,
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 })

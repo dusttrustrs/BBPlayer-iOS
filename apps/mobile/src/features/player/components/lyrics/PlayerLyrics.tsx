@@ -297,6 +297,10 @@ const Lyrics = memo(function Lyrics({
 
 	if (!track) return null
 
+	const isPhonePortraitSplit =
+		splitMode &&
+		Math.min(dimensions.width, dimensions.height) < 600 &&
+		dimensions.height >= dimensions.width
 	const showSourcePicker = splitMode || !isLandscape
 	const sourcePickerNode = showSourcePicker ? (
 		<LyricSourcePicker
@@ -311,18 +315,26 @@ const Lyrics = memo(function Lyrics({
 			}
 			onEditLyrics={handleEditLyrics}
 			onOpenOffsetMenu={handleOpenOffsetMenu}
-			bottomOffset={splitMode ? undefined : portraitControlsPaddingBottom + 140}
-			rightOffset={
-				splitMode
-					? 12
-					: isTabletPortrait
-						? Math.max(
-								(dimensions.width - Math.min(dimensions.width - 96, 620)) / 2,
-								24,
-							)
-						: 16
+			bottomOffset={
+				isPhonePortraitSplit
+					? 4
+					: splitMode
+						? undefined
+						: portraitControlsPaddingBottom + 140
 			}
-			compact={!splitMode && !isTabletPortrait}
+			rightOffset={
+				isPhonePortraitSplit
+					? 0
+					: splitMode
+						? 12
+						: isTabletPortrait
+							? Math.max(
+									(dimensions.width - Math.min(dimensions.width - 96, 620)) / 2,
+									24,
+								)
+							: 16
+			}
+			compact={isPhonePortraitSplit || (!splitMode && !isTabletPortrait)}
 		/>
 	) : null
 

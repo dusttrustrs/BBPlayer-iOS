@@ -560,16 +560,16 @@ export function SplitLyricsPlayer({
 		const padLeft = Math.max(insets.left, 16)
 		const padRight = Math.max(insets.right, 16)
 		const padBottom = Math.max(insets.bottom, 6)
-		const columnGap = 16
+		const columnGap = 18
 		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
-		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.44, 268), 348)
+		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.45, 286), 368)
 		const availHeight = Math.max(260, height - insets.top - 52 - padBottom)
 		const showPhoneLandscapeHalo = enableSpectrumVisualizer
 		const baseCoverSize = Math.floor(
-			Math.min(Math.max(availHeight * 0.28, 72), 96),
+			Math.min(Math.max(availHeight * 0.34, 86), 116),
 		)
 		const coverSize = showPhoneLandscapeHalo
-			? Math.max(60, baseCoverSize - 20)
+			? Math.max(74, baseCoverSize - 18)
 			: baseCoverSize
 		const coverSlotSize = showPhoneLandscapeHalo ? coverSize + 28 : coverSize
 
@@ -620,8 +620,11 @@ export function SplitLyricsPlayer({
 										onPress={() => setIsTitleExpanded((prev) => !prev)}
 									>
 										<Text
-											variant='titleMedium'
-											style={styles.trackTitle}
+											variant='titleLarge'
+											style={[
+												styles.trackTitle,
+												styles.phoneLandscapeTitleText,
+											]}
 											numberOfLines={isTitleExpanded ? 2 : 1}
 											ellipsizeMode='tail'
 										>
@@ -640,7 +643,7 @@ export function SplitLyricsPlayer({
 											}
 										>
 											<Text
-												variant='bodySmall'
+												variant='bodyMedium'
 												style={{ color: colors.onSurfaceVariant }}
 												numberOfLines={1}
 											>
@@ -649,7 +652,7 @@ export function SplitLyricsPlayer({
 										</TouchableRipple>
 									)}
 								</View>
-								{renderActionButtons(32, 17)}
+								{renderActionButtons(38, 20)}
 							</View>
 						</View>
 
@@ -658,12 +661,12 @@ export function SplitLyricsPlayer({
 								<PlayerSlider fullWidth />
 							</View>
 							{renderTransportRow({
-								transportBtnSize: 34,
-								sideIconSize: 19,
-								mainSkipSize: 28,
-								mainPlaySize: 54,
-								mainControlsGap: 12,
-								compactSize: true,
+								transportBtnSize: 38,
+								sideIconSize: 21,
+								mainSkipSize: 36,
+								mainPlaySize: 68,
+								mainControlsGap: 18,
+								compactSize: false,
 							})}
 							<View style={styles.phoneVolumeSection}>
 								<AppVolumeSlider />
@@ -997,18 +1000,22 @@ const styles = StyleSheet.create({
 		alignSelf: 'stretch',
 		justifyContent: 'space-between',
 		paddingVertical: 4,
-		gap: 6,
+		gap: 8,
 		zIndex: 2,
 	},
 	phoneLandscapeTopRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 12,
+		gap: 14,
 	},
 	phoneLandscapeMetaCol: {
 		flex: 1,
-		gap: 6,
+		gap: 8,
 		justifyContent: 'center',
+	},
+	phoneLandscapeTitleText: {
+		fontSize: 19,
+		lineHeight: 24,
 	},
 	phoneLandscapeControls: {
 		width: '100%',
