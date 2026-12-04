@@ -1,4 +1,9 @@
-import { Orpheus, RepeatMode } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	RepeatMode,
+	useIsPlaying,
+	useSpectrumVisualizerEnabled,
+} from '@bbplayer/orpheus'
 import { Computed, Show, useValue } from '@legendapp/state/react'
 import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
@@ -33,6 +38,7 @@ import { MainPlaybackControls } from '@/features/player/components/controls/Play
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
+import { HarmonicWaveVisualizer } from '@/features/player/components/visuals/SpectrumVisualizer'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -43,6 +49,7 @@ import {
 } from '@/hooks/player/usePlaybackOptions'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
@@ -74,6 +81,11 @@ export function SplitLyricsPlayer({
 	const { width, height } = useWindowDimensions()
 
 	const currentTrack = useCurrentTrack()
+	const isPlaying = useIsPlaying()
+	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
+	const spectrumStyle = useAppStore((state) =>
+		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
+	)
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
@@ -260,6 +272,457 @@ export function SplitLyricsPlayer({
 
 	if (!currentTrack) return null
 
+	const isIPad = Math.min(width, height) >= 600
+	const isPhonePortrait = !isIPad && height >= width
+	const isPhoneLandscape = !isIPad && width > height
+
+	const playModeIcon = shuffleMode
+		? 'shuffle-variant'
+		: repeatMode === RepeatMode.TRACK
+			? 'repeat-once'
+			: repeatMode === RepeatMode.QUEUE
+				? 'repeat'
+				: 'repeat-off'
+	const playModeActive = shuffleMode || repeatMode !== RepeatMode.OFF
+
+	const actionCircleBg = isDark
+		? 'rgba(255, 255, 255, 0.11)'
+		: 'rgba(0, 0, 0, 0.06)'
+	const primaryControlColor = isDark
+		? 'rgba(255, 255, 255, 0.96)'
+		: colors.onSurface
+	const secondaryControlColor = isDark
+		? 'rgba(255, 255, 255, 0.72)'
+		: colors.onSurfaceVariant
+
+	const renderLyricsOrComments = () =>
+		isCommentsOpen ? (
+			<PlayerCommentsCard
+				bvid={bvid}
+				isLandscape={true}
+			/>
+		) : (
+			<Computed>
+				{() =>
+					playbackContextStore$.context.mode.get() === 'podcast' ? (
+						<PodcastSubtitles
+							active={isFocused}
+							embedded
+						/>
+					) : (
+						<Lyrics
+							currentIndex={1}
+							splitMode
+							externalOpenOffsetSignal={externalOpenOffsetSignal}
+						/>
+					)
+				}
+			</Computed>
+		)
+
+	const renderActionButtons = (btnSize: number, iconSize: number) =>
+		isBilibiliVideo ? (
+			<View style={styles.actionButtonsCol}>
+				<View style={styles.thumbUpWrap}>
+					<SkinThumbUpBurst
+						skin={activeSkin}
+						playSignal={effectiveThumbUpBurstSignal}
+					/>
+					<Pressable
+						onPress={handleThumbUpPress}
+						style={({ pressed }) => [
+							styles.circleActionBtn,
+							{
+								width: btnSize,
+								height: btnSize,
+								borderRadius: btnSize / 2,
+								backgroundColor: actionCircleBg,
+								opacity: pressed ? 0.72 : 1,
+							},
+						]}
+						accessibilityRole='button'
+						accessibilityLabel={isThumbUp ? '取消点赞' : '点赞'}
+					>
+						<Icon
+							source={isThumbUp ? 'heart' : 'heart-outline'}
+							size={iconSize}
+							color={isThumbUp ? colors.error : primaryControlColor}
+						/>
+					</Pressable>
+				</View>
+				<Pressable
+					onPress={handleToggleComments}
+					style={({ pressed }) => [
+						styles.circleActionBtn,
+						{
+							width: btnSize,
+							height: btnSize,
+							borderRadius: btnSize / 2,
+							backgroundColor: isCommentsOpen
+								? colors.primaryContainer
+								: actionCircleBg,
+							opacity: pressed ? 0.72 : 1,
+						},
+					]}
+					accessibilityRole='button'
+					accessibilityLabel='评论'
+				>
+					<Icon
+						source='comment-text-outline'
+						size={iconSize - 1}
+						color={
+							isCommentsOpen ? colors.onPrimaryContainer : primaryControlColor
+						}
+					/>
+				</Pressable>
+			</View>
+		) : null
+
+	const renderTransportRow = ({
+		transportBtnSize,
+		sideIconSize,
+		mainSkipSize,
+		mainPlaySize,
+		mainControlsGap,
+		compactSize,
+	}: {
+		transportBtnSize: number
+		sideIconSize: number
+		mainSkipSize: number
+		mainPlaySize: number
+		mainControlsGap: number
+		compactSize: boolean
+	}) => (
+		<View style={styles.transportRow}>
+			<Pressable
+				onPress={() => void handleCyclePlayMode()}
+				hitSlop={8}
+				style={({ pressed }) => [
+					styles.transportBtn,
+					{
+						width: transportBtnSize,
+						height: transportBtnSize,
+						borderRadius: transportBtnSize / 2,
+						opacity: pressed ? 0.6 : 1,
+					},
+				]}
+				accessibilityRole='button'
+				accessibilityLabel='切换播放模式'
+				testID='split-player-mode'
+			>
+				<Icon
+					source={playModeIcon}
+					size={sideIconSize}
+					color={playModeActive ? colors.primary : secondaryControlColor}
+				/>
+			</Pressable>
+
+			<MainPlaybackControls
+				size={compactSize ? 'compact' : 'normal'}
+				podcast={isPodcast}
+				skipSize={mainSkipSize}
+				playSize={mainPlaySize}
+				gap={mainControlsGap}
+			/>
+
+			<Pressable
+				onPress={handleOpenQueue}
+				hitSlop={8}
+				style={({ pressed }) => [
+					styles.transportBtn,
+					{
+						width: transportBtnSize,
+						height: transportBtnSize,
+						borderRadius: transportBtnSize / 2,
+						opacity: pressed ? 0.6 : 1,
+					},
+				]}
+				accessibilityRole='button'
+				accessibilityLabel='播放列表'
+				testID='split-player-queue'
+			>
+				<Icon
+					source='playlist-music'
+					size={sideIconSize}
+					color={secondaryControlColor}
+				/>
+			</Pressable>
+		</View>
+	)
+
+	// iPhone 竖屏分栏布局：顶部紧凑封面+歌曲信息，中部全宽沉浸歌词/评论，底部黄金比例操控区
+	if (isPhonePortrait) {
+		const padH = Math.max(insets.left, insets.right, 20)
+		const padBottom = Math.max(insets.bottom, 12)
+		const showPhoneWave = enableSpectrumVisualizer && spectrumStyle === 'wave'
+		const showPhoneNativeHalo =
+			enableSpectrumVisualizer && spectrumStyle === 'native'
+		const coverSize = showPhoneNativeHalo
+			? height >= 840
+				? 54
+				: 48
+			: height >= 840
+				? 64
+				: 56
+		const coverSlotSize = showPhoneNativeHalo ? coverSize + 28 : coverSize
+
+		return (
+			<Show if={playbackContextStore$.ready}>
+				<View
+					style={[
+						styles.phonePortraitRoot,
+						{
+							paddingHorizontal: padH,
+							paddingBottom: padBottom,
+						},
+					]}
+					testID='split-lyrics-player'
+				>
+					<Animated.View style={[styles.phonePortraitHeader, leftAnimStyle]}>
+						<View
+							style={{
+								width: coverSlotSize,
+								height: coverSlotSize,
+								alignItems: 'center',
+								justifyContent: 'center',
+							}}
+						>
+							<TrackInfo
+								part='cover'
+								forceCircle
+								hideSpectrum={showPhoneWave}
+								spectrumMaxBarHeight={10}
+								coverMaxSize={coverSize}
+								onArtistPress={() => void 0}
+								onPressCover={() => void 0}
+								coverRef={imageRef}
+								coverAnimatedStyle={coverSwipeStyle}
+							/>
+						</View>
+						<View style={styles.phonePortraitInfoCol}>
+							<TouchableRipple
+								onPress={() => setIsTitleExpanded((prev) => !prev)}
+							>
+								<Text
+									variant='titleMedium'
+									style={styles.trackTitle}
+									numberOfLines={isTitleExpanded ? 2 : 1}
+									ellipsizeMode='tail'
+								>
+									{currentTrack.title}
+								</Text>
+							</TouchableRipple>
+							{currentTrack.artist?.name && (
+								<TouchableRipple
+									onPress={() =>
+										currentTrack.artist?.remoteId
+											? router.navigate({
+													pathname: '/playlist/remote/uploader/[mid]',
+													params: { mid: currentTrack.artist.remoteId },
+												})
+											: void 0
+									}
+								>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+										numberOfLines={1}
+									>
+										{currentTrack.artist.name}
+									</Text>
+								</TouchableRipple>
+							)}
+						</View>
+						{renderActionButtons(36, 19)}
+					</Animated.View>
+
+					<Animated.View
+						style={[styles.phonePortraitLyricsStage, rightAnimStyle]}
+					>
+						{renderLyricsOrComments()}
+					</Animated.View>
+
+					<Animated.View
+						style={[styles.phonePortraitBottomDeck, leftAnimStyle]}
+					>
+						{showPhoneWave && (
+							<View
+								pointerEvents='none'
+								style={styles.phoneWaveWrap}
+							>
+								<HarmonicWaveVisualizer
+									isPlaying={isPlaying}
+									color={colors.primary}
+									secondaryColor={colors.tertiary}
+									width={Math.max(180, width - padH * 2)}
+									height={30}
+								/>
+							</View>
+						)}
+						<View style={styles.sliderSection}>
+							<PlayerSlider fullWidth />
+						</View>
+						{renderTransportRow({
+							transportBtnSize: 38,
+							sideIconSize: 21,
+							mainSkipSize: 34,
+							mainPlaySize: 66,
+							mainControlsGap: 18,
+							compactSize: false,
+						})}
+						<View style={styles.phoneVolumeSection}>
+							<AppVolumeSlider />
+						</View>
+					</Animated.View>
+				</View>
+			</Show>
+		)
+	}
+
+	// iPhone 横屏分栏布局：专为 375~440pt 矮屏定制的左控右词双栏，无需滚动、组件比例均衡
+	if (isPhoneLandscape) {
+		const padLeft = Math.max(insets.left, 16)
+		const padRight = Math.max(insets.right, 16)
+		const padBottom = Math.max(insets.bottom, 6)
+		const columnGap = 16
+		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
+		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.44, 268), 348)
+		const availHeight = Math.max(260, height - insets.top - 52 - padBottom)
+		const showPhoneLandscapeWave =
+			enableSpectrumVisualizer && spectrumStyle === 'wave' && availHeight >= 300
+		const showPhoneLandscapeHalo =
+			enableSpectrumVisualizer && spectrumStyle === 'native'
+		const baseCoverSize = Math.floor(
+			Math.min(Math.max(availHeight * 0.28, 72), 96),
+		)
+		const coverSize = showPhoneLandscapeHalo
+			? Math.max(60, baseCoverSize - 20)
+			: baseCoverSize
+		const coverSlotSize = showPhoneLandscapeHalo ? coverSize + 28 : coverSize
+
+		return (
+			<Show if={playbackContextStore$.ready}>
+				<View
+					style={[
+						styles.rootRow,
+						{
+							paddingLeft: padLeft,
+							paddingRight: padRight,
+							paddingBottom: padBottom,
+							gap: columnGap,
+						},
+					]}
+					testID='split-lyrics-player'
+				>
+					<Animated.View
+						style={[
+							styles.phoneLandscapeLeft,
+							{ width: leftColumnWidth },
+							leftAnimStyle,
+						]}
+					>
+						<View style={styles.phoneLandscapeTopRow}>
+							<View
+								style={{
+									width: coverSlotSize,
+									height: coverSlotSize,
+									alignItems: 'center',
+									justifyContent: 'center',
+								}}
+							>
+								<TrackInfo
+									part='cover'
+									forceCircle
+									hideSpectrum={!showPhoneLandscapeHalo}
+									spectrumMaxBarHeight={10}
+									coverMaxSize={coverSize}
+									onArtistPress={() => void 0}
+									onPressCover={() => void 0}
+									coverRef={imageRef}
+									coverAnimatedStyle={coverSwipeStyle}
+								/>
+							</View>
+							<View style={styles.phoneLandscapeMetaCol}>
+								<View style={styles.infoTextCol}>
+									<TouchableRipple
+										onPress={() => setIsTitleExpanded((prev) => !prev)}
+									>
+										<Text
+											variant='titleMedium'
+											style={styles.trackTitle}
+											numberOfLines={isTitleExpanded ? 2 : 1}
+											ellipsizeMode='tail'
+										>
+											{currentTrack.title}
+										</Text>
+									</TouchableRipple>
+									{currentTrack.artist?.name && (
+										<TouchableRipple
+											onPress={() =>
+												currentTrack.artist?.remoteId
+													? router.navigate({
+															pathname: '/playlist/remote/uploader/[mid]',
+															params: { mid: currentTrack.artist.remoteId },
+														})
+													: void 0
+											}
+										>
+											<Text
+												variant='bodySmall'
+												style={{ color: colors.onSurfaceVariant }}
+												numberOfLines={1}
+											>
+												{currentTrack.artist.name}
+											</Text>
+										</TouchableRipple>
+									)}
+								</View>
+								{renderActionButtons(32, 17)}
+							</View>
+						</View>
+
+						{showPhoneLandscapeWave && (
+							<View
+								pointerEvents='none'
+								style={styles.phoneWaveWrap}
+							>
+								<HarmonicWaveVisualizer
+									isPlaying={isPlaying}
+									color={colors.primary}
+									secondaryColor={colors.tertiary}
+									width={Math.max(180, leftColumnWidth - 12)}
+									height={24}
+								/>
+							</View>
+						)}
+
+						<View style={styles.phoneLandscapeControls}>
+							<View style={styles.sliderSection}>
+								<PlayerSlider fullWidth />
+							</View>
+							{renderTransportRow({
+								transportBtnSize: 34,
+								sideIconSize: 19,
+								mainSkipSize: 28,
+								mainPlaySize: 54,
+								mainControlsGap: 12,
+								compactSize: true,
+							})}
+							<View style={styles.phoneVolumeSection}>
+								<AppVolumeSlider />
+							</View>
+						</View>
+					</Animated.View>
+
+					<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
+						{renderLyricsOrComments()}
+					</Animated.View>
+				</View>
+			</Show>
+		)
+	}
+
+	// iPad 布局（完全保留原有参数与比例，不受影响）
 	const isTabletWide = width >= 760
 	const isTallPortrait = height > width
 	const isCompactWidth = width < 520
@@ -302,25 +765,6 @@ export function SplitLyricsPlayer({
 		48,
 	)
 
-	const playModeIcon = shuffleMode
-		? 'shuffle-variant'
-		: repeatMode === RepeatMode.TRACK
-			? 'repeat-once'
-			: repeatMode === RepeatMode.QUEUE
-				? 'repeat'
-				: 'repeat-off'
-	const playModeActive = shuffleMode || repeatMode !== RepeatMode.OFF
-
-	const actionCircleBg = isDark
-		? 'rgba(255, 255, 255, 0.11)'
-		: 'rgba(0, 0, 0, 0.06)'
-	const primaryControlColor = isDark
-		? 'rgba(255, 255, 255, 0.96)'
-		: colors.onSurface
-	const secondaryControlColor = isDark
-		? 'rgba(255, 255, 255, 0.72)'
-		: colors.onSurfaceVariant
-
 	const isWideControls = !isCompactWidth && leftContentWidth >= 310
 	const mainSkipSize = isCompactWidth ? 26 : isWideControls ? 40 : 32
 	const mainPlaySize = isCompactWidth ? 50 : isWideControls ? 80 : 66
@@ -354,6 +798,7 @@ export function SplitLyricsPlayer({
 					part='cover'
 					forceCircle
 					coverMaxSize={coverSize}
+					waveWidth={leftContentWidth}
 					spectrumVisibleHeight={Math.max(coverSize + 90, availHeight * 0.56)}
 					onArtistPress={() => void 0}
 					onPressCover={() => void 0}
@@ -401,63 +846,9 @@ export function SplitLyricsPlayer({
 						)}
 					</View>
 
-					{isBilibiliVideo && (
-						<View style={styles.actionButtonsCol}>
-							<View style={styles.thumbUpWrap}>
-								<SkinThumbUpBurst
-									skin={activeSkin}
-									playSignal={effectiveThumbUpBurstSignal}
-								/>
-								<Pressable
-									onPress={handleThumbUpPress}
-									style={({ pressed }) => [
-										styles.circleActionBtn,
-										{
-											width: isCompactWidth ? 34 : 38,
-											height: isCompactWidth ? 34 : 38,
-											borderRadius: isCompactWidth ? 17 : 19,
-											backgroundColor: actionCircleBg,
-											opacity: pressed ? 0.72 : 1,
-										},
-									]}
-									accessibilityRole='button'
-									accessibilityLabel={isThumbUp ? '取消点赞' : '点赞'}
-								>
-									<Icon
-										source={isThumbUp ? 'heart' : 'heart-outline'}
-										size={isCompactWidth ? 18 : 20}
-										color={isThumbUp ? colors.error : primaryControlColor}
-									/>
-								</Pressable>
-							</View>
-							<Pressable
-								onPress={handleToggleComments}
-								style={({ pressed }) => [
-									styles.circleActionBtn,
-									{
-										width: isCompactWidth ? 34 : 38,
-										height: isCompactWidth ? 34 : 38,
-										borderRadius: isCompactWidth ? 17 : 19,
-										backgroundColor: isCommentsOpen
-											? colors.primaryContainer
-											: actionCircleBg,
-										opacity: pressed ? 0.72 : 1,
-									},
-								]}
-								accessibilityRole='button'
-								accessibilityLabel='评论'
-							>
-								<Icon
-									source='comment-text-outline'
-									size={isCompactWidth ? 17 : 19}
-									color={
-										isCommentsOpen
-											? colors.onPrimaryContainer
-											: primaryControlColor
-									}
-								/>
-							</Pressable>
-						</View>
+					{renderActionButtons(
+						isCompactWidth ? 34 : 38,
+						isCompactWidth ? 18 : 20,
 					)}
 				</View>
 
@@ -467,61 +858,14 @@ export function SplitLyricsPlayer({
 				</View>
 
 				{/* 5 键单行播放控制 */}
-				<View style={styles.transportRow}>
-					<Pressable
-						onPress={() => void handleCyclePlayMode()}
-						hitSlop={8}
-						style={({ pressed }) => [
-							styles.transportBtn,
-							{
-								width: transportBtnSize,
-								height: transportBtnSize,
-								borderRadius: transportBtnSize / 2,
-								opacity: pressed ? 0.6 : 1,
-							},
-						]}
-						accessibilityRole='button'
-						accessibilityLabel='切换播放模式'
-						testID='split-player-mode'
-					>
-						<Icon
-							source={playModeIcon}
-							size={sideIconSize}
-							color={playModeActive ? colors.primary : secondaryControlColor}
-						/>
-					</Pressable>
-
-					<MainPlaybackControls
-						size={isCompactWidth ? 'compact' : 'normal'}
-						podcast={isPodcast}
-						skipSize={mainSkipSize}
-						playSize={mainPlaySize}
-						gap={mainControlsGap}
-					/>
-
-					<Pressable
-						onPress={handleOpenQueue}
-						hitSlop={8}
-						style={({ pressed }) => [
-							styles.transportBtn,
-							{
-								width: transportBtnSize,
-								height: transportBtnSize,
-								borderRadius: transportBtnSize / 2,
-								opacity: pressed ? 0.6 : 1,
-							},
-						]}
-						accessibilityRole='button'
-						accessibilityLabel='播放列表'
-						testID='split-player-queue'
-					>
-						<Icon
-							source='playlist-music'
-							size={sideIconSize}
-							color={secondaryControlColor}
-						/>
-					</Pressable>
-				</View>
+				{renderTransportRow({
+					transportBtnSize,
+					sideIconSize,
+					mainSkipSize,
+					mainPlaySize,
+					mainControlsGap,
+					compactSize: isCompactWidth,
+				})}
 
 				{/* 最下方：App 独立音量控制条 */}
 				<View style={styles.volumeSection}>
@@ -564,29 +908,7 @@ export function SplitLyricsPlayer({
 
 				{/* 右侧：常驻歌词界面 + 右下角圆形歌词源切换按钮（开启评论时展示评论卡片） */}
 				<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
-					{isCommentsOpen ? (
-						<PlayerCommentsCard
-							bvid={bvid}
-							isLandscape={true}
-						/>
-					) : (
-						<Computed>
-							{() =>
-								playbackContextStore$.context.mode.get() === 'podcast' ? (
-									<PodcastSubtitles
-										active={isFocused}
-										embedded
-									/>
-								) : (
-									<Lyrics
-										currentIndex={1}
-										splitMode
-										externalOpenOffsetSignal={externalOpenOffsetSignal}
-									/>
-								)
-							}
-						</Computed>
-					)}
+					{renderLyricsOrComments()}
 				</Animated.View>
 			</View>
 		</Show>
@@ -683,5 +1005,61 @@ const styles = StyleSheet.create({
 		flex: 1,
 		alignSelf: 'stretch',
 		position: 'relative',
+	},
+	phonePortraitRoot: {
+		flex: 1,
+		flexDirection: 'column',
+		alignItems: 'stretch',
+	},
+	phonePortraitHeader: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+		paddingTop: 4,
+		paddingBottom: 10,
+		zIndex: 2,
+	},
+	phonePortraitInfoCol: {
+		flex: 1,
+		gap: 2,
+	},
+	phonePortraitLyricsStage: {
+		flex: 1,
+		position: 'relative',
+		minHeight: 160,
+	},
+	phonePortraitBottomDeck: {
+		width: '100%',
+		paddingTop: 8,
+		gap: 8,
+	},
+	phoneWaveWrap: {
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	phoneVolumeSection: {
+		width: '100%',
+		paddingHorizontal: 2,
+	},
+	phoneLandscapeLeft: {
+		alignSelf: 'stretch',
+		justifyContent: 'space-between',
+		paddingVertical: 4,
+		gap: 6,
+		zIndex: 2,
+	},
+	phoneLandscapeTopRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	phoneLandscapeMetaCol: {
+		flex: 1,
+		gap: 6,
+		justifyContent: 'center',
+	},
+	phoneLandscapeControls: {
+		width: '100%',
+		gap: 6,
 	},
 })

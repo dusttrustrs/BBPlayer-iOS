@@ -388,10 +388,21 @@ function confirmCloudRestore(
 }
 
 function showRestartPrompt() {
-	alert('恢复完成', '数据已恢复，需要重启应用才能完全生效。是否立即重启？', [
-		{ text: '稍后' },
-		{ text: '立即重启', onPress: () => void Expo.reloadAppAsync() },
-	])
+	alert(
+		'恢复完成',
+		'数据已恢复，建议重启应用以确保全部设置生效。是否立即重启？',
+		[
+			{ text: '稍后' },
+			{
+				text: '立即重启',
+				onPress: () => {
+					void Expo.reloadAppAsync().catch(() => {
+						toast.info('数据已恢复，请手动关闭应用后重新打开')
+					})
+				},
+			},
+		],
+	)
 }
 
 function formatBackupDate(entry: WebDavEntry): string {

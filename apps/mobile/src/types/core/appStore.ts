@@ -38,7 +38,7 @@ interface Settings {
 	enableSystemMediaControl?: boolean
 	clearQueueKeepPlaying?: boolean
 	rotatePlayerCover?: boolean
-	spectrumVisualizerStyle?: 'legacy' | 'modern'
+	spectrumVisualizerStyle?: 'native' | 'wave'
 }
 
 interface BilibiliUserSummary {

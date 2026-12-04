@@ -28,7 +28,10 @@ import Animated, {
 
 import IconButton from '@/components/common/IconButton'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
-import { SpectrumVisualizer } from '@/features/player/components/visuals/SpectrumVisualizer'
+import {
+	HarmonicWaveVisualizer,
+	SpectrumVisualizer,
+} from '@/features/player/components/visuals/SpectrumVisualizer'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
@@ -52,6 +55,9 @@ export function TrackInfo({
 	coverAnimatedStyle,
 	forceCircle = false,
 	externalThumbUpBurstSignal,
+	hideSpectrum = false,
+	waveWidth,
+	spectrumMaxBarHeight,
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
@@ -68,6 +74,12 @@ export function TrackInfo({
 	forceCircle?: boolean
 	/** 外部（如键盘快捷键）触发点赞特效信号 */
 	externalThumbUpBurstSignal?: number
+	/** 外部接管频谱展示时隐藏内置频谱（例如手机端紧凑分栏布局） */
+	hideSpectrum?: boolean
+	/** 波浪样式频谱自定义宽度 */
+	waveWidth?: number
+	/** 原生环形频谱最大柱高（用于手机紧凑封面场景） */
+	spectrumMaxBarHeight?: number
 }) {
 	const { colors } = useTheme()
 	const { width: screenWidth, height: screenHeight } = useWindowDimensions()
@@ -85,6 +97,9 @@ export function TrackInfo({
 		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
 
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
+	const spectrumStyle = useAppStore((state) =>
+		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
+	)
 	const rotatePlayerCover = useAppStore(
 		(state) =>
 			(state.settings as { rotatePlayerCover?: boolean }).rotatePlayerCover ??
@@ -204,115 +219,157 @@ export function TrackInfo({
 								? coverSize * SQUIRCLE_RADIUS_RATIO
 								: coverSize / 2
 						const showSpectrum =
-							(!podcast || forceCircle) && enableSpectrumVisualizer
-						const portraitSlotHeight = showSpectrum
+							!hideSpectrum &&
+							(!podcast || forceCircle) &&
+							enableSpectrumVisualizer
+						const showNativeSpectrum =
+							showSpectrum && spectrumStyle === 'native'
+						const showWaveSpectrum = showSpectrum && spectrumStyle === 'wave'
+						const resolvedWaveHeight = coverSize >= 180 ? 44 : 32
+						const resolvedWaveWidth =
+							waveWidth ??
+							(coverMaxSize
+								? Math.min(screenWidth * 0.42, coverSize + 40)
+								: Math.min(screenWidth - 48, coverSize + 72))
+						const portraitSlotHeight = showNativeSpectrum
 							? Math.max(coverSize + 96, coverSizeRect + 48)
-							: coverSizeRect + 48
+							: showWaveSpectrum
+								? Math.max(
+										coverSize + resolvedWaveHeight + 40,
+										coverSizeRect + 48,
+									)
+								: coverSizeRect + 48
 						return (
-							<Pressable
-								style={[
-									styles.coverContainer,
-									{ height: portraitSlotHeight, overflow: 'visible' },
-									coverMaxSize
-										? {
-												width: coverMaxSize,
-												height: coverMaxSize,
-												paddingHorizontal: 0,
-												justifyContent: 'center',
-												alignItems: 'center',
-												overflow: 'visible',
-											}
-										: null,
-								]}
-								onPress={onPressCover}
-							>
-								{showSpectrum && (
-									<View
-										pointerEvents='none'
+							<View style={{ alignItems: 'center' }}>
+								<Pressable
+									style={[
+										styles.coverContainer,
+										{
+											height: showWaveSpectrum
+												? coverSize + 12
+												: portraitSlotHeight,
+											overflow: 'visible',
+										},
+										coverMaxSize
+											? {
+													width: coverMaxSize,
+													height: coverMaxSize,
+													paddingHorizontal: 0,
+													justifyContent: 'center',
+													alignItems: 'center',
+													overflow: 'visible',
+												}
+											: null,
+									]}
+									onPress={onPressCover}
+								>
+									{showNativeSpectrum && (
+										<View
+											pointerEvents='none'
+											style={[
+												StyleSheet.absoluteFill,
+												{
+													alignItems: 'center',
+													justifyContent: 'center',
+													overflow: 'visible',
+													zIndex: 2,
+												},
+											]}
+										>
+											<SpectrumVisualizer
+												isPlaying={isPlaying}
+												size={coverSize}
+												color={colors.primary}
+												verticalVisibleSpan={spectrumVisibleHeight}
+												maxBarHeight={spectrumMaxBarHeight}
+											/>
+										</View>
+									)}
+									<Animated.View
 										style={[
-											StyleSheet.absoluteFill,
-											{
-												alignItems: 'center',
-												justifyContent: 'center',
-												overflow: 'visible',
-												zIndex: 2,
-											},
+											{ width: coverSize, height: coverSize, zIndex: 1 },
+											coverAnimatedStyle,
 										]}
 									>
-										<SpectrumVisualizer
+										<TouchableOpacity
+											activeOpacity={0.8}
+											onPress={onPressCover}
+											accessibilityRole='button'
+											accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
+											style={{ width: coverSize, height: coverSize }}
+											testID='player-cover'
+										>
+											<Animated.View
+												style={[
+													{ width: coverSize, height: coverSize },
+													animatedRotateStyle,
+												]}
+											>
+												<SquircleView
+													style={{
+														width: coverSize,
+														height: coverSize,
+														borderRadius: coverBorderRadius,
+														overflow: 'hidden',
+													}}
+													cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
+												>
+													{!coverUri && !coverRef ? (
+														<LinearGradient
+															colors={[color1, color2]}
+															style={[
+																styles.coverGradient,
+																{ borderRadius: coverBorderRadius },
+															]}
+															start={{ x: 0, y: 0 }}
+															end={{ x: 1, y: 1 }}
+														>
+															<Text
+																style={[
+																	styles.coverPlaceholderText,
+																	{ fontSize: coverSize * 0.45 },
+																]}
+															>
+																{firstChar}
+															</Text>
+														</LinearGradient>
+													) : (
+														<Image
+															source={coverUri ? { uri: coverUri } : coverRef}
+															style={{
+																width: coverSize,
+																height: coverSize,
+																borderRadius: coverBorderRadius,
+															}}
+															contentFit='cover'
+															cachePolicy='memory-disk'
+															transition={0}
+														/>
+													)}
+												</SquircleView>
+											</Animated.View>
+										</TouchableOpacity>
+									</Animated.View>
+								</Pressable>
+								{showWaveSpectrum && (
+									<View
+										pointerEvents='none'
+										style={{
+											marginTop: coverMaxSize ? 8 : 10,
+											marginBottom: coverMaxSize ? 0 : 12,
+											alignItems: 'center',
+										}}
+									>
+										<HarmonicWaveVisualizer
 											isPlaying={isPlaying}
-											size={coverSize}
 											color={colors.primary}
-											verticalVisibleSpan={spectrumVisibleHeight}
+											secondaryColor={colors.tertiary}
+											width={resolvedWaveWidth}
+											height={resolvedWaveHeight}
 										/>
 									</View>
 								)}
-								<Animated.View
-									style={[
-										{ width: coverSize, height: coverSize, zIndex: 1 },
-										coverAnimatedStyle,
-									]}
-								>
-									<TouchableOpacity
-										activeOpacity={0.8}
-										onPress={onPressCover}
-										accessibilityRole='button'
-										accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
-										style={{ width: coverSize, height: coverSize }}
-										testID='player-cover'
-									>
-										<Animated.View
-											style={[
-												{ width: coverSize, height: coverSize },
-												animatedRotateStyle,
-											]}
-										>
-											<SquircleView
-												style={{
-													width: coverSize,
-													height: coverSize,
-													borderRadius: coverBorderRadius,
-													overflow: 'hidden',
-												}}
-												cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
-											>
-												{!coverUri && !coverRef ? (
-													<LinearGradient
-														colors={[color1, color2]}
-														style={[
-															styles.coverGradient,
-															{ borderRadius: coverBorderRadius },
-														]}
-														start={{ x: 0, y: 0 }}
-														end={{ x: 1, y: 1 }}
-													>
-														<Text
-															style={[
-																styles.coverPlaceholderText,
-																{ fontSize: coverSize * 0.45 },
-															]}
-														>
-															{firstChar}
-														</Text>
-													</LinearGradient>
-												) : (
-													<Image
-														source={coverUri ? { uri: coverUri } : coverRef}
-														style={{
-															width: coverSize,
-															height: coverSize,
-															borderRadius: coverBorderRadius,
-														}}
-														contentFit='cover'
-														cachePolicy='memory-disk'
-														transition={0}
-													/>
-												)}
-											</SquircleView>
-										</Animated.View>
-									</TouchableOpacity>
-								</Animated.View>
-							</Pressable>
+							</View>
 						)
 					}}
 				</Computed>
