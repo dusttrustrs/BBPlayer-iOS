@@ -162,7 +162,7 @@ export const useAppStore = create<AppState>()(
 					enableSystemMediaControl: true,
 					clearQueueKeepPlaying: false,
 					rotatePlayerCover: false,
-					spectrumVisualizerStyle: 'modern',
+					spectrumVisualizerStyle: 'native',
 				},
 				bilibiliUserInfo: null,
 				bbplayerAccount: null,

@@ -75,8 +75,8 @@ export default function PlaybackSettingsPage() {
 	const rotatePlayerCover = useAppStore(
 		(state) => state.settings.rotatePlayerCover ?? false,
 	)
-	const spectrumVisualizerStyle = useAppStore(
-		(state) => state.settings.spectrumVisualizerStyle ?? 'modern',
+	const spectrumVisualizerStyle = useAppStore((state) =>
+		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
 	)
 	const enableWavyProgressBar = useAppStore(
 		(state) => state.settings.enableWavyProgressBar ?? true,
@@ -339,8 +339,8 @@ export default function PlaybackSettingsPage() {
 							<View style={styles.spectrumStyleChipGroup}>
 								{(
 									[
-										{ key: 'legacy', label: '旧版' },
-										{ key: 'modern', label: '新版' },
+										{ key: 'native', label: '原生' },
+										{ key: 'wave', label: '波浪' },
 									] as const
 								).map(({ key, label }) => {
 									const selected = spectrumVisualizerStyle === key
@@ -384,7 +384,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							在播放器封面周围显示实时音频频谱（默认旧版样式，可切换新版全圆频谱）
+							在播放器界面显示实时音频频谱（默认原生环形频谱，可切换谐波波浪效果）
 						</Text>
 					</View>
 					<UniversalSwitch
