@@ -2,11 +2,13 @@ import { Orpheus, SPECTRUM_SIZE } from '@bbplayer/orpheus'
 import {
 	BlurMask,
 	Canvas,
+	Group,
 	LinearGradient,
 	Mask,
 	Path,
 	Rect,
 	Skia,
+	SweepGradient,
 	vec,
 } from '@shopify/react-native-skia'
 import { useEffect, useRef, useState } from 'react'
@@ -25,8 +27,9 @@ interface HarmonicWaveVisualizerProps {
 	isPlaying: boolean
 	color?: string
 	secondaryColor?: string
-	width: number
-	height?: number
+	size: number
+	verticalVisibleSpan?: number
+	maxBarHeight?: number
 }
 
 const BAR_COUNT = 60
@@ -61,15 +64,14 @@ const NATIVE_SPECTRUM_BANDS = Array.from({ length: HALF_BAR_COUNT }, (_, i) => {
 	return { startBin, endBin, trebleTiltDb }
 })
 
-// 谐波声波：预计算采样坐标 u ∈ [0, 1] 与 sin(uπ)^1.85 边缘窗函数
-const WAVE_SEGMENTS = 68
-const WAVE_U = Array.from(
-	{ length: WAVE_SEGMENTS + 1 },
-	(_, i) => i / WAVE_SEGMENTS,
+// 环形谐波声波：预计算 360° 采样角与单位圆方向向量，保证闭环无缝平滑
+const WAVE_RING_POINTS = 96
+const WAVE_RING_ANGLES = Array.from(
+	{ length: WAVE_RING_POINTS },
+	(_, i) => (i / WAVE_RING_POINTS) * Math.PI * 2 - Math.PI / 2,
 )
-const WAVE_EDGE_WINDOW = WAVE_U.map((u) =>
-	Math.pow(Math.max(0, Math.sin(u * Math.PI)), 1.85),
-)
+const WAVE_RING_COS = WAVE_RING_ANGLES.map((a) => Math.cos(a))
+const WAVE_RING_SIN = WAVE_RING_ANGLES.map((a) => Math.sin(a))
 
 export const SpectrumVisualizer = ({
 	isPlaying,
@@ -391,74 +393,93 @@ function smoothWaveStep(curr: number, target: number): number {
 	return curr + (target - curr) * alpha
 }
 
-function buildHarmonicWavePath(
-	width: number,
-	midY: number,
-	maxAmp: number,
+/**
+ * 构建绕封面一周的无缝闭合谐波圆环路径：
+ * 每条波环由 3 条整数倍角频率正弦波叠加，并乘以平滑旋转的 `|sin(θ - ψ)|^1.85` 窗函数包络，
+ * 再以闭合二次贝塞尔插值连接，确保 360° 无缝顺滑起伏且不杂乱。
+ */
+function buildCircularHarmonicWavePath(
+	center: number,
+	baseRadius: number,
+	minRadius: number,
+	maxWaveAmp: number,
 	amp1: number,
 	amp2: number,
 	amp3: number,
-	freq1: number,
-	freq2: number,
-	freq3: number,
+	harm1: number,
+	harm2: number,
+	harm3: number,
 	phase1: number,
 	phase2: number,
 	phase3: number,
-	closeToBaseline = false,
+	envelopePhase: number,
 ) {
 	'worklet'
-	const builder = Skia.PathBuilder.Make()
-	const twoPi = Math.PI * 2
-	const count = WAVE_U.length
+	const n = WAVE_RING_POINTS
+	const xs = new Array<number>(n)
+	const ys = new Array<number>(n)
 
-	let prevX = 0
-	let prevY = midY
-	builder.moveTo(0, midY)
+	for (let i = 0; i < n; i++) {
+		const theta = WAVE_RING_ANGLES[i]
+		// 周期为 π 的窗函数包络：在圆环上形成对称流转的柔和波峰，同时保持 360° 全周活跃且无缝闭合
+		const envWave = Math.pow(Math.abs(Math.sin(theta - envelopePhase)), 1.85)
+		const envelope = 0.44 + 0.56 * envWave
 
-	for (let i = 1; i < count; i++) {
-		const u = WAVE_U[i]
-		const env = WAVE_EDGE_WINDOW[i]
 		const harmonic =
-			amp1 * Math.sin(twoPi * freq1 * u - phase1) +
-			amp2 * Math.sin(twoPi * freq2 * u + phase2) +
-			amp3 * Math.sin(twoPi * freq3 * u - phase3)
-		const x = u * width
-		const y = midY + env * maxAmp * harmonic
+			amp1 * Math.sin(harm1 * theta - phase1) +
+			amp2 * Math.sin(harm2 * theta + phase2) +
+			amp3 * Math.sin(harm3 * theta - phase3)
 
-		if (i === 1) {
-			builder.lineTo(x, y)
-		} else {
-			const cx = (prevX + x) * 0.5
-			const cy = (prevY + y) * 0.5
-			builder.quadTo(prevX, prevY, cx, cy)
-		}
-		prevX = x
-		prevY = y
+		// 以正向外展为主、辅以柔和内收起伏，形成紧贴封面外缘流淌的声波圆环
+		const radialOffset = envelope * maxWaveAmp * (0.48 + 0.52 * harmonic)
+		const r = Math.max(minRadius, baseRadius + radialOffset)
+
+		xs[i] = center + r * WAVE_RING_COS[i]
+		ys[i] = center + r * WAVE_RING_SIN[i]
 	}
 
-	builder.lineTo(width, midY)
-	if (closeToBaseline) {
-		builder.lineTo(0, midY)
-		builder.close()
+	const builder = Skia.PathBuilder.Make()
+	const startMidX = (xs[n - 1] + xs[0]) * 0.5
+	const startMidY = (ys[n - 1] + ys[0]) * 0.5
+	builder.moveTo(startMidX, startMidY)
+
+	for (let i = 0; i < n; i++) {
+		const next = (i + 1) % n
+		const midX = (xs[i] + xs[next]) * 0.5
+		const midY = (ys[i] + ys[next]) * 0.5
+		builder.quadTo(xs[i], ys[i], midX, midY)
 	}
+
+	builder.close()
 	return builder.build()
 }
 
 /**
- * 谐波声波频谱：
- * 使用 3 条叠加正弦谐波并乘以 `sin(uπ)^1.85` 边缘窗函数，
- * 由实时音频低/中/高频能量驱动起伏与相位推进，并自动融入当前播放器主题色。
+ * 环形谐波声波频谱（绕圆形歌曲封面一周）：
+ * 3 条层叠谐波正弦圆环乘以 `|sin(θ - ψ)|^1.85` 窗函数，由低/中/高频实时 FFT 能量驱动起伏与旋转，
+ * 自动融合当前播放器的主题色。
  */
 export const HarmonicWaveVisualizer = ({
 	isPlaying,
 	color = '#FFFFFF',
 	secondaryColor,
-	width,
-	height = 48,
+	size,
+	verticalVisibleSpan,
+	maxBarHeight = MAX_BAR_HEIGHT,
 }: HarmonicWaveVisualizerProps) => {
-	// [bass, mid, treble, phase1, phase2, phase3]
+	const canvasPadding = maxBarHeight + GAP + 4
+	const containerSize = size + canvasPadding * 2
+	const center = size / 2 + canvasPadding
+	const minRadius = size / 2 + GAP
+	const isCompact = maxBarHeight < 20
+	const primaryStroke = isCompact ? 1.8 : 2.5
+	const secondaryStroke = isCompact ? 1.3 : 1.8
+	const tertiaryStroke = isCompact ? 1.0 : 1.25
+	const glowStroke = isCompact ? 3.0 : 4.6
+
+	// [bass, mid, treble, phase1, phase2, phase3, envelopePhase]
 	const waveParams = useSharedValue<Float32Array>(
-		new Float32Array([0, 0, 0, 0, 0.9, 1.8]),
+		new Float32Array([0, 0, 0, 0, 0.9, 1.8, 0]),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
 	const smoothRef = useRef({
@@ -468,6 +489,7 @@ export const HarmonicWaveVisualizer = ({
 		phase1: 0,
 		phase2: 0.9,
 		phase3: 1.8,
+		envelopePhase: 0,
 	})
 
 	const [isAppActive, setIsAppActive] = useState(
@@ -509,7 +531,6 @@ export const HarmonicWaveVisualizer = ({
 					const targetMid = sampleBandEnergy(rawData, 12, 54, 7)
 					const targetTreble = sampleBandEnergy(rawData, 54, 150, 12)
 
-					// 保留柔和的呼吸基线，确保轻柔段落也有优雅的音浪起伏而不杂乱
 					const floorBass = Math.max(targetBass, 0.14)
 					const floorMid = Math.max(targetMid, 0.11)
 					const floorTreble = Math.max(targetTreble, 0.08)
@@ -518,17 +539,21 @@ export const HarmonicWaveVisualizer = ({
 					s.mid = smoothWaveStep(s.mid, floorMid)
 					s.treble = smoothWaveStep(s.treble, floorTreble)
 
-					const energyBoost = 1 + s.bass * 0.85 + s.mid * 0.45
-					s.phase1 = (s.phase1 + dt * 2.3 * energyBoost) % (Math.PI * 200)
-					s.phase2 = (s.phase2 + dt * 1.75 * energyBoost) % (Math.PI * 200)
-					s.phase3 = (s.phase3 + dt * 2.95 * energyBoost) % (Math.PI * 200)
+					const energyBoost = 1 + s.bass * 0.8 + s.mid * 0.42
+					s.phase1 = (s.phase1 + dt * 2.0 * energyBoost) % (Math.PI * 200)
+					s.phase2 = (s.phase2 + dt * 1.55 * energyBoost) % (Math.PI * 200)
+					s.phase3 = (s.phase3 + dt * 2.55 * energyBoost) % (Math.PI * 200)
+					s.envelopePhase =
+						(s.envelopePhase + dt * 0.55 * (0.85 + s.bass * 0.45)) %
+						(Math.PI * 200)
 				} else {
 					s.bass *= 0.86
 					s.mid *= 0.86
 					s.treble *= 0.86
-					s.phase1 += dt * 0.65
-					s.phase2 += dt * 0.5
-					s.phase3 += dt * 0.8
+					s.phase1 += dt * 0.45
+					s.phase2 += dt * 0.35
+					s.phase3 += dt * 0.55
+					s.envelopePhase += dt * 0.18
 					if (s.bass < 0.002) s.bass = 0
 					if (s.mid < 0.002) s.mid = 0
 					if (s.treble < 0.002) s.treble = 0
@@ -542,6 +567,7 @@ export const HarmonicWaveVisualizer = ({
 						s.phase1,
 						s.phase2,
 						s.phase3,
+						s.envelopePhase,
 					]),
 				)
 
@@ -564,205 +590,209 @@ export const HarmonicWaveVisualizer = ({
 		}
 	}, [waveParams, isPlaying, isAppActive])
 
-	const safeWidth = Math.max(80, width)
-	const safeHeight = Math.max(24, height)
-	const midY = safeHeight * 0.5
-	const maxAmp = safeHeight * 0.42
-
-	const primaryWavePath = useDerivedValue(() => {
+	const primaryRingPath = useDerivedValue(() => {
 		const p = waveParams.value
 		const bass = p[0]
 		const mid = p[1]
 		const treble = p[2]
-		return buildHarmonicWavePath(
-			safeWidth,
-			midY,
-			maxAmp,
+		const energy = Math.min(1, bass * 0.55 + mid * 0.3 + treble * 0.15)
+		return buildCircularHarmonicWavePath(
+			center,
+			minRadius + energy * maxBarHeight * 0.16,
+			minRadius,
+			maxBarHeight * 0.82 * energy,
 			0.56 * bass + 0.14 * mid,
 			0.3 * mid + 0.08 * bass,
 			0.16 * treble + 0.06 * mid,
-			1.55,
-			2.9,
-			4.35,
+			3,
+			5,
+			8,
 			p[3],
 			p[4],
 			p[5],
+			p[6],
 		)
-	}, [safeWidth, midY, maxAmp])
+	}, [center, minRadius, maxBarHeight])
 
-	const primaryFillPath = useDerivedValue(() => {
+	const secondaryRingPath = useDerivedValue(() => {
 		const p = waveParams.value
 		const bass = p[0]
 		const mid = p[1]
 		const treble = p[2]
-		return buildHarmonicWavePath(
-			safeWidth,
-			midY,
-			maxAmp,
-			0.56 * bass + 0.14 * mid,
-			0.3 * mid + 0.08 * bass,
-			0.16 * treble + 0.06 * mid,
-			1.55,
-			2.9,
-			4.35,
-			p[3],
-			p[4],
-			p[5],
-			true,
-		)
-	}, [safeWidth, midY, maxAmp])
-
-	const secondaryWavePath = useDerivedValue(() => {
-		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		return buildHarmonicWavePath(
-			safeWidth,
-			midY,
-			maxAmp * 0.84,
-			0.48 * mid + 0.16 * bass,
+		const energy = Math.min(1, bass * 0.4 + mid * 0.42 + treble * 0.18)
+		return buildCircularHarmonicWavePath(
+			center,
+			minRadius + energy * maxBarHeight * 0.12,
+			minRadius,
+			maxBarHeight * 0.68 * energy,
+			0.5 * mid + 0.16 * bass,
 			0.32 * bass + 0.1 * treble,
 			0.18 * treble + 0.06 * mid,
-			2.05,
-			3.45,
-			4.9,
+			2,
+			4,
+			7,
 			-p[3] * 0.82 + 1.15,
 			-p[4] * 1.08 + 0.4,
 			p[5] * 0.88 + 2.0,
+			-p[6] * 0.75 + 1.05,
 		)
-	}, [safeWidth, midY, maxAmp])
+	}, [center, minRadius, maxBarHeight])
 
-	const tertiaryWavePath = useDerivedValue(() => {
+	const tertiaryRingPath = useDerivedValue(() => {
 		const p = waveParams.value
 		const bass = p[0]
 		const mid = p[1]
 		const treble = p[2]
-		return buildHarmonicWavePath(
-			safeWidth,
-			midY,
-			maxAmp * 0.66,
-			0.46 * bass + 0.12 * treble,
-			0.34 * mid + 0.08 * bass,
+		const energy = Math.min(1, bass * 0.35 + mid * 0.35 + treble * 0.3)
+		return buildCircularHarmonicWavePath(
+			center,
+			minRadius + energy * maxBarHeight * 0.08,
+			minRadius,
+			maxBarHeight * 0.52 * energy,
+			0.48 * bass + 0.12 * treble,
+			0.32 * mid + 0.08 * bass,
 			0.2 * treble,
-			1.2,
-			2.4,
-			3.85,
+			2,
+			3,
+			6,
 			p[3] * 0.62 + 2.35,
 			p[4] * 0.78 + 1.4,
 			-p[5] * 1.12 + 0.6,
+			p[6] * 0.55 + 2.1,
 		)
-	}, [safeWidth, midY, maxAmp])
+	}, [center, minRadius, maxBarHeight])
 
 	const accentColor = secondaryColor ?? color
+	const centerVec = vec(center, center)
+
+	const overflowEachSide =
+		verticalVisibleSpan !== undefined
+			? Math.max(0, (containerSize - verticalVisibleSpan) / 2)
+			: 0
+	const needsVerticalEdgeBlur = overflowEachSide > 2
+
+	const topEdge = Math.max(
+		0.02,
+		Math.min(0.32, (overflowEachSide - 6) / containerSize),
+	)
+	const topSharpStart = Math.max(
+		topEdge + 0.04,
+		Math.min(0.44, (overflowEachSide + 20) / containerSize),
+	)
+	const bottomSharpEnd = 1 - topSharpStart
+	const bottomEdge = 1 - topEdge
+
+	const waveContent = (
+		<Group>
+			{/* 外环柔光晕填充（置于封面底层，仅在封面外缘自然晕染） */}
+			<Path
+				path={primaryRingPath}
+				style='fill'
+				opacity={0.14}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={[color, accentColor, color, accentColor, color]}
+				/>
+			</Path>
+
+			{/* 第 3 条辅谐波圆环 */}
+			<Path
+				path={tertiaryRingPath}
+				style='stroke'
+				strokeWidth={tertiaryStroke}
+				strokeJoin='round'
+				opacity={0.32}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={[accentColor, color, accentColor, color, accentColor]}
+				/>
+			</Path>
+
+			{/* 第 2 条次谐波圆环（反向流转） */}
+			<Path
+				path={secondaryRingPath}
+				style='stroke'
+				strokeWidth={secondaryStroke}
+				strokeJoin='round'
+				opacity={0.56}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={[color, accentColor, color, accentColor, color]}
+				/>
+			</Path>
+
+			{/* 第 1 条主谐波圆环外柔光 */}
+			<Path
+				path={primaryRingPath}
+				color={color}
+				style='stroke'
+				strokeWidth={glowStroke}
+				strokeJoin='round'
+				opacity={0.34}
+			>
+				<BlurMask
+					blur={isCompact ? 4 : 6}
+					style='normal'
+				/>
+			</Path>
+
+			{/* 第 1 条主谐波圆环主高光线 */}
+			<Path
+				path={primaryRingPath}
+				style='stroke'
+				strokeWidth={primaryStroke}
+				strokeJoin='round'
+				opacity={0.9}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={[color, accentColor, color, accentColor, color]}
+				/>
+			</Path>
+		</Group>
+	)
 
 	return (
 		<View
 			style={{
-				width: safeWidth,
-				height: safeHeight,
+				width: containerSize,
+				height: containerSize,
 				pointerEvents: 'none',
 			}}
 		>
 			<Canvas style={{ flex: 1 }}>
-				{/* 柔光主波填充，增强起伏层次 */}
-				<Path
-					path={primaryFillPath}
-					style='fill'
-					opacity={0.14}
-				>
-					<LinearGradient
-						start={vec(0, 0)}
-						end={vec(safeWidth, 0)}
-						colors={[
-							'transparent',
-							accentColor,
-							color,
-							accentColor,
-							'transparent',
-						]}
-						positions={[0, 0.2, 0.5, 0.8, 1]}
-					/>
-				</Path>
-
-				{/* 第 3 条辅谐波（轻盈背景层次） */}
-				<Path
-					path={tertiaryWavePath}
-					style='stroke'
-					strokeWidth={1.3}
-					strokeCap='round'
-					strokeJoin='round'
-					opacity={0.32}
-				>
-					<LinearGradient
-						start={vec(0, 0)}
-						end={vec(safeWidth, 0)}
-						colors={[
-							'transparent',
-							accentColor,
-							color,
-							accentColor,
-							'transparent',
-						]}
-						positions={[0, 0.18, 0.5, 0.82, 1]}
-					/>
-				</Path>
-
-				{/* 第 2 条次谐波（错相律动） */}
-				<Path
-					path={secondaryWavePath}
-					style='stroke'
-					strokeWidth={1.8}
-					strokeCap='round'
-					strokeJoin='round'
-					opacity={0.56}
-				>
-					<LinearGradient
-						start={vec(0, 0)}
-						end={vec(safeWidth, 0)}
-						colors={['transparent', color, accentColor, color, 'transparent']}
-						positions={[0, 0.16, 0.5, 0.84, 1]}
-					/>
-				</Path>
-
-				{/* 第 1 条主谐波柔光晕 */}
-				<Path
-					path={primaryWavePath}
-					color={color}
-					style='stroke'
-					strokeWidth={4.2}
-					strokeCap='round'
-					strokeJoin='round'
-					opacity={0.34}
-				>
-					<BlurMask
-						blur={6}
-						style='normal'
-					/>
-				</Path>
-
-				{/* 第 1 条主谐波高光主线 */}
-				<Path
-					path={primaryWavePath}
-					style='stroke'
-					strokeWidth={2.4}
-					strokeCap='round'
-					strokeJoin='round'
-					opacity={0.92}
-				>
-					<LinearGradient
-						start={vec(0, 0)}
-						end={vec(safeWidth, 0)}
-						colors={[
-							'transparent',
-							accentColor,
-							color,
-							accentColor,
-							'transparent',
-						]}
-						positions={[0, 0.15, 0.5, 0.85, 1]}
-					/>
-				</Path>
+				{needsVerticalEdgeBlur ? (
+					<Mask
+						mode='alpha'
+						mask={
+							<Rect
+								x={0}
+								y={0}
+								width={containerSize}
+								height={containerSize}
+							>
+								<LinearGradient
+									start={vec(0, 0)}
+									end={vec(0, containerSize)}
+									colors={['transparent', 'white', 'white', 'transparent']}
+									positions={[
+										topEdge,
+										topSharpStart,
+										bottomSharpEnd,
+										bottomEdge,
+									]}
+								/>
+							</Rect>
+						}
+					>
+						{waveContent}
+					</Mask>
+				) : (
+					waveContent
+				)}
 			</Canvas>
 		</View>
 	)
