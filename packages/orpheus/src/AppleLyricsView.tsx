@@ -5,12 +5,15 @@ import { Platform, type ColorValue, type ViewProps } from 'react-native'
 export const isNativeLyricsViewSupported =
 	Platform.OS === 'ios' || Platform.OS === 'android'
 
+export type GlobalKeyboardShortcutAction = 'navigateBack'
+
 export type PlayerKeyboardShortcutAction =
 	| 'playPause'
 	| 'seekBackward'
 	| 'seekForward'
 	| 'prevTrack'
 	| 'nextTrack'
+	| 'confirm'
 	| 'toggleComments'
 	| 'toggleQueue'
 	| 'toggleLike'
@@ -31,6 +34,7 @@ interface LyricsNativeModuleShape {
 		normH: number,
 	) => Promise<string | null>
 	setPlayerKeyboardShortcutsEnabled?: (enabled: boolean) => void
+	setGlobalKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	addListener?: (
 		eventName: 'onPlayerKeyboardShortcut',
 		listener: (payload: { action?: string }) => void,
@@ -38,6 +42,59 @@ interface LyricsNativeModuleShape {
 }
 
 let activeKeyboardShortcutSubscribers = 0
+let activeGlobalKeyboardShortcutSubscribers = 0
+
+export function subscribeGlobalKeyboardShortcuts(
+	listener: (action: GlobalKeyboardShortcutAction) => void,
+): () => void {
+	if (Platform.OS !== 'ios') {
+		return () => void 0
+	}
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (
+			typeof mod?.addListener !== 'function' ||
+			typeof mod?.setGlobalKeyboardShortcutsEnabled !== 'function'
+		) {
+			return () => void 0
+		}
+
+		activeGlobalKeyboardShortcutSubscribers += 1
+		if (activeGlobalKeyboardShortcutSubscribers === 1) {
+			mod.setGlobalKeyboardShortcutsEnabled(true)
+		}
+
+		const subscription = mod.addListener(
+			'onPlayerKeyboardShortcut',
+			(payload) => {
+				if (payload && payload.action === 'navigateBack') {
+					listener('navigateBack')
+				}
+			},
+		)
+
+		let cleanedUp = false
+		return () => {
+			if (cleanedUp) return
+			cleanedUp = true
+			subscription.remove()
+			activeGlobalKeyboardShortcutSubscribers = Math.max(
+				0,
+				activeGlobalKeyboardShortcutSubscribers - 1,
+			)
+			if (activeGlobalKeyboardShortcutSubscribers === 0) {
+				try {
+					mod.setGlobalKeyboardShortcutsEnabled?.(false)
+				} catch {
+					// ignore native teardown errors
+				}
+			}
+		}
+	} catch {
+		return () => void 0
+	}
+}
 
 export function subscribePlayerKeyboardShortcuts(
 	listener: (action: PlayerKeyboardShortcutAction) => void,
@@ -63,7 +120,11 @@ export function subscribePlayerKeyboardShortcuts(
 		const subscription = mod.addListener(
 			'onPlayerKeyboardShortcut',
 			(payload) => {
-				if (payload && typeof payload.action === 'string') {
+				if (
+					payload &&
+					typeof payload.action === 'string' &&
+					payload.action !== 'navigateBack'
+				) {
 					listener(payload.action as PlayerKeyboardShortcutAction)
 				}
 			},

@@ -11,25 +11,47 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
     private var downloadTasks: [String: DownloadState] = [:] // Map taskID/url to state
     private var activeTasks: [String: URLSessionDownloadTask] = [:] // Map ID to task
     private var trackMap: [String: Track] = [:] // Map ID to Track metadata
+    private var fallbackUrlsMap: [String: [String]] = [:] // Remaining CDN fallback URLs per track ID
+    private var isBilibiliMap: [String: Bool] = [:] // Whether task needs Bilibili Referer/UA headers
+    private var lastProgressNotifyAt: [String: TimeInterval] = [:]
     var onDownloadUpdated: ((DownloadTask) -> Void)?
     
     override init() {
         super.init()
-        let config = URLSessionConfiguration.background(withIdentifier: "com.orpheus.download")
-        config.isDiscretionary = false
-        config.sessionSendsLaunchEvents = true
+        // 使用进程内 default URLSession（应用已启用 audio 后台模式），避免 iOS 15~18
+        // 在自签/巨魔/VPN 环境下使用 background session 被 nsurlsessiond 拒绝或丢弃 Referer 导致下载失败。
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = true
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 600
+        config.httpMaximumConnectionsPerHost = 4
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         urlSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         
         restoreTasks()
     }
     
     func downloadTrack(track: Track) {
-        // Resolve URL if needed (Bilibili logic)
+        let trackId = track.id
+        stateQueue.sync {
+            if let existing = activeTasks[trackId] {
+                existing.cancel()
+                activeTasks.removeValue(forKey: trackId)
+            }
+            trackMap[trackId] = track
+            downloadTasks[trackId] = .queued
+            fallbackUrlsMap.removeValue(forKey: trackId)
+            isBilibiliMap[trackId] = track.url.starts(with: "orpheus://bilibili")
+            lastProgressNotifyAt.removeValue(forKey: trackId)
+            saveTasksLocked()
+        }
+        notifyUpdate(id: trackId, state: .queued, track: track)
+
         let urlString = track.url
         if urlString.starts(with: "orpheus://bilibili") {
             resolveAndDownload(track: track)
         } else {
-            startDownload(url: urlString, track: track)
+            startDownload(urls: [urlString], track: track, isBilibili: false)
         }
     }
 
@@ -37,91 +59,199 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
         guard let track = stateQueue.sync(execute: { trackMap[id] }) else { return }
         downloadTrack(track: track)
     }
+
+    private func markFailed(id: String, track: Track?) {
+        var resolvedTrack = track
+        stateQueue.sync {
+            downloadTasks[id] = .failed
+            activeTasks.removeValue(forKey: id)
+            fallbackUrlsMap.removeValue(forKey: id)
+            lastProgressNotifyAt.removeValue(forKey: id)
+            if resolvedTrack == nil {
+                resolvedTrack = trackMap[id]
+            }
+            saveTasksLocked()
+        }
+        notifyUpdate(id: id, state: .failed, track: resolvedTrack)
+    }
     
     private func resolveAndDownload(track: Track) {
         guard let uri = URL(string: track.url),
-              let components = URLComponents(url: uri, resolvingAgainstBaseURL: false) else { return }
+              let components = URLComponents(url: uri, resolvingAgainstBaseURL: false),
+              let bvid = components.queryItems?.first(where: { $0.name == "bvid" })?.value,
+              !bvid.isEmpty else {
+            markFailed(id: track.id, track: track)
+            return
+        }
         
-        let bvid = components.queryItems?.first(where: { $0.name == "bvid" })?.value
-        let cid = components.queryItems?.first(where: { $0.name == "cid" })?.value
-        
-        guard let bvid = bvid, let cid = cid else { return }
-        
+        let rawCid = components.queryItems?.first(where: { $0.name == "cid" })?.value
+        if let cid = rawCid, !cid.isEmpty, cid != "0" {
+            fetchAndDownloadBilibili(bvid: bvid, cid: cid, track: track)
+        } else {
+            // 单 P 视频的内部 URI 不包含 cid，需先拉取分 P 列表获取默认 cid
+            BilibiliApi.shared.getPageList(bvid: bvid) { [weak self] result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let cidInt):
+                        self?.fetchAndDownloadBilibili(bvid: bvid, cid: String(cidInt), track: track)
+                    case .failure:
+                        self?.markFailed(id: track.id, track: track)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fetchAndDownloadBilibili(bvid: String, cid: String, track: Track) {
+        // 优先走支持首选音质与多 CDN 候选列表的 DASH 解析接口，与播放链路完全对齐
+        BilibiliApi.shared.getPlayUrlWithQuality(
+            bvid: bvid,
+            cid: cid,
+            trackId: track.id,
+            updateLiveState: false
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let resolved):
+                    var candidates: [String] = []
+                    var seen = Set<String>()
+                    let allUrls = [resolved.url] + resolved.backupUrls + (resolved.fallbackUrl.map { [$0] } ?? [])
+                    for candidate in allUrls {
+                        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty && !seen.contains(trimmed) {
+                            seen.insert(trimmed)
+                            candidates.append(trimmed)
+                        }
+                    }
+                    if candidates.isEmpty {
+                        self.fallbackLegacyPlayUrl(bvid: bvid, cid: cid, track: track)
+                    } else {
+                        self.startDownload(urls: candidates, track: track, isBilibili: true)
+                    }
+                case .failure:
+                    self.fallbackLegacyPlayUrl(bvid: bvid, cid: cid, track: track)
+                }
+            }
+        }
+    }
+
+    private func fallbackLegacyPlayUrl(bvid: String, cid: String, track: Track) {
         BilibiliApi.shared.getPlayUrl(bvid: bvid, cid: cid) { [weak self] result in
             DispatchQueue.main.async {
+                guard let self = self else { return }
                 switch result {
                 case .success(let realUrl):
-                    self?.startDownload(url: realUrl, track: track)
-                case .failure(let error):
-                    // No ID available if we failed before starting? Actually track.id is there.
-                    self?.notifyUpdate(id: track.id, state: .failed, track: track)
+                    self.startDownload(urls: [realUrl], track: track, isBilibili: true)
+                case .failure:
+                    self.markFailed(id: track.id, track: track)
                 }
             }
         }
     }
     
-    private func notifyUpdate(id: String, state: DownloadState, track: Track?) {
+    private func notifyUpdate(
+        id: String,
+        state: DownloadState,
+        track: Track?,
+        percent: Double? = nil,
+        bytesDownloaded: Double? = nil,
+        contentLength: Double? = nil
+    ) {
         let task = DownloadTask()
         task.id = id
         task.state = state
         task.track = track
         
-        if state == .completed {
+        if let percent = percent {
+            task.percentDownloaded = percent
+        } else if state == .completed {
             task.percentDownloaded = 1.0
         }
+        if let bytesDownloaded = bytesDownloaded {
+            task.bytesDownloaded = bytesDownloaded
+        }
+        if let contentLength = contentLength {
+            task.contentLength = contentLength
+        }
         
-        onDownloadUpdated?(task)
+        DispatchQueue.main.async { [weak self] in
+            self?.onDownloadUpdated?(task)
+        }
+    }
+
+    private func buildRequest(for url: String, isBilibili: Bool) -> URLRequest? {
+        guard let nsUrl = URL(string: url) else { return nil }
+        var request = URLRequest(url: nsUrl)
+        let lower = url.lowercased()
+        let needsBilibiliHeaders =
+            isBilibili ||
+            lower.contains("bilivideo.") ||
+            lower.contains("akamaized.net") ||
+            lower.contains("hdslb.com") ||
+            lower.contains("biliapi.")
+        if needsBilibiliHeaders {
+            request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+            request.setValue(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                forHTTPHeaderField: "User-Agent"
+            )
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+        }
+        return request
     }
     
-    private func startDownload(url: String, track: Track) {
-        guard let nsUrl = URL(string: url) else { return }
+    private func startDownload(urls: [String], track: Track, isBilibili: Bool) {
+        guard let firstUrl = urls.first,
+              let request = buildRequest(for: firstUrl, isBilibili: isBilibili) else {
+            markFailed(id: track.id, track: track)
+            return
+        }
+        let remaining = Array(urls.dropFirst())
         
         stateQueue.sync {
-            var request = URLRequest(url: nsUrl)
-            if url.contains("bilivideo.com") {
-                 request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-                 request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+            if let existing = activeTasks[track.id] {
+                existing.cancel()
             }
-            
             let task = urlSession.downloadTask(with: request)
             task.taskDescription = track.id
             
             trackMap[track.id] = track
             activeTasks[track.id] = task
             downloadTasks[track.id] = .downloading
+            fallbackUrlsMap[track.id] = remaining
+            isBilibiliMap[track.id] = isBilibili
+            lastProgressNotifyAt[track.id] = 0
             
             task.resume()
-            
             saveTasksLocked()
         }
         
-        notifyUpdate(id: track.id, state: .downloading, track: track)
+        notifyUpdate(id: track.id, state: .downloading, track: track, percent: 0, bytesDownloaded: 0, contentLength: 0)
     }
-    
-    // Internal version of startDownload used by restoreTasks within lock
-    private func startDownloadLocked(url: String, track: Track) {
-        guard let nsUrl = URL(string: url) else { return }
-        
-        var request = URLRequest(url: nsUrl)
-        if url.contains("bilivideo.com") {
-             request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-             request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+
+    private func tryNextFallbackLocked(id: String) -> Bool {
+        guard var remaining = fallbackUrlsMap[id], !remaining.isEmpty,
+              let track = trackMap[id] else {
+            return false
         }
-        
-        let task = urlSession.downloadTask(with: request)
-        task.taskDescription = track.id
-        
-        trackMap[track.id] = track
-        activeTasks[track.id] = task
-        downloadTasks[track.id] = .downloading
-        
-        task.resume()
-        saveTasksLocked()
-        
-        // Notify outside lock? Or via async
-        DispatchQueue.main.async {
-            self.notifyUpdate(id: track.id, state: .downloading, track: track)
+        let isBilibili = isBilibiliMap[id] ?? track.url.starts(with: "orpheus://bilibili")
+        while !remaining.isEmpty {
+            let nextUrl = remaining.removeFirst()
+            if let request = buildRequest(for: nextUrl, isBilibili: isBilibili) {
+                let task = urlSession.downloadTask(with: request)
+                task.taskDescription = id
+                activeTasks[id] = task
+                downloadTasks[id] = .downloading
+                fallbackUrlsMap[id] = remaining
+                lastProgressNotifyAt[id] = 0
+                task.resume()
+                saveTasksLocked()
+                return true
+            }
         }
+        fallbackUrlsMap[id] = []
+        return false
     }
     
     func removeDownload(id: String) {
@@ -138,6 +268,9 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
             
             downloadTasks.removeValue(forKey: id)
             trackMap.removeValue(forKey: id)
+            fallbackUrlsMap.removeValue(forKey: id)
+            isBilibiliMap.removeValue(forKey: id)
+            lastProgressNotifyAt.removeValue(forKey: id)
             
             saveTasksLocked()
         }
@@ -158,6 +291,9 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
             
             downloadTasks.removeAll()
             trackMap.removeAll()
+            fallbackUrlsMap.removeAll()
+            isBilibiliMap.removeAll()
+            lastProgressNotifyAt.removeAll()
             
             saveTasksLocked()
         }
@@ -226,78 +362,112 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
               let persisted = try? JSONDecoder().decode([PersistedTask].self, from: data) else {
             return
         }
-            
-        // Initial load (called in init)
-        for p in persisted {
-            let track = fromSavedTrack(p.track)
-            trackMap[p.id] = track
-            if let state = DownloadState(rawValue: p.state) {
-                downloadTasks[p.id] = state
-            }
-        }
         
-        // Check for existing background tasks first
-        urlSession.getAllTasks { [weak self] tasks in
-            guard let self = self else { return }
-            
-            self.stateQueue.sync {
-                var runningTaskIds = Set<String>()
-                
-                for task in tasks {
-                    if let dlTask = task as? URLSessionDownloadTask, let id = dlTask.taskDescription {
-                        self.activeTasks[id] = dlTask
-                        runningTaskIds.insert(id)
-                        
-                        // Update state to downloading if it was running
-                        if dlTask.state == .running {
-                            self.downloadTasks[id] = .downloading
-                        }
-                    }
+        let fileManager = FileManager.default
+        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let downloadsDir = docs.appendingPathComponent("downloads")
+        var tracksToResume: [Track] = []
+
+        stateQueue.sync {
+            for p in persisted {
+                let track = fromSavedTrack(p.track)
+                trackMap[p.id] = track
+                var restoredState = DownloadState(rawValue: p.state) ?? .queued
+                let dest = downloadsDir.appendingPathComponent("\(p.id).mp4")
+                let fileExists = fileManager.fileExists(atPath: dest.path)
+                if fileExists {
+                    restoredState = .completed
+                } else if restoredState == .downloading || restoredState == .queued {
+                    tracksToResume.append(track)
                 }
-                
-                // Auto-resume downloads that should be running but aren't
-                let fileManager = FileManager.default
-                let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
-                let downloadsDir = docs.appendingPathComponent("downloads")
-                
-                let tasksSnapshot = self.downloadTasks
-                for (id, state) in tasksSnapshot {
-                    if state == .downloading && !runningTaskIds.contains(id) {
-                        let dest = downloadsDir.appendingPathComponent("\(id).mp4")
-                        if fileManager.fileExists(atPath: dest.path) {
-                            // File exists, mark completed
-                            self.downloadTasks[id] = .completed
-                        } else {
-                             // Not running and file missing -> restart
-                             // Ensure we don't have an active task (already checked !runningTaskIds but activeTasks map might differ if logic is buggy, but runningTaskIds comes from session)
-                             if self.activeTasks[id] == nil, let track = self.trackMap[id] {
-                                 // Restart logic:
-                                 // If it's a bilibili link, we need to resolve again which is async.
-                                 // We can't do that synchronously inside restoreTasks if we want to hold the lock.
-                                 // Dispatch to main to start the full download flow (resolve -> download)
-                                 DispatchQueue.main.async {
-                                     self.downloadTrack(track: track)
-                                 }
-                             }
-                        }
-                    }
+                downloadTasks[p.id] = restoredState
+            }
+            saveTasksLocked()
+        }
+
+        if !tracksToResume.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                for track in tracksToResume {
+                    self?.downloadTrack(track: track)
                 }
             }
         }
     }
     
     // MARK: - Delegate
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard let id = downloadTask.taskDescription else { return }
+        let now = Date().timeIntervalSince1970
+        var shouldNotify = false
+        var track: Track?
+        stateQueue.sync {
+            guard activeTasks[id] === downloadTask else { return }
+            let last = lastProgressNotifyAt[id] ?? 0
+            if now - last >= 0.2 {
+                lastProgressNotifyAt[id] = now
+                shouldNotify = true
+                track = trackMap[id]
+            }
+        }
+        guard shouldNotify else { return }
+        let percent = totalBytesExpectedToWrite > 0
+            ? min(1.0, max(0.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+            : 0.0
+        notifyUpdate(
+            id: id,
+            state: .downloading,
+            track: track,
+            percent: percent,
+            bytesDownloaded: Double(totalBytesWritten),
+            contentLength: Double(max(0, totalBytesExpectedToWrite))
+        )
+    }
     
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription else { return }
+
+        // 校验 HTTP 状态码，防止将 403/404 错误响应页保存为音频文件
+        if let httpResponse = downloadTask.response as? HTTPURLResponse,
+           !(200..<300).contains(httpResponse.statusCode) {
+            var didFallback = false
+            var track: Track?
+            stateQueue.sync {
+                guard activeTasks[id] === downloadTask else { return }
+                if tryNextFallbackLocked(id: id) {
+                    didFallback = true
+                } else {
+                    downloadTasks[id] = .failed
+                    activeTasks.removeValue(forKey: id)
+                    fallbackUrlsMap.removeValue(forKey: id)
+                    saveTasksLocked()
+                    track = trackMap[id]
+                }
+            }
+            if !didFallback {
+                notifyUpdate(id: id, state: .failed, track: track)
+            }
+            return
+        }
         
         let fileManager = FileManager.default
         let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
         let downloadsDir = docs.appendingPathComponent("downloads")
         
         do {
+            let fileAttrs = try fileManager.attributesOfItem(atPath: location.path)
+            let fileSize = (fileAttrs[.size] as? NSNumber)?.int64Value ?? 0
+            if fileSize <= 0 {
+                throw NSError(domain: "OrpheusDownload", code: -1, userInfo: [NSLocalizedDescriptionKey: "Empty downloaded file"])
+            }
+
             try fileManager.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
-            // Use mp4 for now. Ideally retain extension from url or metadata.
             let dest = downloadsDir.appendingPathComponent("\(id).mp4")
             
             if fileManager.fileExists(atPath: dest.path) {
@@ -306,24 +476,46 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
             try fileManager.moveItem(at: location, to: dest)
             
             var track: Track?
+            var isCurrent = false
             stateQueue.sync {
+                guard activeTasks[id] === downloadTask else { return }
+                isCurrent = true
                 downloadTasks[id] = .completed
                 activeTasks.removeValue(forKey: id)
+                fallbackUrlsMap.removeValue(forKey: id)
+                lastProgressNotifyAt.removeValue(forKey: id)
                 saveTasksLocked()
                 track = trackMap[id]
             }
             
-            if let t = track {
-                notifyUpdate(id: id, state: .completed, track: t)
+            if isCurrent, let t = track {
+                notifyUpdate(
+                    id: id,
+                    state: .completed,
+                    track: t,
+                    percent: 1.0,
+                    bytesDownloaded: Double(fileSize),
+                    contentLength: Double(fileSize)
+                )
             }
         } catch {
+            var didFallback = false
             var track: Track?
             stateQueue.sync {
-                downloadTasks[id] = .failed
-                saveTasksLocked()
-                track = trackMap[id]
+                guard activeTasks[id] === downloadTask else { return }
+                if tryNextFallbackLocked(id: id) {
+                    didFallback = true
+                } else {
+                    downloadTasks[id] = .failed
+                    activeTasks.removeValue(forKey: id)
+                    fallbackUrlsMap.removeValue(forKey: id)
+                    saveTasksLocked()
+                    track = trackMap[id]
+                }
             }
-            notifyUpdate(id: id, state: .failed, track: track)
+            if !didFallback {
+                notifyUpdate(id: id, state: .failed, track: track)
+            }
         }
     }
     
@@ -333,21 +525,31 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
         if let error = error {
             var track: Track?
             var state: DownloadState = .failed
+            var shouldNotify = false
             
             stateQueue.sync {
+                guard activeTasks[id] === task else { return }
                 if (error as NSError).code == NSURLErrorCancelled {
                     downloadTasks[id] = .stopped
                     state = .stopped
-                } else {
-                    downloadTasks[id] = .failed
-                    state = .failed
+                    activeTasks.removeValue(forKey: id)
+                    fallbackUrlsMap.removeValue(forKey: id)
+                    saveTasksLocked()
+                    return
                 }
+                if tryNextFallbackLocked(id: id) {
+                    return
+                }
+                downloadTasks[id] = .failed
+                state = .failed
                 activeTasks.removeValue(forKey: id)
+                fallbackUrlsMap.removeValue(forKey: id)
                 saveTasksLocked()
                 track = trackMap[id]
+                shouldNotify = true
             }
             
-            if state == .failed {
+            if shouldNotify && state == .failed {
                 notifyUpdate(id: id, state: .failed, track: track)
             }
         }
@@ -420,6 +622,9 @@ class OrpheusDownloadManager: NSObject, URLSessionDownloadDelegate {
                 
                 downloadTasks.removeValue(forKey: id)
                 trackMap.removeValue(forKey: id)
+                fallbackUrlsMap.removeValue(forKey: id)
+                isBilibiliMap.removeValue(forKey: id)
+                lastProgressNotifyAt.removeValue(forKey: id)
             }
             
             saveTasksLocked()
