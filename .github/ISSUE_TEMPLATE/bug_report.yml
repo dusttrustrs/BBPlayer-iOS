@@ -17,7 +17,7 @@ body:
     attributes:
       label: 'App 版本'
       description: '当前你使用的 BBPlayer 版本号（建议优先升级最新版本尝试，我们不会对旧版本做 backport 修复）'
-      placeholder: '例如：v1.3.0'
+      placeholder: '例如：v1.3.1'
     validations:
       required: true
 

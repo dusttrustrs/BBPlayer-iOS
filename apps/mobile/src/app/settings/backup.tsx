@@ -31,7 +31,7 @@ import {
 	useWebDavBackups,
 } from '@/hooks/queries/backup'
 import { createBackup } from '@/lib/backup/export'
-import { restoreBackup } from '@/lib/backup/import'
+import { restoreBackup, type RestoreBackupSummary } from '@/lib/backup/import'
 import {
 	createMobileWebDavClient,
 	getWebDavPassword,
@@ -180,8 +180,8 @@ export default function BackupSettingsPage() {
 			})
 			const file = result.canceled ? undefined : result.assets?.[0]
 			if (!file) return
-			await restoreBackup(file.uri)
-			showRestartPrompt()
+			const summary = await restoreBackup(file.uri)
+			showRestartPrompt(summary)
 		} catch (error) {
 			toastAndLogError('导入失败', error, 'UI.Settings.Backup')
 		} finally {
@@ -387,22 +387,21 @@ function confirmCloudRestore(
 	])
 }
 
-function showRestartPrompt() {
-	alert(
-		'恢复完成',
-		'数据已恢复，建议重启应用以确保全部设置生效。是否立即重启？',
-		[
-			{ text: '稍后' },
-			{
-				text: '立即重启',
-				onPress: () => {
-					void Expo.reloadAppAsync().catch(() => {
-						toast.info('数据已恢复，请手动关闭应用后重新打开')
-					})
-				},
+function showRestartPrompt(summary?: RestoreBackupSummary) {
+	const detail = summary
+		? `数据已恢复（共 ${summary.playlists} 个歌单，其中本地歌单 ${summary.localPlaylists} 个，${summary.tracks} 首曲目），建议重启应用以确保全部设置生效。是否立即重启？`
+		: '数据已恢复，建议重启应用以确保全部设置生效。是否立即重启？'
+	alert('恢复完成', detail, [
+		{ text: '稍后' },
+		{
+			text: '立即重启',
+			onPress: () => {
+				void Expo.reloadAppAsync().catch(() => {
+					toast.info('数据已恢复，请手动关闭应用后重新打开')
+				})
 			},
-		],
-	)
+		},
+	])
 }
 
 function formatBackupDate(entry: WebDavEntry): string {

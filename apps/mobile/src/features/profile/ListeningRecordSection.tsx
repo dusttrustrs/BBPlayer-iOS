@@ -146,7 +146,7 @@ export default function ListeningRecordSection() {
 				>
 					<Text
 						variant='titleSmall'
-						style={styles.heatmapTitle}
+						style={[styles.heatmapTitle, { color: colors.primary }]}
 					>
 						热力图
 					</Text>

@@ -27,12 +27,33 @@ export async function createBackup(): Promise<string> {
 		if (dbBackupFile.exists) {
 			dbBackupFile.delete()
 		}
-		// 1. SQLite 快照：VACUUM INTO 保证一致性，无需关闭连接
+		// 1. SQLite 快照：先 checkpoint WAL 再执行 VACUUM INTO，保证包含所有最新本地歌单写入
+		try {
+			expoDb.execSync('PRAGMA wal_checkpoint(TRUNCATE);')
+		} catch {
+			// ignore checkpoint warning if another reader holds WAL
+		}
 		const decodedPath = decodeURIComponent(
 			dbBackupFile.uri.replace(/^file:\/\//, ''),
 		).replaceAll("'", "''")
 		expoDb.execSync(`VACUUM INTO '${decodedPath}'`)
-		logger.debug('数据库快照已创建')
+		const playlistCount =
+			expoDb.getFirstSync<{ count: number }>(
+				'SELECT COUNT(*) AS count FROM playlists',
+			)?.count ?? 0
+		const localPlaylistCount =
+			expoDb.getFirstSync<{ count: number }>(
+				"SELECT COUNT(*) AS count FROM playlists WHERE type = 'local'",
+			)?.count ?? 0
+		const trackCount =
+			expoDb.getFirstSync<{ count: number }>(
+				'SELECT COUNT(*) AS count FROM tracks',
+			)?.count ?? 0
+		logger.info('数据库快照已创建', {
+			playlists: playlistCount,
+			localPlaylists: localPlaylistCount,
+			tracks: trackCount,
+		})
 
 		const dbBase64 = dbBackupFile.base64Sync()
 
