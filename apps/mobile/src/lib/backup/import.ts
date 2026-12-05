@@ -1,12 +1,18 @@
-import { Orpheus } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	type AudioQualityPreference,
+	type BilibiliCdnPreference,
+} from '@bbplayer/orpheus'
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator'
 import { Directory, File, Paths } from 'expo-file-system'
+import { Image } from 'expo-image'
 import * as SQLite from 'expo-sqlite'
 import JSZip from 'jszip'
 
 import { restorePlaybackContextState } from '@/hooks/stores/playbackContextStore'
 import useAppStore, { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
+import useSkinStore from '@/hooks/stores/useSkinStore'
 import { queryClient } from '@/lib/config/queryClient'
 import drizzleDb, { expoDb } from '@/lib/db/db'
 import {
@@ -19,6 +25,16 @@ import {
 	migrateSortKeysV3,
 } from '@/lib/db/migrations'
 import { sharedPlaylistFacade } from '@/lib/facades/sharedPlaylist'
+import { applyAppOrientation } from '@/lib/player/orientation'
+import {
+	cleanupUnusedCustomBackgroundFiles,
+	writeCustomBackgroundBytes,
+} from '@/lib/theme/customBackground'
+import {
+	cleanupUnusedCustomHeaderFiles,
+	writeCustomHeaderBytes,
+} from '@/lib/theme/customHeader'
+import { extractTabBackgroundPrimaryColor } from '@/lib/theme/tabBackgroundColor'
 import log from '@/utils/log'
 import { storage } from '@/utils/mmkv'
 import { getStartupScreen, setStartupScreen } from '@/utils/startup-screen'
@@ -29,6 +45,21 @@ import { BACKUP_VERSION } from './types'
 import type { BackupManifest } from './types'
 
 const logger = log.extend('backup.import')
+
+const ALLOWED_BILIBILI_CDNS = new Set<BilibiliCdnPreference>([
+	'auto',
+	'ali',
+	'tencent',
+	'huawei',
+	'akamai',
+])
+const ALLOWED_AUDIO_QUALITIES = new Set<AudioQualityPreference>([
+	'low',
+	'standard',
+	'high',
+	'hires',
+	'dolby',
+])
 
 export interface RestoreBackupSummary {
 	playlists: number
@@ -79,6 +110,180 @@ function readDbStats(db: SQLite.SQLiteDatabase) {
 	}
 }
 
+function parseEqGainsJson(raw: unknown): number[] | undefined {
+	if (typeof raw !== 'string' || !raw) return undefined
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		if (
+			Array.isArray(parsed) &&
+			parsed.length === 10 &&
+			parsed.every((v) => typeof v === 'number' && Number.isFinite(v))
+		) {
+			return parsed as number[]
+		}
+	} catch {
+		// ignore malformed gains json
+	}
+	return undefined
+}
+
+async function restoreOrpheusSettings(
+	orpheusData: BackupManifest['orpheus'] | undefined,
+) {
+	if (!orpheusData) return
+	try {
+		Orpheus.importData(orpheusData)
+	} catch (e) {
+		logger.warning('调用 Orpheus.importData 失败，将逐项恢复原生设置', e)
+	}
+
+	const pq = orpheusData.playerQueue
+	if (!pq || typeof pq !== 'object') return
+
+	if (typeof pq.config_spectrum_visualizer_enabled === 'boolean') {
+		try {
+			Orpheus.isSpectrumVisualizerEnabled =
+				pq.config_spectrum_visualizer_enabled
+		} catch (e) {
+			logger.warning('恢复音频频谱开关失败', e)
+		}
+	}
+	if (
+		pq.config_spectrum_visualizer_style === 'wave' ||
+		pq.config_spectrum_visualizer_style === 'native'
+	) {
+		if (
+			useAppStore.getState().settings.spectrumVisualizerStyle !==
+			pq.config_spectrum_visualizer_style
+		) {
+			useAppStore.getState().setSettings({
+				spectrumVisualizerStyle: pq.config_spectrum_visualizer_style,
+			})
+		}
+	}
+	if (typeof pq.config_restore_position_enabled === 'boolean') {
+		try {
+			Orpheus.restorePlaybackPositionEnabled =
+				pq.config_restore_position_enabled
+		} catch (e) {
+			logger.warning('恢复断点续播开关失败', e)
+		}
+	}
+	if (typeof pq.config_loudness_normalization_enabled === 'boolean') {
+		try {
+			Orpheus.loudnessNormalizationEnabled =
+				pq.config_loudness_normalization_enabled
+		} catch (e) {
+			logger.warning('恢复响度均衡开关失败', e)
+		}
+	}
+	if (typeof pq.config_autoplay_on_start_enabled === 'boolean') {
+		try {
+			Orpheus.autoplayOnStartEnabled = pq.config_autoplay_on_start_enabled
+		} catch (e) {
+			logger.warning('恢复启动自动播放开关失败', e)
+		}
+	}
+	if (
+		typeof pq.config_bilibili_cdn === 'string' &&
+		ALLOWED_BILIBILI_CDNS.has(pq.config_bilibili_cdn as BilibiliCdnPreference)
+	) {
+		try {
+			Orpheus.preferredBilibiliCdn =
+				pq.config_bilibili_cdn as BilibiliCdnPreference
+		} catch (e) {
+			logger.warning('恢复 CDN 偏好失败', e)
+		}
+	}
+	if (
+		typeof pq.config_preferred_audio_quality === 'string' &&
+		ALLOWED_AUDIO_QUALITIES.has(
+			pq.config_preferred_audio_quality as AudioQualityPreference,
+		)
+	) {
+		try {
+			Orpheus.preferredAudioQuality =
+				pq.config_preferred_audio_quality as AudioQualityPreference
+		} catch (e) {
+			logger.warning('恢复默认音质偏好失败', e)
+		}
+	}
+	if (
+		typeof pq.config_app_volume === 'number' &&
+		Number.isFinite(pq.config_app_volume) &&
+		pq.config_app_volume >= 0 &&
+		pq.config_app_volume <= 1 &&
+		typeof Orpheus.setAppVolume === 'function'
+	) {
+		try {
+			Orpheus.setAppVolume(pq.config_app_volume)
+		} catch (e) {
+			logger.warning('恢复应用独立音量失败', e)
+		}
+	}
+
+	if (typeof pq.config_equalizer_custom_presets_json === 'string') {
+		try {
+			await Orpheus.setCustomEqualizerPresetsJson(
+				pq.config_equalizer_custom_presets_json,
+			)
+		} catch (e) {
+			logger.warning('恢复自定义均衡器预设失败', e)
+		}
+	}
+	const gainsDb = parseEqGainsJson(pq.config_equalizer_gains_db_json)
+	const preampDb =
+		typeof pq.config_equalizer_preamp_db === 'number' &&
+		Number.isFinite(pq.config_equalizer_preamp_db)
+			? pq.config_equalizer_preamp_db
+			: undefined
+	const activePreset =
+		typeof pq.config_equalizer_active_preset === 'string'
+			? pq.config_equalizer_active_preset
+			: ''
+
+	if (activePreset && gainsDb) {
+		try {
+			await Orpheus.applyEqualizerPreset(activePreset, preampDb ?? 0, gainsDb)
+		} catch (e) {
+			logger.warning('恢复均衡器预设失败', e)
+		}
+	} else {
+		if (preampDb !== undefined) {
+			try {
+				await Orpheus.setEqualizerPreamp(preampDb)
+			} catch (e) {
+				logger.warning('恢复均衡器前级增益失败', e)
+			}
+		}
+		if (gainsDb) {
+			for (let i = 0; i < gainsDb.length; i += 1) {
+				try {
+					await Orpheus.setEqualizerBandGain(i, gainsDb[i])
+				} catch {
+					// ignore individual band restore error
+				}
+			}
+		}
+	}
+	if (typeof pq.config_equalizer_limiter_enabled === 'boolean') {
+		try {
+			await Orpheus.setEqualizerLimiterEnabled(
+				pq.config_equalizer_limiter_enabled,
+			)
+		} catch (e) {
+			logger.warning('恢复均衡器限幅器状态失败', e)
+		}
+	}
+	if (typeof pq.config_equalizer_enabled === 'boolean') {
+		try {
+			await Orpheus.setEqualizerEnabled(pq.config_equalizer_enabled)
+		} catch (e) {
+			logger.warning('恢复均衡器开关失败', e)
+		}
+	}
+}
+
 /**
  * 从备份文件恢复数据。
  *
@@ -110,6 +315,12 @@ export async function restoreBackup(
 	const dbEntry = zip.file('database.db')
 	if (!dbEntry) {
 		throw new Error('备份文件无效：缺少 database.db')
+	}
+
+	try {
+		await queryClient.cancelQueries()
+	} catch {
+		// ignore query cancellation error
 	}
 
 	const cacheDir = new Directory(Paths.cache)
@@ -152,17 +363,29 @@ export async function restoreBackup(
 
 		// 先将活跃连接刷盘并临时退出 WAL 模式再执行在线备份，
 		// 避免 WAL 模式下因 page_size 差异或未 checkpoint 的旧 WAL 帧导致恢复不完整
-		expoDb.execSync('PRAGMA wal_checkpoint(TRUNCATE);')
-		expoDb.execSync('PRAGMA journal_mode = DELETE;')
+		try {
+			expoDb.execSync('PRAGMA busy_timeout = 5000;')
+			expoDb.execSync('PRAGMA wal_checkpoint(TRUNCATE);')
+			expoDb.execSync('PRAGMA journal_mode = DELETE;')
+		} catch (pragmaErr) {
+			logger.warning(
+				'恢复前切换 SQLite journal 模式失败，继续尝试在线备份',
+				pragmaErr,
+			)
+		}
 
 		SQLite.backupDatabaseSync({
 			sourceDatabase: tempDb,
 			destDatabase: expoDb,
 		})
 
-		expoDb.execSync('PRAGMA foreign_keys = ON;')
-		expoDb.execSync('PRAGMA journal_mode = WAL;')
-		expoDb.execSync('PRAGMA wal_checkpoint(TRUNCATE);')
+		try {
+			expoDb.execSync('PRAGMA foreign_keys = ON;')
+			expoDb.execSync('PRAGMA journal_mode = WAL;')
+			expoDb.execSync('PRAGMA wal_checkpoint(TRUNCATE);')
+		} catch (pragmaErr) {
+			logger.warning('恢复后还原 SQLite PRAGMA 失败', pragmaErr)
+		}
 
 		const afterStats = readDbStats(expoDb)
 		if (
@@ -224,6 +447,20 @@ export async function restoreBackup(
 		logger.warning('恢复后执行数据库迁移失败（重启应用后重试）', e)
 	}
 
+	// 在 rehydrate useAppStore 之前先将自定义背景图片写入沙盒目录，确保渲染时路径立即可用
+	if (manifest.customMedia?.backgrounds?.length) {
+		for (const fileName of manifest.customMedia.backgrounds) {
+			const mediaEntry = zip.file(`media/custom_backgrounds/${fileName}`)
+			if (!mediaEntry) continue
+			try {
+				const rawBytes = await mediaEntry.async('uint8array')
+				writeCustomBackgroundBytes(fileName, Uint8Array.from(rawBytes))
+			} catch (e) {
+				logger.warning('恢复自定义背景图片失败', { fileName, error: e })
+			}
+		}
+	}
+
 	if (manifest.mmkv['app-storage']) {
 		storage.set('app-storage', manifest.mmkv['app-storage'])
 	}
@@ -245,16 +482,113 @@ export async function restoreBackup(
 	}
 	restorePlaybackContextState(manifest.mmkv['playback-context-store'])
 
-	// 立即重新水合 Zustand 状态并同步恢复后的 B 站 Cookie 到 Orpheus，避免内存旧状态覆盖刚写入的 MMKV
+	// 立即重新水合 Zustand 状态并同步恢复后的 B 站 Cookie 与设置副作用
 	try {
 		await useAppStore.persist.rehydrate()
-		const restoredCookie = useAppStore.getState().bilibiliCookie
+		const appState = useAppStore.getState()
+		const restoredCookie = appState.bilibiliCookie
 		if (restoredCookie && Object.keys(restoredCookie).length > 0) {
 			Orpheus.setBilibiliCookie(serializeCookieObject(restoredCookie))
+		}
+		const restoredSettings = appState.settings
+		void Orpheus.setAllowSimultaneousPlayback(
+			restoredSettings.allowSimultaneousPlayback,
+		).catch(() => undefined)
+		try {
+			void Orpheus.setDownloadMaxParallelTasks(
+				restoredSettings.downloadMaxParallelTasks,
+			)
+		} catch {
+			// ignore
+		}
+		try {
+			applyAppOrientation(restoredSettings.enableIPadMode ?? false)
+		} catch {
+			// ignore
+		}
+		log.setSeverity(restoredSettings.enableDebugLog ? 'debug' : 'info')
+		if (manifest.customMedia) {
+			cleanupUnusedCustomBackgroundFiles([
+				restoredSettings.customBackgroundSearch,
+				restoredSettings.customBackgroundLibrary,
+				restoredSettings.customBackgroundMy,
+			])
+			if (restoredSettings.enableTabBackgroundThemeColor) {
+				for (const file of [
+					restoredSettings.customBackgroundSearch,
+					restoredSettings.customBackgroundLibrary,
+					restoredSettings.customBackgroundMy,
+				]) {
+					if (file) {
+						void extractTabBackgroundPrimaryColor(file)
+					}
+				}
+			}
 		}
 	} catch (e) {
 		logger.warning('重新加载应用配置失败（重启应用后生效）', e)
 	}
+
+	// 恢复自定义头图（不影响本地已安装装扮）
+	if (manifest.customMedia) {
+		const customHeader = manifest.customMedia.customHeader
+		if (customHeader) {
+			for (const fileName of customHeader.files ?? []) {
+				const headerEntry = zip.file(`media/custom_headers/${fileName}`)
+				if (!headerEntry) continue
+				try {
+					const rawBytes = await headerEntry.async('uint8array')
+					writeCustomHeaderBytes(fileName, Uint8Array.from(rawBytes))
+				} catch (e) {
+					logger.warning('恢复自定义头图失败', { fileName, error: e })
+				}
+			}
+			useSkinStore.getState().setSkinSettings({
+				headerSourceMode: 'custom',
+				customHeaderSeparateTabs: customHeader.customHeaderSeparateTabs,
+				customHeaderUnified: customHeader.customHeaderUnified ?? null,
+				customHeaderSearch: customHeader.customHeaderSearch ?? null,
+				customHeaderLibrary: customHeader.customHeaderLibrary ?? null,
+				customHeaderMy: customHeader.customHeaderMy ?? null,
+				headerEnabledTabs: {
+					search: customHeader.headerEnabledTabs?.search ?? true,
+					library: customHeader.headerEnabledTabs?.library ?? true,
+					my: customHeader.headerEnabledTabs?.my ?? true,
+				},
+			})
+			cleanupUnusedCustomHeaderFiles([
+				customHeader.customHeaderUnified,
+				customHeader.customHeaderSearch,
+				customHeader.customHeaderLibrary,
+				customHeader.customHeaderMy,
+			])
+		} else {
+			const currentSkin = useSkinStore.getState()
+			if (
+				currentSkin.headerSourceMode === 'custom' ||
+				currentSkin.customHeaderUnified ||
+				currentSkin.customHeaderSearch ||
+				currentSkin.customHeaderLibrary ||
+				currentSkin.customHeaderMy
+			) {
+				currentSkin.setSkinSettings({
+					headerSourceMode: 'skin',
+					customHeaderSeparateTabs: false,
+					customHeaderUnified: null,
+					customHeaderSearch: null,
+					customHeaderLibrary: null,
+					customHeaderMy: null,
+				})
+				cleanupUnusedCustomHeaderFiles([])
+			}
+		}
+		try {
+			await Image.clearMemoryCache()
+		} catch {
+			// ignore image cache clear failure
+		}
+	}
+
 	logger.info('MMKV 数据已恢复')
 
 	// 清空恢复前残留的 Orpheus 播放队列，避免旧队列中的曲目在新数据库中不存在而反复触发 TrackNotFound 报错
@@ -269,14 +603,8 @@ export async function restoreBackup(
 		logger.warning('清理恢复前的播放队列失败', e)
 	}
 
-	try {
-		if (manifest.orpheus) {
-			Orpheus.importData(manifest.orpheus)
-		}
-		logger.info('Orpheus 配置已恢复')
-	} catch (e) {
-		logger.warning('恢复 Orpheus 队列配置失败（其余数据已恢复）', e)
-	}
+	await restoreOrpheusSettings(manifest.orpheus)
+	logger.info('Orpheus 配置已恢复')
 
 	// 若恢复后的账号已登录云端共享歌单，自动补全本地缺失的云端共享歌单
 	let cloudRestoredPlaylists = 0

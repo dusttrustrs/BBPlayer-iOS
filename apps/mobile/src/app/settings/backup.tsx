@@ -30,6 +30,7 @@ import {
 	normalizeWebDavBackupConfig,
 	useWebDavBackups,
 } from '@/hooks/queries/backup'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { createBackup } from '@/lib/backup/export'
 import { restoreBackup, type RestoreBackupSummary } from '@/lib/backup/import'
 import {
@@ -47,6 +48,9 @@ export default function BackupSettingsPage() {
 	const colors = useTheme().colors
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
+	const isBBPlayerLoggedIn = useAppStore((state) =>
+		Boolean(state.bbplayerToken),
+	)
 	const [initialConfig] = useState(getStoredWebDavConfig)
 	const didInitialRefresh = useRef(false)
 
@@ -171,7 +175,7 @@ export default function BackupSettingsPage() {
 	}
 
 	const handleLocalImport = async () => {
-		if (isImportingRef.current) return
+		if (!isBBPlayerLoggedIn || isImportingRef.current) return
 		isImportingRef.current = true
 		setIsImporting(true)
 		try {
@@ -221,12 +225,32 @@ export default function BackupSettingsPage() {
 						mode='outlined'
 						icon='import'
 						loading={isImporting}
-						disabled={isImporting}
+						disabled={isImporting || !isBBPlayerLoggedIn}
 						onPress={() => void handleLocalImport()}
 					>
 						导入数据
 					</Button>
 				</View>
+				{!isBBPlayerLoggedIn && (
+					<View style={styles.loginHintRow}>
+						<Text
+							variant='bodySmall'
+							style={[styles.loginHintText, { color: colors.onSurfaceVariant }]}
+						>
+							导入备份数据前需先登录 BBPlayer
+							账号，以确保本地数据库与云端共享歌单正常恢复。
+						</Text>
+						<Button
+							mode='text'
+							compact
+							onPress={() =>
+								router.push('/settings/account?returnTo=/settings/backup')
+							}
+						>
+							去登录
+						</Button>
+					</View>
+				)}
 
 				<Divider style={styles.divider} />
 				<SettingsSectionTitle title='WebDAV' />
@@ -330,6 +354,14 @@ export default function BackupSettingsPage() {
 						onPress={() => void handleRefreshBackups()}
 					/>
 				</View>
+				{!isBBPlayerLoggedIn && (entries?.length ?? 0) > 0 && (
+					<Text
+						variant='bodySmall'
+						style={[styles.cloudLoginHint, { color: colors.onSurfaceVariant }]}
+					>
+						请先登录 BBPlayer 账号后再恢复云端备份。
+					</Text>
+				)}
 				{(entries?.length ?? 0) === 0 ? (
 					<Text
 						variant='bodyMedium'
@@ -357,8 +389,11 @@ export default function BackupSettingsPage() {
 										cloudRestoreMutation.isPending &&
 										cloudRestoreMutation.variables?.entry.path === entry.path
 									}
-									disabled={cloudRestoreMutation.isPending}
-									onPress={() =>
+									disabled={
+										cloudRestoreMutation.isPending || !isBBPlayerLoggedIn
+									}
+									onPress={() => {
+										if (!isBBPlayerLoggedIn) return
 										confirmCloudRestore(entry, (selectedEntry) =>
 											cloudRestoreMutation.mutate({
 												config: currentConfig(),
@@ -366,7 +401,7 @@ export default function BackupSettingsPage() {
 												entry: selectedEntry,
 											}),
 										)
-									}
+									}}
 								/>
 							)}
 						/>
@@ -423,6 +458,20 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		gap: 12,
 		marginTop: 12,
+	},
+	loginHintRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 8,
+		marginTop: 8,
+	},
+	loginHintText: {
+		flex: 1,
+		lineHeight: 18,
+	},
+	cloudLoginHint: {
+		marginBottom: 6,
 	},
 	primaryButton: { marginTop: 16 },
 	divider: { marginTop: 24 },

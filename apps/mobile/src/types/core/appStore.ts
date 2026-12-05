@@ -39,6 +39,7 @@ interface Settings {
 	clearQueueKeepPlaying?: boolean
 	rotatePlayerCover?: boolean
 	spectrumVisualizerStyle?: 'native' | 'wave'
+	playlistOrder?: number[]
 }
 
 interface BilibiliUserSummary {

@@ -1,36 +1,85 @@
 import { useRouter } from 'expo-router'
-import { memo } from 'react'
+import { memo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
+import {
+	GestureDetector,
+	Touchable,
+	usePanGesture,
+} from 'react-native-gesture-handler'
 import { Divider, Icon, Text, useTheme } from 'react-native-paper'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
 
+export const PLAYLIST_ROW_HEIGHT = 80
+
+export interface LocalPlaylistItemProps {
+	item: Playlist & { isToView?: boolean }
+	index?: number
+	canDrag?: boolean
+	isDragging?: boolean
+	onDragStart?: (index: number, translationY: number, touchY: number) => void
+	onDragUpdate?: (translationY: number) => void
+	onDragEnd?: () => void
+}
+
 const LocalPlaylistItem = memo(
-	({ item }: { item: Playlist & { isToView?: boolean } }) => {
+	({
+		item,
+		index,
+		canDrag = false,
+		isDragging = false,
+		onDragStart,
+		onDragUpdate,
+		onDragEnd,
+	}: LocalPlaylistItemProps) => {
 		const router = useRouter()
 		const { colors } = useTheme()
 		const isShared = !!item.shareId
 		const isRemote = item.type !== 'local' && item.type !== 'dynamic'
+		const didDragRef = useRef(false)
+
+		const dragPan = usePanGesture({
+			activateAfterLongPress: 250,
+			enabled: canDrag,
+			runOnJS: true,
+			onActivate: (event) => {
+				if (!canDrag || index === undefined) return
+				didDragRef.current = true
+				onDragStart?.(index, event.translationY, event.y)
+			},
+			onUpdate: (event) => {
+				if (!didDragRef.current) return
+				onDragUpdate?.(event.translationY)
+			},
+			onFinalize: () => {
+				if (!didDragRef.current) return
+				didDragRef.current = false
+				onDragEnd?.()
+			},
+		})
 
 		return (
-			<View>
-				<Touchable
-					androidRipple={{}}
-					style={styles.rectButton}
-					onPress={() => {
-						router.navigate({
-							pathname: item.isToView
-								? '/playlist/remote/toview'
-								: '/playlist/local/[id]',
-							params: { id: String(item.id) },
-						})
-					}}
-					testID={`local-playlist-${item.id}`}
+			<GestureDetector gesture={dragPan}>
+				<View
+					collapsable={false}
+					style={[styles.rowWrapper, { opacity: isDragging ? 0.25 : 1 }]}
 				>
-					<View>
+					<Touchable
+						androidRipple={{}}
+						style={styles.rectButton}
+						onPress={() => {
+							if (isDragging || didDragRef.current) return
+							router.navigate({
+								pathname: item.isToView
+									? '/playlist/remote/toview'
+									: '/playlist/local/[id]',
+								params: { id: String(item.id) },
+							})
+						}}
+						testID={`local-playlist-${item.id}`}
+					>
 						<View style={styles.itemContainer}>
 							<CoverWithPlaceHolder
 								id={item.id}
@@ -39,7 +88,12 @@ const LocalPlaylistItem = memo(
 								size={LIST_ITEM_COVER_SIZE}
 							/>
 							<View style={styles.textContainer}>
-								<Text variant='titleMedium'>{item.title}</Text>
+								<Text
+									variant='titleMedium'
+									numberOfLines={1}
+								>
+									{item.title}
+								</Text>
 								<View style={styles.subtitleContainer}>
 									<Text variant='bodySmall'>
 										{item.isToView
@@ -81,17 +135,23 @@ const LocalPlaylistItem = memo(
 								size={24}
 							/>
 						</View>
-					</View>
-				</Touchable>
-				<Divider />
-			</View>
+					</Touchable>
+					<Divider />
+				</View>
+			</GestureDetector>
 		)
 	},
 )
 
 const styles = StyleSheet.create({
+	rowWrapper: {
+		height: PLAYLIST_ROW_HEIGHT,
+		justifyContent: 'space-between',
+		overflow: 'hidden',
+	},
 	rectButton: {
-		paddingVertical: 8,
+		flex: 1,
+		justifyContent: 'center',
 		overflow: 'hidden',
 	},
 	itemContainer: {

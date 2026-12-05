@@ -1157,12 +1157,24 @@ function LocalPlaylistContent({
 			title: playlistMetadata.isPinned ? '取消置顶' : '置顶',
 			image: playlistMetadata.isPinned ? UNPIN_ICON : PIN_ICON,
 			onPress: () => {
+				const nextPinned = !playlistMetadata.isPinned
 				editPlaylistMetadata({
 					playlistId: playlistMetadata.id,
 					payload: {
-						isPinned: !playlistMetadata.isPinned,
+						isPinned: nextPinned,
 					},
 				})
+				if (nextPinned) {
+					const currentOrder = useAppStore.getState().settings.playlistOrder
+					if (currentOrder && currentOrder.length > 0) {
+						useAppStore.getState().setSettings({
+							playlistOrder: [
+								playlistMetadata.id,
+								...currentOrder.filter((pid) => pid !== playlistMetadata.id),
+							],
+						})
+					}
+				}
 			},
 		})
 

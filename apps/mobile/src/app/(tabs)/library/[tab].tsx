@@ -14,7 +14,9 @@ import TabCustomBackground from '@/components/navigation/TabCustomBackground'
 import TabThemeProvider from '@/components/navigation/TabThemeProvider'
 import CollectionListComponent from '@/features/library/collection/CollectionList'
 import FavoriteFolderListComponent from '@/features/library/favorite/FavoriteFolderList'
-import LocalPlaylistListComponent from '@/features/library/local/LocalPlaylistList'
+import LocalPlaylistListComponent, {
+	libraryPlaylistDragging$,
+} from '@/features/library/local/LocalPlaylistList'
 import RecommendListComponent from '@/features/library/recommend/RecommendList'
 import { YearInReviewBanner } from '@/features/yearInReview/YearInReviewBanner'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
@@ -67,6 +69,7 @@ function LibraryContent() {
 	const isFocused = useIsFocused()
 	const segments = useSegments()
 	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
+	const isDraggingPlaylist = useValue(libraryPlaylistDragging$)
 	const [isForeground, setIsForeground] = useState(
 		AppState.currentState === 'active',
 	)
@@ -159,6 +162,7 @@ function LibraryContent() {
 				</View>
 				<TabView
 					style={[styles.tabView, { backgroundColor: 'transparent' }]}
+					swipeEnabled={!isDraggingPlaylist}
 					navigationState={{ index, routes }}
 					renderScene={renderScene}
 					renderTabBar={(props) => (

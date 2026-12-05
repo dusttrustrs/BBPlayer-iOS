@@ -123,3 +123,86 @@ export function cleanupUnusedCustomBackgroundFiles(
 		// ignore directory cleanup failure
 	}
 }
+
+function sanitizeCustomBackgroundFileName(
+	rawName?: string | null,
+): string | null {
+	if (!rawName) return null
+	const trimmed = rawName.trim()
+	if (
+		!trimmed ||
+		trimmed.startsWith('http://') ||
+		trimmed.startsWith('https://')
+	) {
+		return null
+	}
+	const fileName = trimmed.split('/').pop() ?? ''
+	if (
+		!fileName ||
+		fileName === '.' ||
+		fileName === '..' ||
+		fileName.includes('/') ||
+		fileName.includes('\\') ||
+		fileName.includes('\0')
+	) {
+		return null
+	}
+	return fileName
+}
+
+/**
+ * 读取已保存的自定义背景图原始字节，供备份打包使用
+ */
+export function readCustomBackgroundBytes(
+	savedValue?: string | null,
+): { fileName: string; bytes: Uint8Array } | null {
+	const fileName = sanitizeCustomBackgroundFileName(savedValue)
+	if (!fileName) return null
+	try {
+		const dir = new FileSystem.Directory(
+			FileSystem.Paths.document,
+			CUSTOM_BG_DIR_NAME,
+		)
+		const file = new FileSystem.File(dir, fileName)
+		if (!file.exists) return null
+		return {
+			fileName,
+			bytes: Uint8Array.from(file.bytesSync()),
+		}
+	} catch {
+		return null
+	}
+}
+
+/**
+ * 将备份中的自定义背景图写入 Documents/custom_backgrounds 目录
+ */
+export function writeCustomBackgroundBytes(
+	rawFileName: string,
+	bytes: Uint8Array,
+): string | null {
+	const trimmed = rawFileName.trim()
+	if (
+		!trimmed ||
+		trimmed === '.' ||
+		trimmed === '..' ||
+		trimmed.includes('/') ||
+		trimmed.includes('\\') ||
+		trimmed.includes('\0') ||
+		trimmed.startsWith('http://') ||
+		trimmed.startsWith('https://')
+	) {
+		return null
+	}
+	try {
+		const dir = getCustomBgDirectory()
+		const destFile = new FileSystem.File(dir, trimmed)
+		if (destFile.exists) {
+			destFile.delete()
+		}
+		destFile.write(Uint8Array.from(bytes))
+		return trimmed
+	} catch {
+		return null
+	}
+}
