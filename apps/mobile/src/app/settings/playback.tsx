@@ -252,22 +252,6 @@ export default function PlaybackSettingsPage() {
 						</View>
 					</View>
 				</TouchableRipple>
-
-				<SettingsSectionTitle title='播放行为' />
-				<View style={styles.settingRow}>
-					<View style={{ flexShrink: 1 }}>
-						<Text>默认播放器</Text>
-						<Text variant='bodySmall'>
-							仅影响之后开始的播放，歌单可单独设置偏好。
-						</Text>
-					</View>
-					<MenuView {...menuActions}>
-						<IconButton
-							icon='chevron-down'
-							size={20}
-						/>
-					</MenuView>
-				</View>
 				<View style={styles.settingRow}>
 					<Text>响度均衡</Text>
 					<UniversalSwitch
@@ -283,6 +267,22 @@ export default function PlaybackSettingsPage() {
 							setEnableLoudnessNormalization(!enableLoudnessNormalization)
 						}}
 					/>
+				</View>
+
+				<SettingsSectionTitle title='播放行为' />
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1 }}>
+						<Text>默认播放器</Text>
+						<Text variant='bodySmall'>
+							仅影响之后开始的播放，歌单可单独设置偏好。
+						</Text>
+					</View>
+					<MenuView {...menuActions}>
+						<IconButton
+							icon='chevron-down'
+							size={20}
+						/>
+					</MenuView>
 				</View>
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
@@ -331,20 +331,6 @@ export default function PlaybackSettingsPage() {
 								enableSystemMediaControl: !value,
 							})
 							void Orpheus.setAllowSimultaneousPlayback(value)
-						}}
-					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={{ flexShrink: 1, paddingRight: 10 }}>
-						<Text>旋转歌曲封面</Text>
-						<Text variant='bodySmall'>
-							开启后，播放界面的圆形歌曲封面将随音乐播放匀速顺时针旋转；关闭则保持静止。
-						</Text>
-					</View>
-					<UniversalSwitch
-						value={rotatePlayerCover}
-						onValueChange={(value) => {
-							setSettings({ rotatePlayerCover: value })
 						}}
 					/>
 				</View>
@@ -408,6 +394,23 @@ export default function PlaybackSettingsPage() {
 					<UniversalSwitch
 						value={enableSpectrumVisualizer}
 						onValueChange={handleSpectrumToggle}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>旋转歌曲封面</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							开启后，播放界面的圆形歌曲封面将随音乐播放匀速顺时针旋转；关闭则保持静止。
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={rotatePlayerCover}
+						onValueChange={(value) => {
+							setSettings({ rotatePlayerCover: value })
+						}}
 					/>
 				</View>
 				<View style={styles.settingRow}>

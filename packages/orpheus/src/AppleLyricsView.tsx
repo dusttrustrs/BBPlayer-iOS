@@ -16,6 +16,8 @@ export type LibraryTabKeyboardShortcutAction =
 	| 'nextLibraryTab'
 	| 'prevLibraryTab'
 
+export type MyTabKeyboardShortcutAction = 'openSettings'
+
 export type PlayerKeyboardShortcutAction =
 	| 'playPause'
 	| 'seekBackward'
@@ -50,6 +52,8 @@ const LIBRARY_TAB_KEYBOARD_ACTIONS = new Set<string>([
 	'prevLibraryTab',
 ])
 
+const MY_TAB_KEYBOARD_ACTIONS = new Set<string>(['openSettings'])
+
 interface LyricsNativeModuleShape {
 	cropImage?: (
 		uri: string,
@@ -62,6 +66,7 @@ interface LyricsNativeModuleShape {
 	setGlobalKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setHomeTabsKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setLibraryTabKeyboardShortcutsEnabled?: (enabled: boolean) => void
+	setMyTabKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setModalDismissShortcutKey?: (key: string | null) => void
 	addListener?: (
 		eventName: 'onPlayerKeyboardShortcut',
@@ -73,6 +78,7 @@ let activeKeyboardShortcutSubscribers = 0
 let activeGlobalKeyboardShortcutSubscribers = 0
 let activeHomeTabsKeyboardShortcutSubscribers = 0
 let activeLibraryTabKeyboardShortcutSubscribers = 0
+let activeMyTabKeyboardShortcutSubscribers = 0
 
 export function subscribeGlobalKeyboardShortcuts(
 	listener: (action: GlobalKeyboardShortcutAction) => void,
@@ -242,6 +248,62 @@ export function subscribeLibraryTabKeyboardShortcuts(
 	}
 }
 
+export function subscribeMyTabKeyboardShortcuts(
+	listener: (action: MyTabKeyboardShortcutAction) => void,
+): () => void {
+	if (Platform.OS !== 'ios') {
+		return () => void 0
+	}
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (
+			typeof mod?.addListener !== 'function' ||
+			typeof mod?.setMyTabKeyboardShortcutsEnabled !== 'function'
+		) {
+			return () => void 0
+		}
+
+		activeMyTabKeyboardShortcutSubscribers += 1
+		if (activeMyTabKeyboardShortcutSubscribers === 1) {
+			mod.setMyTabKeyboardShortcutsEnabled(true)
+		}
+
+		const subscription = mod.addListener(
+			'onPlayerKeyboardShortcut',
+			(payload) => {
+				if (
+					payload &&
+					typeof payload.action === 'string' &&
+					MY_TAB_KEYBOARD_ACTIONS.has(payload.action)
+				) {
+					listener(payload.action as MyTabKeyboardShortcutAction)
+				}
+			},
+		)
+
+		let cleanedUp = false
+		return () => {
+			if (cleanedUp) return
+			cleanedUp = true
+			subscription.remove()
+			activeMyTabKeyboardShortcutSubscribers = Math.max(
+				0,
+				activeMyTabKeyboardShortcutSubscribers - 1,
+			)
+			if (activeMyTabKeyboardShortcutSubscribers === 0) {
+				try {
+					mod.setMyTabKeyboardShortcutsEnabled?.(false)
+				} catch {
+					// ignore native teardown errors
+				}
+			}
+		}
+	} catch {
+		return () => void 0
+	}
+}
+
 export function setModalDismissShortcutKey(key: string | null): void {
 	if (Platform.OS !== 'ios') return
 	try {
@@ -284,7 +346,8 @@ export function subscribePlayerKeyboardShortcuts(
 					typeof payload.action === 'string' &&
 					!GLOBAL_KEYBOARD_ACTIONS.has(payload.action) &&
 					!HOME_TABS_KEYBOARD_ACTIONS.has(payload.action) &&
-					!LIBRARY_TAB_KEYBOARD_ACTIONS.has(payload.action)
+					!LIBRARY_TAB_KEYBOARD_ACTIONS.has(payload.action) &&
+					!MY_TAB_KEYBOARD_ACTIONS.has(payload.action)
 				) {
 					listener(payload.action as PlayerKeyboardShortcutAction)
 				}
