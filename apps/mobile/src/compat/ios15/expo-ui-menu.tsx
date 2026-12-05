@@ -114,11 +114,24 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		const { colors } = useTheme()
 		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
 		const anchorRef = useRef<View>(null)
+		const pendingActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+			null,
+		)
 		const [visible, setVisible] = useState(false)
 		const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null)
 		const [submenuStack, setSubmenuStack] = useState<
 			{ title?: string; actions: MenuAction[] }[]
 		>([])
+
+		useEffect(
+			() => () => {
+				if (pendingActionTimerRef.current !== null) {
+					clearTimeout(pendingActionTimerRef.current)
+					pendingActionTimerRef.current = null
+				}
+			},
+			[],
+		)
 
 		const currentLevel =
 			submenuStack.length > 0
@@ -151,7 +164,15 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			const node = anchorRef.current
 			if (node && typeof node.measureInWindow === 'function') {
 				node.measureInWindow((x, y, width, height) => {
-					setAnchorRect({ x, y, width, height })
+					if (
+						Number.isFinite(x) &&
+						Number.isFinite(y) &&
+						(width > 0 || height > 0)
+					) {
+						setAnchorRect({ x, y, width, height })
+					} else {
+						setAnchorRect(null)
+					}
 				})
 			} else {
 				setAnchorRect(null)
@@ -180,13 +201,26 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 					])
 					return
 				}
+				const eventId = action.id ?? action.title
 				const keepsPresented = Boolean(action.attributes?.keepsMenuPresented)
 				if (!keepsPresented) {
 					closeMenu()
+					if (pendingActionTimerRef.current !== null) {
+						clearTimeout(pendingActionTimerRef.current)
+					}
+					pendingActionTimerRef.current = setTimeout(() => {
+						pendingActionTimerRef.current = null
+						onPressAction?.({
+							nativeEvent: {
+								event: eventId,
+							},
+						})
+					}, 120)
+					return
 				}
 				onPressAction?.({
 					nativeEvent: {
-						event: action.id ?? action.title,
+						event: eventId,
 					},
 				})
 			},
