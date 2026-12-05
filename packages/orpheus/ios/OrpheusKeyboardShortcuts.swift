@@ -15,6 +15,7 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     private var playerEnabledFlag: Bool = false
     private var homeTabsEnabledFlag: Bool = false
     private var libraryTabEnabledFlag: Bool = false
+    private var myTabEnabledFlag: Bool = false
     private var modalDismissKeyFlag: String? = nil
     private var shortcutHandler: ((String) -> Void)?
 
@@ -23,6 +24,7 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
     @MainActor private var cachedPlayerCommands: [UIKeyCommand]?
     @MainActor private var cachedHomeTabCommands: [UIKeyCommand]?
     @MainActor private var cachedLibraryTabCommands: [UIKeyCommand]?
+    @MainActor private var cachedMyTabCommands: [UIKeyCommand]?
     @MainActor fileprivate weak var capturedFirstResponder: UIResponder?
     @MainActor private var isSwizzled: Bool = false
 
@@ -131,6 +133,22 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         }
     }
 
+    func setMyTabEnabled(_ enabled: Bool) {
+        lock.lock()
+        let changed = (myTabEnabledFlag != enabled)
+        myTabEnabledFlag = enabled
+        lock.unlock()
+
+        Task { @MainActor in
+            if enabled {
+                self.installSwizzleIfNeeded()
+            }
+            if changed {
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+    }
+
     func setModalDismissKey(_ key: String?) {
         let normalized: String? = (key?.isEmpty == false) ? key : nil
         lock.lock()
@@ -176,6 +194,13 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         return value
     }
 
+    var isMyTabEnabled: Bool {
+        lock.lock()
+        let value = myTabEnabledFlag
+        lock.unlock()
+        return value
+    }
+
     var activeModalDismissKey: String? {
         lock.lock()
         let value = modalDismissKeyFlag
@@ -189,8 +214,9 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         let playerOn = isEnabled
         let homeTabsOn = isHomeTabsEnabled
         let libraryTabOn = isLibraryTabEnabled
+        let myTabOn = isMyTabEnabled
         let modalKey = activeModalDismissKey
-        guard globalOn || playerOn || homeTabsOn || libraryTabOn || modalKey != nil else {
+        guard globalOn || playerOn || homeTabsOn || libraryTabOn || myTabOn || modalKey != nil else {
             return []
         }
 
@@ -215,6 +241,9 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             }
             if libraryTabOn {
                 commands.append(contentsOf: libraryTabKeyCommands())
+            }
+            if myTabOn {
+                commands.append(contentsOf: myTabKeyCommands())
             }
         }
         return commands
@@ -244,6 +273,8 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             guard isHomeTabsEnabled && !isEnabled && activeModalDismissKey == nil else { return }
         } else if action == "nextLibraryTab" || action == "prevLibraryTab" {
             guard isLibraryTabEnabled && !isEnabled && activeModalDismissKey == nil else { return }
+        } else if action == "openSettings" {
+            guard isMyTabEnabled && !isEnabled && activeModalDismissKey == nil else { return }
         } else {
             guard isEnabled else { return }
         }
@@ -325,6 +356,18 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("切换上一音乐库分类", "\t", .shift, "prevLibraryTab"),
         ])
         cachedLibraryTabCommands = commands
+        return commands
+    }
+
+    @MainActor
+    private func myTabKeyCommands() -> [UIKeyCommand] {
+        if let cached = cachedMyTabCommands {
+            return cached
+        }
+        let commands = buildCommands([
+            ("打开设置", "s", [], "openSettings"),
+        ])
+        cachedMyTabCommands = commands
         return commands
     }
 

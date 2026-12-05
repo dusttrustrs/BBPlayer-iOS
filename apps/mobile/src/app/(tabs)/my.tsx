@@ -1,3 +1,5 @@
+import { subscribeMyTabKeyboardShortcuts } from '@bbplayer/orpheus'
+import { useValue } from '@legendapp/state/react'
 import type { TrueSheet } from '@lodev09/react-native-true-sheet'
 import Color from 'color'
 import dayjs from 'dayjs'
@@ -5,9 +7,16 @@ import { eq } from 'drizzle-orm'
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
 import { Image } from 'expo-image'
 import { useObserve } from 'expo-observe'
-import { useRouter } from 'expo-router'
-import { useEffect, useRef } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useIsFocused, useRouter, useSegments } from 'expo-router'
+import { useEffect, useRef, useState } from 'react'
+import {
+	AppState,
+	Platform,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	View,
+} from 'react-native'
 import { Icon, List, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -20,8 +29,11 @@ import { SyncFailuresSheet } from '@/features/playlist/local/components/SyncFail
 import ListeningRecordSection from '@/features/profile/ListeningRecordSection'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePersonalInformation } from '@/hooks/queries/bilibili/user'
+import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
@@ -31,6 +43,7 @@ import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { markPerfInteractive } from '@/lib/performance'
 import { useYearInReviewAvailability } from '@/lib/yearInReview/availability'
+import * as Haptics from '@/utils/haptics'
 
 export default function MyPage() {
 	return (
@@ -90,11 +103,53 @@ function MyPageContent() {
 	const avatarFrameIndex = useSkinStore((state) => state.activeAvatarFrameIndex)
 	const avatarFrame = activeSkin?.avatarFrames[avatarFrameIndex]
 	const { uri: resolvedHeaderUri } = useTabHeaderImage('my')
+	const isFocused = useIsFocused()
+	const segments = useSegments()
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
+	const [isForeground, setIsForeground] = useState(
+		AppState.currentState === 'active',
+	)
+	const modalsCount = useModalStore((state) => state.modals.length)
+	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
+	const imageViewerVisible = useCommentImageViewerStore(
+		(state) => state.visible,
+	)
+
+	useEffect(() => {
+		const subscription = AppState.addEventListener('change', (status) => {
+			setIsForeground(status === 'active')
+		})
+		return () => subscription.remove()
+	}, [])
+
 	const { markInteractive } = useObserve()
 	useEffect(() => {
 		markInteractive()
 		void markPerfInteractive()
 	}, [markInteractive])
+
+	const myTabShortcutEnabled =
+		Platform.OS === 'ios' &&
+		isFocused &&
+		segments[0] === '(tabs)' &&
+		activeHomeTab === 'my' &&
+		isForeground &&
+		modalsCount === 0 &&
+		!queueOpen &&
+		!imageViewerVisible
+
+	useEffect(() => {
+		if (!myTabShortcutEnabled) return
+		let lastTriggeredAt = 0
+		return subscribeMyTabKeyboardShortcuts((action) => {
+			if (action !== 'openSettings') return
+			const now = Date.now()
+			if (now - lastTriggeredAt < 250) return
+			lastTriggeredAt = now
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+			router.navigate('/settings')
+		})
+	}, [myTabShortcutEnabled, router])
 
 	const hasTranslucentBackdrop =
 		!pureWhiteBackground && Boolean(resolvedHeaderUri || hasCustomBg)
