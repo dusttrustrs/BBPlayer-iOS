@@ -141,8 +141,7 @@ function DownloadedItem({
 	])
 
 	return (
-		<Touchable
-			androidRipple={{}}
+		<View
 			style={[
 				styles.rectButton,
 				{
@@ -153,78 +152,85 @@ function DownloadedItem({
 						: 'transparent',
 				},
 			]}
-			onPress={() => {
-				if (selectMode) {
-					toggleSelected(item.id)
-					return
-				}
-				onItemPress(item)
-			}}
-			onLongPress={() => {
-				if (!selectMode) {
-					enterSelectMode(item.id)
-				}
-			}}
 		>
 			<Surface
 				style={styles.surface}
 				elevation={0}
 			>
 				<View style={styles.itemContainer}>
-					<View style={styles.indexContainer}>
-						{selectMode && (
-							<View style={styles.checkboxContainer}>
-								<UniversalCheckbox
-									status={isSelected ? 'checked' : 'unchecked'}
-								/>
-							</View>
-						)}
-						<View style={{ opacity: selectMode ? 0 : 1 }}>
-							<Text
-								variant='bodyMedium'
-								style={{ color: theme.colors.onSurfaceVariant }}
-							>
-								{index + 1}
-							</Text>
-						</View>
-					</View>
-
-					<CoverWithPlaceHolder
-						id={item.id}
-						cover={track?.artwork}
-						title={track?.title ?? '未知曲目'}
-						size={LIST_ITEM_COVER_SIZE}
-					/>
-
-					<View style={styles.titleContainer}>
-						<Text
-							variant='bodySmall'
-							numberOfLines={1}
-						>
-							{track?.title ?? '未知曲目'}
-						</Text>
-						<View style={styles.detailsContainer}>
-							{track?.artist && (
-								<>
-									<Text
-										variant='bodySmall'
-										numberOfLines={1}
-									>
-										{track.artist}
-									</Text>
-									<Text
-										style={styles.dotSeparator}
-										variant='bodySmall'
-									>
-										•
-									</Text>
-								</>
+					<Touchable
+						androidRipple={{}}
+						style={styles.itemMainTouchable}
+						onPress={() => {
+							if (selectMode) {
+								toggleSelected(item.id)
+								return
+							}
+							onItemPress(item)
+						}}
+						onLongPress={() => {
+							if (!selectMode) {
+								enterSelectMode(item.id)
+							}
+						}}
+					>
+						<View style={styles.indexContainer}>
+							{selectMode && (
+								<View style={styles.checkboxContainer}>
+									<UniversalCheckbox
+										status={isSelected ? 'checked' : 'unchecked'}
+									/>
+								</View>
 							)}
-							<Text variant='bodySmall'>
-								{track?.duration ? formatDurationToHHMMSS(track.duration) : ''}
-							</Text>
+							<View style={{ opacity: selectMode ? 0 : 1 }}>
+								<Text
+									variant='bodyMedium'
+									style={{ color: theme.colors.onSurfaceVariant }}
+								>
+									{index + 1}
+								</Text>
+							</View>
 						</View>
-					</View>
+
+						<CoverWithPlaceHolder
+							id={item.id}
+							cover={track?.artwork}
+							title={track?.title ?? '未知曲目'}
+							size={LIST_ITEM_COVER_SIZE}
+						/>
+
+						<View style={styles.titleContainer}>
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+							>
+								{track?.title ?? '未知曲目'}
+							</Text>
+							<View style={styles.detailsContainer}>
+								{track?.artist && (
+									<>
+										<Text
+											variant='bodySmall'
+											numberOfLines={1}
+										>
+											{track.artist}
+										</Text>
+										<Text
+											style={styles.dotSeparator}
+											variant='bodySmall'
+										>
+											•
+										</Text>
+									</>
+								)}
+								<Text variant='bodySmall'>
+									{track?.duration
+										? formatDurationToHHMMSS(track.duration)
+										: ''}
+								</Text>
+							</View>
+						</View>
+					</Touchable>
 
 					{!selectMode && (
 						<MenuView {...menuActions}>
@@ -237,7 +243,7 @@ function DownloadedItem({
 					)}
 				</View>
 			</Surface>
-		</Touchable>
+		</View>
 	)
 }
 
@@ -597,6 +603,11 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		paddingHorizontal: 8,
 		paddingVertical: 6,
+	},
+	itemMainTouchable: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
 	},
 	indexContainer: {
 		width: 35,
