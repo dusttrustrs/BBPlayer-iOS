@@ -6,6 +6,11 @@ import {
 import { useTanStackQueryDevTools } from '@rozenite/tanstack-query-plugin'
 import * as Sentry from '@sentry/react-native'
 import { QueryClientProvider } from '@tanstack/react-query'
+import {
+	DarkTheme as NavDarkTheme,
+	DefaultTheme as NavDefaultTheme,
+	ThemeProvider as NavigationThemeProvider,
+} from 'expo-router'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef } from 'react'
 import {
@@ -18,12 +23,7 @@ import {
 import { SystemBars } from 'react-native-edge-to-edge'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
-import {
-	MD3DarkTheme,
-	MD3LightTheme,
-	type MD3Theme,
-	PaperProvider,
-} from 'react-native-paper'
+import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import RNShake from 'react-native-shake'
 
@@ -46,23 +46,26 @@ import { storage } from '@/utils/mmkv'
 
 installPaperAppbarPatch()
 
-// Paper 默认给 iOS 字体 token 写入 fontFamily: 'System'，会导致 RN Fabric 跳过系统字体快路径，
-// 使 SnowBoard Fonts Extension 这类系统字体挂载插件在应用内失效。
-function withoutIosSystemFontFamily(
-	fonts: MD3Theme['fonts'],
-): MD3Theme['fonts'] {
+// Paper 与 React Navigation 默认给 iOS 字体 token 写入 fontFamily: 'System'，
+// 会导致 RN Fabric 跳过系统字体快路径，使 SnowBoard Fonts Extension 这类系统字体挂载插件在应用内失效。
+function withoutIosSystemFontFamily<T extends object>(fonts: T): T {
 	if (Platform.OS !== 'ios') return fonts
 	return Object.fromEntries(
 		Object.entries(fonts).map(([key, token]) => {
-			const nextToken = { ...token } as Partial<typeof token>
-			delete nextToken.fontFamily
-			return [key, nextToken]
+			if (token && typeof token === 'object') {
+				const nextToken: Record<string, unknown> = { ...token }
+				delete nextToken.fontFamily
+				return [key, nextToken]
+			}
+			return [key, token]
 		}),
-	) as unknown as MD3Theme['fonts']
+	) as T
 }
 
 const lightPaperFonts = withoutIosSystemFontFamily(MD3LightTheme.fonts)
 const darkPaperFonts = withoutIosSystemFontFamily(MD3DarkTheme.fonts)
+const lightNavFonts = withoutIosSystemFontFamily(NavDefaultTheme.fonts)
+const darkNavFonts = withoutIosSystemFontFamily(NavDarkTheme.fonts)
 
 function DevTools() {
 	useTanStackQueryDevTools(queryClient)
@@ -148,6 +151,25 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 		[colorScheme, pureWhiteBackground],
 	)
 
+	const navigationTheme = useMemo(() => {
+		const isDark = !pureWhiteBackground && colorScheme === 'dark'
+		const base = isDark ? NavDarkTheme : NavDefaultTheme
+		return {
+			...base,
+			dark: isDark,
+			fonts: isDark ? darkNavFonts : lightNavFonts,
+			colors: {
+				...base.colors,
+				background: paperTheme.colors.background,
+				card: paperTheme.colors.elevation.level1,
+				text: paperTheme.colors.onSurface,
+				border: paperTheme.colors.outlineVariant,
+				primary: paperTheme.colors.primary,
+				notification: isDark ? '#ff453a' : '#ff3b30',
+			},
+		}
+	}, [colorScheme, pureWhiteBackground, paperTheme])
+
 	return (
 		<SafeAreaProvider>
 			<KeyboardProvider>
@@ -168,11 +190,13 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 					>
 						<GestureHandlerRootView style={styles.container}>
 							<QueryClientProvider client={queryClient}>
-								<PaperProvider theme={paperTheme}>
-									{__DEV__ ? <DevTools /> : null}
-									<ShakeProfiler />
-									{children}
-								</PaperProvider>
+								<NavigationThemeProvider value={navigationTheme}>
+									<PaperProvider theme={paperTheme}>
+										{__DEV__ ? <DevTools /> : null}
+										<ShakeProfiler />
+										{children}
+									</PaperProvider>
+								</NavigationThemeProvider>
 							</QueryClientProvider>
 						</GestureHandlerRootView>
 					</Sentry.ErrorBoundary>
