@@ -56,6 +56,7 @@ interface TrackListItemProps {
 	enterSelectMode: (id: number) => void
 	isReadOnly?: boolean
 	downloadState?: DownloadState
+	isDraggingOverlay?: boolean
 }
 
 /**
@@ -79,6 +80,7 @@ export const TrackListItem = memo(function TrackListItem({
 	enterSelectMode,
 	isReadOnly,
 	downloadState,
+	isDraggingOverlay = false,
 }: TrackListItemProps) {
 	const theme = useTheme()
 	const dark = useColorScheme() === 'dark'
@@ -219,6 +221,11 @@ export const TrackListItem = memo(function TrackListItem({
 							<VariantPlainText
 								variant='bodySmall'
 								numberOfLines={selectMode ? 1 : 0}
+								style={
+									isDraggingOverlay
+										? { color: theme.colors.primary, fontWeight: '600' }
+										: undefined
+								}
 							>
 								{data.title}
 							</VariantPlainText>

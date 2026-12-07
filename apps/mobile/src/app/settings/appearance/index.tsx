@@ -170,12 +170,13 @@ export default function AppearanceSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>悬浮底栏</Text>
+						<Text>MD3悬浮底栏</Text>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							将底部导航栏切换为悬浮胶囊样式，自带弹性滑块指示器，默认关闭
+							将底部导航栏切换为 Material Design 3
+							风格的悬浮胶囊样式，自带弹性滑块指示器；关闭时使用默认液态玻璃底栏，默认关闭
 						</Text>
 					</View>
 					<UniversalSwitch

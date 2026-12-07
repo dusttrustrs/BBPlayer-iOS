@@ -1371,6 +1371,7 @@ function LocalPlaylistContent({
 							playlist={playlistMetadata}
 							selectMode={true}
 							isSelected={selected.has(draggedTrack.id)}
+							isDraggingOverlay={true}
 							toggleSelected={() => void 0}
 							enterSelectMode={() => void 0}
 							onTrackPress={() => void 0}

@@ -105,6 +105,7 @@ const renderItem = ({
 		insertAfterIndex: number | null
 		colors: MD3Theme['colors']
 		isReadOnly?: boolean
+		orderTracks: Track[]
 	}
 >) => {
 	if (!extraData) throw new Error('Extradata 不存在')
@@ -339,6 +340,7 @@ export function LocalTrackList({
 			insertAfterIndex: insertAfterIndex ?? null,
 			colors: theme.colors,
 			isReadOnly,
+			orderTracks: tracks,
 		}),
 		[
 			selection,
@@ -356,6 +358,7 @@ export function LocalTrackList({
 			insertAfterIndex,
 			theme.colors,
 			isReadOnly,
+			tracks,
 		],
 	)
 
