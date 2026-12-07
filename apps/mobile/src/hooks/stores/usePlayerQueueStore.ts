@@ -8,6 +8,7 @@ const logger = log.extend('Store.PlayerQueue')
 interface PlayerQueueState {
 	tracks: OrpheusTrack[]
 	sync: () => Promise<void>
+	moveTrackOptimistic: (from: number, to: number) => void
 }
 
 let initialized = false
@@ -24,6 +25,25 @@ export const usePlayerQueueStore = create<PlayerQueueState>((set) => ({
 		} catch (e) {
 			logger.warning('Failed to sync player queue', { error: e })
 		}
+	},
+
+	moveTrackOptimistic: (from: number, to: number) => {
+		set((state) => {
+			if (
+				from < 0 ||
+				from >= state.tracks.length ||
+				to < 0 ||
+				to >= state.tracks.length ||
+				from === to
+			) {
+				return state
+			}
+			const next = [...state.tracks]
+			const [moved] = next.splice(from, 1)
+			if (!moved) return state
+			next.splice(to, 0, moved)
+			return { tracks: next }
+		})
 	},
 }))
 

@@ -10,9 +10,8 @@ import {
 	View,
 } from 'react-native'
 import SquircleView from 'react-native-fast-squircle'
-import { Text, useTheme } from 'react-native-paper'
+import { Icon, Text, useTheme } from 'react-native-paper'
 
-import IconButton from '@/components/common/IconButton'
 import { useLikeComment } from '@/hooks/mutations/bilibili/comments'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import type {
@@ -174,6 +173,11 @@ export function CommentItem({ item, onReplyPress, bvid }: CommentItemProps) {
 	)
 
 	useEffect(() => {
+		setLiked(item.action === 1)
+		setLikeCount(item.like || 0)
+	}, [item.rpid, item.action, item.like])
+
+	useEffect(() => {
 		const subscription = Appearance.addChangeListener(({ colorScheme }) => {
 			setDarkMode(colorScheme === 'dark')
 		})
@@ -290,15 +294,23 @@ export function CommentItem({ item, onReplyPress, bvid }: CommentItemProps) {
 					<View style={styles.actions}>
 						<TouchableOpacity
 							style={styles.actionButton}
+							activeOpacity={0.6}
+							hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
 							onPress={handleLike}
 						>
-							<IconButton
-								icon={liked ? 'thumb-up' : 'thumb-up-outline'}
-								size={16}
-								iconColor={liked ? theme.colors.primary : theme.colors.outline}
-								style={styles.actionIcon}
+							<Icon
+								source={liked ? 'thumb-up' : 'thumb-up-outline'}
+								size={17}
+								color={liked ? theme.colors.primary : theme.colors.outline}
 							/>
-							<Text style={{ color: theme.colors.outline, fontSize: 12 }}>
+							<Text
+								style={[
+									styles.actionText,
+									{
+										color: liked ? theme.colors.primary : theme.colors.outline,
+									},
+								]}
+							>
 								{likeCount > 0 ? likeCount : '点赞'}
 							</Text>
 						</TouchableOpacity>
@@ -306,15 +318,19 @@ export function CommentItem({ item, onReplyPress, bvid }: CommentItemProps) {
 						{item.rcount > 0 && (
 							<TouchableOpacity
 								style={styles.actionButton}
+								activeOpacity={0.6}
+								hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+								disabled={!onReplyPress}
 								onPress={() => onReplyPress?.(item)}
 							>
-								<IconButton
-									icon='comment-outline'
-									size={16}
-									iconColor={theme.colors.outline}
-									style={styles.actionIcon}
+								<Icon
+									source='comment-outline'
+									size={17}
+									color={theme.colors.outline}
 								/>
-								<Text style={{ color: theme.colors.outline, fontSize: 12 }}>
+								<Text
+									style={[styles.actionText, { color: theme.colors.outline }]}
+								>
 									{item.rcount}
 								</Text>
 							</TouchableOpacity>
@@ -442,15 +458,21 @@ const styles = StyleSheet.create({
 	actions: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 16,
+		gap: 8,
+		marginLeft: -10,
+		marginTop: 2,
 	},
 	actionButton: {
 		flexDirection: 'row',
 		alignItems: 'center',
+		gap: 6,
+		paddingHorizontal: 10,
+		paddingVertical: 6,
+		minHeight: 36,
+		borderRadius: 18,
 	},
-	actionIcon: {
-		margin: 0,
-		marginRight: 0,
+	actionText: {
+		fontSize: 13,
 	},
 	repliesPreview: {
 		marginTop: 8,

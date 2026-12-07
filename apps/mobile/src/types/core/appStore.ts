@@ -40,6 +40,7 @@ interface Settings {
 	rotatePlayerCover?: boolean
 	spectrumVisualizerStyle?: 'native' | 'wave'
 	playlistOrder?: number[]
+	downloadedOrder?: string[]
 }
 
 interface BilibiliUserSummary {

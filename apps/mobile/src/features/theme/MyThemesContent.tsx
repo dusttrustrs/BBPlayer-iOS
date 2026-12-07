@@ -535,8 +535,12 @@ export default function MyThemesContent({
 								})
 							}}
 							onSelectDefaultHeader={(index) => {
+								const isCurrentlySelected =
+									headerSourceMode === 'skin' &&
+									!skinMixOverrides.header &&
+									activeSkinIndex === index
 								setSkinSettings({
-									activeSkinIndex: index,
+									activeSkinIndex: isCurrentlySelected ? -1 : index,
 									headerSourceMode: 'skin',
 									skinMixOverrides: {
 										...skinMixOverrides,
@@ -993,6 +997,7 @@ function InstalledAssetSections({
 						if (!uri) return null
 						const isSelected =
 							headerSourceMode === 'skin' &&
+							activeSkinIndex !== -1 &&
 							(skinMixOverrides.header
 								? skinMixOverrides.header.skinId === skinMeta.id &&
 									skinMixOverrides.header.index === index
@@ -1005,11 +1010,19 @@ function InstalledAssetSections({
 							subLabel: skinMeta.name,
 							uri,
 							selected: isSelected,
-							onPress: () =>
-								onUpdateMixOverride(
-									{ header: { skinId: skinMeta.id, index } },
-									{ headerSourceMode: 'skin', activeSkinIndex: 0 },
-								),
+							onPress: () => {
+								if (isSelected) {
+									onUpdateMixOverride(
+										{ header: null },
+										{ headerSourceMode: 'skin', activeSkinIndex: -1 },
+									)
+								} else {
+									onUpdateMixOverride(
+										{ header: { skinId: skinMeta.id, index } },
+										{ headerSourceMode: 'skin', activeSkinIndex: 0 },
+									)
+								}
+							},
 						}
 					})
 					.filter((v): v is NonNullable<typeof v> => v !== null)

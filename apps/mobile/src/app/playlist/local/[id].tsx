@@ -1,6 +1,7 @@
 import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { Icon } from '@expo/ui'
 import type { TrueSheet } from '@lodev09/react-native-true-sheet'
+import Color from 'color'
 import { and, eq } from 'drizzle-orm'
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
 import { useImage } from 'expo-image'
@@ -26,6 +27,11 @@ import Animated, {
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
+import {
+	ReorderableFloatingCard,
+	ReorderableListProvider,
+	useBiliMusicReorder,
+} from '@/components/common/ReorderableListAnimation'
 import { alert } from '@/components/modals/AlertModal'
 import { PlaylistHeader } from '@/features/playlist/local/components/LocalPlaylistHeader'
 import { TrackListItem } from '@/features/playlist/local/components/LocalPlaylistItem'
@@ -80,7 +86,6 @@ import { CustomError } from '@/lib/errors'
 import { playlistService } from '@/lib/services/playlistService'
 import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
-import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
 import { getInternalPlayUri } from '@/utils/player'
 import toast from '@/utils/toast'
@@ -138,12 +143,7 @@ const PREFERRED_ICON = Icon.select({
 const SEARCHBAR_HEIGHT = 72
 const SCOPE = 'UI.Playlist.Local'
 
-const SELECT_MODE_ITEM_HEIGHT = 69
-
-/** px from top/bottom edge of list container that triggers auto-scroll */
-const EDGE_ZONE = 80
-/** px scrolled per auto-scroll tick (~16 ms) */
-const SCROLL_SPEED = 8
+const SELECT_MODE_ITEM_HEIGHT = 68 + StyleSheet.hairlineWidth
 
 type PlaylistContentsData = NonNullable<
 	ReturnType<typeof usePlaylistContentsInfinite>['data']
@@ -318,14 +318,17 @@ function LocalPlaylistContent({
 			}>
 		)?.flatMap((page) => page.tracks) ?? []
 	/** DB `sort_key` values parallel to allLoadedTracks (needed for reorder mutation) */
-	const allLoadedSortKeys =
-		(
-			playlistData?.pages as Array<{
-				tracks: Track[]
-				sortKeys: string[]
-				nextPageFirstSortKey?: string
-			}>
-		)?.flatMap((page) => page.sortKeys) ?? []
+	const allLoadedSortKeys = useMemo(
+		() =>
+			(
+				playlistData?.pages as Array<{
+					tracks: Track[]
+					sortKeys: string[]
+					nextPageFirstSortKey?: string
+				}>
+			)?.flatMap((page) => page.sortKeys) ?? [],
+		[playlistData],
+	)
 
 	const isOffline = useIsActuallyOffline()
 
@@ -422,15 +425,21 @@ function LocalPlaylistContent({
 
 		return searchData ?? []
 	})()
+	const [optimisticTracks, setOptimisticTracks] = useState<Track[] | null>(null)
+	useEffect(() => {
+		setOptimisticTracks(null)
+	}, [playlistData])
+	const displayedPlaylistData = optimisticTracks ?? finalPlaylistData
+
 	const currentTrackKey = currentTrack?.uniqueKey
 	const currentTrackIndex = useMemo(
 		() =>
 			currentTrackKey
-				? finalPlaylistData.findIndex(
+				? displayedPlaylistData.findIndex(
 						(track) => track.uniqueKey === currentTrackKey,
 					)
 				: -1,
-		[finalPlaylistData, currentTrackKey],
+		[displayedPlaylistData, currentTrackKey],
 	)
 	const [visibleTrackKeys, setVisibleTrackKeys] = useState<string[]>([])
 	const [isLocatingCurrentTrack, setIsLocatingCurrentTrack] = useState(false)
@@ -528,7 +537,8 @@ function LocalPlaylistContent({
 	const { mutate: editPlaylistMetadata } = useEditPlaylistMetadata()
 	const { mutate: deleteTrackFromLocalPlaylist } =
 		useBatchDeleteTracksFromLocalPlaylist()
-	const { mutate: reorderTrack } = useReorderLocalPlaylistTrack()
+	const { mutate: reorderTrack, isPending: isReorderingTrack } =
+		useReorderLocalPlaylistTrack()
 	const { mutate: pullSharedPlaylist, isPending: isPullingShared } =
 		usePullSharedPlaylist()
 
@@ -866,164 +876,19 @@ function LocalPlaylistContent({
 		height: searchbarHeight.value,
 	}))
 
-	const [dragging, setDragging] = useState<{
-		trackIndex: number
-		trackId: number
-	} | null>(null)
-
-	/** Index AFTER which to show the insertion line (-1 = before item 0) */
-	const [insertAfterIndex, setInsertAfterIndex] = useState<number | null>(null)
-
-	/** Ghost Y relative to the list container */
-	const ghostY = useSharedValue(0)
-
-	const dragOriginRef = useRef(0)
-	/** Absolute screen Y of the top of the list container (from measureInWindow) */
-	const containerTopRef = useRef(0)
-	const containerHeightRef = useRef(0)
-	const listContainerRef = useRef<View>(null)
-
-	/** Current FlashList scroll offset */
-	const scrollOffsetRef = useRef(0)
-
-	/** Auto-scroll interval handle */
-	const autoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-	const stopAutoScroll = useCallback(() => {
-		if (autoScrollRef.current !== null) {
-			clearInterval(autoScrollRef.current)
-			autoScrollRef.current = null
-		}
-	}, [autoScrollRef])
-
-	// 组件卸载时清理自动滚动定时器
+	const listHeaderHeightRef = useRef(0)
+	const displayedPlaylistDataRef = useRef(displayedPlaylistData)
+	const allLoadedSortKeysRef = useRef(allLoadedSortKeys)
+	const optimisticTracksRef = useRef(optimisticTracks)
 	useEffect(() => {
-		return () => stopAutoScroll()
-	}, [stopAutoScroll])
-
-	const startAutoScroll = (direction: 'up' | 'down') => {
-		stopAutoScroll()
-		autoScrollRef.current = setInterval(async () => {
-			const delta = direction === 'down' ? SCROLL_SPEED : -SCROLL_SPEED
-			const next = Math.max(0, scrollOffsetRef.current + delta)
-			await listRef.current?.scrollToOffset({ offset: next, animated: false })
-			scrollOffsetRef.current = next
-		}, 16)
-	}
-
-	const updateDragPosition = (absoluteY: number) => {
-		// Ghost: center it on the finger relative to the container
-		ghostY.set(
-			absoluteY - containerTopRef.current - SELECT_MODE_ITEM_HEIGHT / 2,
-		)
-
-		// Insert index: use calibration so that item-0 touches the origin correctly
-		const hoverRel = absoluteY + scrollOffsetRef.current - dragOriginRef.current
-		const k = Math.floor(hoverRel / SELECT_MODE_ITEM_HEIGHT)
-		// Upper/lower half of item k determines whether to insert before or after
-		const inItemFrac =
-			(hoverRel - k * SELECT_MODE_ITEM_HEIGHT) / SELECT_MODE_ITEM_HEIGHT
-		const insertIdx = inItemFrac >= 0.5 ? k : k - 1
-		setInsertAfterIndex(
-			Math.max(-1, Math.min(insertIdx, finalPlaylistData.length - 1)),
-		)
-
-		// Edge auto-scroll
-		const containerRelY = absoluteY - containerTopRef.current
-		if (containerRelY < EDGE_ZONE) {
-			startAutoScroll('up')
-		} else if (containerRelY > containerHeightRef.current - EDGE_ZONE) {
-			startAutoScroll('down')
-		} else {
-			stopAutoScroll()
-		}
-	}
-
-	const draggingRef = useRef(dragging)
-	const insertAfterIndexRef = useRef(insertAfterIndex)
+		displayedPlaylistDataRef.current = displayedPlaylistData
+	}, [displayedPlaylistData])
 	useEffect(() => {
-		draggingRef.current = dragging
-	}, [dragging])
+		allLoadedSortKeysRef.current = allLoadedSortKeys
+	}, [allLoadedSortKeys])
 	useEffect(() => {
-		insertAfterIndexRef.current = insertAfterIndex
-	}, [insertAfterIndex])
-
-	const handleDragStart = (
-		trackIndex: number,
-		trackId: number,
-		absoluteY: number,
-	) => {
-		void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
-		// Calibrate: store the virtual Y-origin so item i is at origin + i * H
-		dragOriginRef.current =
-			absoluteY + scrollOffsetRef.current - trackIndex * SELECT_MODE_ITEM_HEIGHT
-		setDragging({ trackIndex, trackId })
-		// Ghost starts centered on the finger
-		ghostY.set(
-			absoluteY - containerTopRef.current - SELECT_MODE_ITEM_HEIGHT / 2,
-		)
-		setInsertAfterIndex(trackIndex - 1)
-	}
-
-	const handleDragUpdate = updateDragPosition
-
-	const handleDragEnd = () => {
-		stopAutoScroll()
-		const currentDragging = draggingRef.current
-		const currentInsertAfterIndex = insertAfterIndexRef.current
-
-		if (!currentDragging || currentInsertAfterIndex === null) {
-			setDragging(null)
-			setInsertAfterIndex(null)
-			return
-		}
-
-		const { trackIndex, trackId } = currentDragging
-
-		// Adjust target visual index based on drag direction
-		const targetVisualIndex =
-			currentInsertAfterIndex >= trackIndex
-				? currentInsertAfterIndex
-				: currentInsertAfterIndex + 1
-
-		if (targetVisualIndex !== trackIndex) {
-			const clamped = Math.max(
-				0,
-				Math.min(targetVisualIndex, finalPlaylistData.length - 1),
-			)
-			// 显示为 DESC 排序：index 0 = 最高 sort_key，index N-1 = 最低 sort_key
-			// 向下拖（clamped > trackIndex）：新位置夹在 [clamped] 和 [clamped+1] 之间
-			// 向上拖（clamped < trackIndex）：新位置夹在 [clamped-1] 和 [clamped] 之间
-			let prevSortKey: string | null
-			let nextSortKey: string | null
-			if (targetVisualIndex > trackIndex) {
-				// 向列表底部方向移动（sort_key 降低）
-				// 如果已经到了加载的末尾，且还有下一页，那么 prevSortKey 应该是下一页的第一条的 key
-				const isAtEnd = clamped === allLoadedSortKeys.length - 1
-				const nextPageFirstSortKey =
-					playlistData?.pages[playlistData.pages.length - 1]
-						?.nextPageFirstSortKey
-				prevSortKey =
-					allLoadedSortKeys[clamped + 1] ??
-					(isAtEnd && hasNextPagePlaylistData ? nextPageFirstSortKey : null) ??
-					null
-				nextSortKey = allLoadedSortKeys[clamped] ?? null
-			} else {
-				// 向列表顶部方向移动（sort_key 升高）
-				prevSortKey = allLoadedSortKeys[clamped] ?? null
-				nextSortKey = allLoadedSortKeys[clamped - 1] ?? null
-			}
-			reorderTrack({
-				playlistId: Number(id),
-				trackId,
-				prevSortKey,
-				nextSortKey,
-			})
-		}
-
-		setDragging(null)
-		setInsertAfterIndex(null)
-	}
+		optimisticTracksRef.current = optimisticTracks
+	}, [optimisticTracks])
 
 	const canDragReorder =
 		selectMode &&
@@ -1032,12 +897,111 @@ function LocalPlaylistContent({
 		!isSorted &&
 		!isSharedSubscriber
 
-	const ghostAnimatedStyle = useAnimatedStyle(() => ({
-		transform: [{ translateY: ghostY.value }],
-	}))
+	const getHeaderOffset = useCallback(() => listHeaderHeightRef.current, [])
+
+	const scrollToOffset = useCallback(
+		(offset: number) => {
+			void listRef.current?.scrollToOffset({ offset, animated: false })
+		},
+		[listRef],
+	)
+
+	const handleCommitReorder = useCallback(
+		(from: number, to: number) => {
+			if (from === to) return
+			const currentTracks = displayedPlaylistDataRef.current
+			const currentSortKeys = allLoadedSortKeysRef.current
+			const movedTrack = currentTracks[from]
+			if (!movedTrack) return
+
+			const clamped = Math.max(0, Math.min(to, currentTracks.length - 1))
+			// 显示为 DESC 排序：index 0 = 最高 sort_key，index N-1 = 最低 sort_key
+			// 向下拖（clamped > from）：新位置夹在 [clamped] 和 [clamped+1] 之间
+			// 向上拖（clamped < from）：新位置夹在 [clamped-1] 和 [clamped] 之间
+			let prevSortKey: string | null
+			let nextSortKey: string | null
+			if (to > from) {
+				// 向列表底部方向移动（sort_key 降低）
+				// 如果已经到了加载的末尾，且还有下一页，那么 prevSortKey 应该是下一页的第一条的 key
+				const isAtEnd = clamped === currentSortKeys.length - 1
+				const nextPageFirstSortKey =
+					playlistData?.pages[playlistData.pages.length - 1]
+						?.nextPageFirstSortKey
+				prevSortKey =
+					currentSortKeys[clamped + 1] ??
+					(isAtEnd && hasNextPagePlaylistData ? nextPageFirstSortKey : null) ??
+					null
+				nextSortKey = currentSortKeys[clamped] ?? null
+			} else {
+				// 向列表顶部方向移动（sort_key 升高）
+				prevSortKey = currentSortKeys[clamped] ?? null
+				nextSortKey = currentSortKeys[clamped - 1] ?? null
+			}
+
+			const nextTracks = [...currentTracks]
+			const [removed] = nextTracks.splice(from, 1)
+			if (removed) {
+				nextTracks.splice(clamped, 0, removed)
+				setOptimisticTracks(nextTracks)
+			}
+
+			reorderTrack(
+				{
+					playlistId: Number(id),
+					trackId: movedTrack.id,
+					prevSortKey,
+					nextSortKey,
+				},
+				{
+					onError: () => setOptimisticTracks(null),
+				},
+			)
+		},
+		[hasNextPagePlaylistData, id, playlistData, reorderTrack],
+	)
+
+	const {
+		activeDrag,
+		isDragging,
+		contextValue,
+		ghostY,
+		liftProgress,
+		startDrag,
+		updateDrag,
+		endDrag,
+		cancelDrag,
+		handleScroll,
+		handleLayout,
+		handleContentSizeChange,
+	} = useBiliMusicReorder({
+		rowHeight: SELECT_MODE_ITEM_HEIGHT,
+		itemCount: displayedPlaylistData.length,
+		edgeZone: 80,
+		scrollStep: 8,
+		getHeaderOffset,
+		scrollToOffset,
+		onCommitReorder: handleCommitReorder,
+	})
+
+	useEffect(() => {
+		if (!canDragReorder) {
+			cancelDrag()
+		}
+	}, [canDragReorder, cancelDrag])
+
+	const handleDragStart = useCallback(
+		(trackIndex: number, _trackId: number, absoluteY: number) => {
+			if (isReorderingTrack || optimisticTracksRef.current !== null) return
+			startDrag(trackIndex, absoluteY)
+		},
+		[isReorderingTrack, startDrag],
+	)
+
+	const handleDragUpdate = updateDrag
+	const handleDragEnd = endDrag
 
 	const draggedTrack =
-		dragging !== null ? finalPlaylistData[dragging.trackIndex] : null
+		activeDrag !== null ? displayedPlaylistData[activeDrag.from] : null
 
 	const menuActions = useMenuActions(addPlaylistMenuItems)
 
@@ -1286,92 +1250,98 @@ function LocalPlaylistContent({
 			</Animated.View>
 
 			<View
-				ref={listContainerRef}
-				style={{ flex: 1 }}
-				onLayout={() => {
-					listContainerRef.current?.measureInWindow((_x, y, _w, h) => {
-						containerTopRef.current = y
-						containerHeightRef.current = h
-					})
+				style={{ flex: 1, overflow: 'hidden' }}
+				onLayout={(e) => {
+					handleLayout(e.nativeEvent.layout.height)
 				}}
 			>
-				<LocalTrackList
-					listRef={listRef}
-					isStale={searchQuery !== deferredQuery || isSortedPending}
-					tracks={finalPlaylistData ?? []}
-					playlist={playlistMetadata}
-					handleTrackPress={handleTrackPress}
-					trackMenuItems={trackMenuItems}
-					selection={selection}
-					isOffline={isOffline}
-					isSearching={startSearch}
-					playableOfflineKeys={playableOfflineKeys}
-					onEndReached={
-						hasNextPagePlaylistData &&
-						!startSearch &&
-						!isSortedReady &&
-						!isFetchingNextPagePlaylistData
-							? () => fetchNextPagePlaylistData()
-							: undefined
-					}
-					onDragStart={canDragReorder ? handleDragStart : undefined}
-					onDragUpdate={canDragReorder ? handleDragUpdate : undefined}
-					onDragEnd={canDragReorder ? handleDragEnd : undefined}
-					insertAfterIndex={dragging !== null ? insertAfterIndex : null}
-					onViewableItemsChanged={handleViewableItemsChanged}
-					viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
-					onScroll={(e) => {
-						scrollOffsetRef.current = e.nativeEvent.contentOffset.y
-					}}
-					ListHeaderComponent={
-						<>
-							<PlaylistHeader
-								coverRef={coverRef}
-								playlist={playlistMetadata}
-								totalDuration={playlistMetadata.totalDuration}
-								onClickPlayAll={playAll}
-								resumeCard={resumeCard}
-								onClickResume={handleResume}
-								onClickSync={handleSync}
-								onClickCopyToLocalPlaylist={() =>
-									openModal('DuplicateLocalPlaylist', {
-										sourcePlaylistId: Number(id),
-										rawName: playlistMetadata.title,
-									})
-								}
-								onPressAuthor={(author) =>
-									author.remoteId &&
-									router.navigate({
-										pathname: '/playlist/remote/uploader/[mid]',
-										params: { mid: author.remoteId },
-									})
-								}
-								shareMembers={shareMembers}
-								onPressShareMember={handlePressShareMember}
-								primaryButtonColor={primaryButtonColor}
-								primaryButtonTextColor={primaryButtonTextColor}
-								secondaryButtonContainerColor={secondaryButtonContainerColor}
-								secondaryButtonIconColor={secondaryButtonIconColor}
-							/>
-							{isSharedLoggedOut && (
-								<View
-									style={[
-										styles.syncPausedNotice,
-										{ backgroundColor: colors.surfaceVariant },
-									]}
-								>
-									<Text
-										variant='bodyMedium'
-										style={{ color: colors.onSurfaceVariant }}
+				<ReorderableListProvider value={contextValue}>
+					<LocalTrackList
+						listRef={listRef}
+						isStale={searchQuery !== deferredQuery || isSortedPending}
+						tracks={displayedPlaylistData ?? []}
+						playlist={playlistMetadata}
+						handleTrackPress={handleTrackPress}
+						trackMenuItems={trackMenuItems}
+						selection={selection}
+						isOffline={isOffline}
+						isSearching={startSearch}
+						playableOfflineKeys={playableOfflineKeys}
+						scrollEnabled={!isDragging}
+						onEndReached={
+							hasNextPagePlaylistData &&
+							!startSearch &&
+							!isSortedReady &&
+							!isFetchingNextPagePlaylistData
+								? () => fetchNextPagePlaylistData()
+								: undefined
+						}
+						onDragStart={canDragReorder ? handleDragStart : undefined}
+						onDragUpdate={canDragReorder ? handleDragUpdate : undefined}
+						onDragEnd={canDragReorder ? handleDragEnd : undefined}
+						insertAfterIndex={null}
+						onViewableItemsChanged={handleViewableItemsChanged}
+						viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
+						onScroll={(e) => {
+							handleScroll(e.nativeEvent.contentOffset.y)
+						}}
+						onContentSizeChange={(_w, height) => {
+							handleContentSizeChange(height)
+						}}
+						ListHeaderComponent={
+							<View
+								onLayout={(e) => {
+									listHeaderHeightRef.current = e.nativeEvent.layout.height
+								}}
+							>
+								<PlaylistHeader
+									coverRef={coverRef}
+									playlist={playlistMetadata}
+									totalDuration={playlistMetadata.totalDuration}
+									onClickPlayAll={playAll}
+									resumeCard={resumeCard}
+									onClickResume={handleResume}
+									onClickSync={handleSync}
+									onClickCopyToLocalPlaylist={() =>
+										openModal('DuplicateLocalPlaylist', {
+											sourcePlaylistId: Number(id),
+											rawName: playlistMetadata.title,
+										})
+									}
+									onPressAuthor={(author) =>
+										author.remoteId &&
+										router.navigate({
+											pathname: '/playlist/remote/uploader/[mid]',
+											params: { mid: author.remoteId },
+										})
+									}
+									shareMembers={shareMembers}
+									onPressShareMember={handlePressShareMember}
+									primaryButtonColor={primaryButtonColor}
+									primaryButtonTextColor={primaryButtonTextColor}
+									secondaryButtonContainerColor={secondaryButtonContainerColor}
+									secondaryButtonIconColor={secondaryButtonIconColor}
+								/>
+								{isSharedLoggedOut && (
+									<View
+										style={[
+											styles.syncPausedNotice,
+											{ backgroundColor: colors.surfaceVariant },
+										]}
 									>
-										登录 BBPlayer
-										账号后才能使用共享同步功能。当前修改会保存在本地，并在下次登录后继续同步。
-									</Text>
-								</View>
-							)}
-						</>
-					}
-				/>
+										<Text
+											variant='bodyMedium'
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											登录 BBPlayer
+											账号后才能使用共享同步功能。当前修改会保存在本地，并在下次登录后继续同步。
+										</Text>
+									</View>
+								)}
+							</View>
+						}
+					/>
+				</ReorderableListProvider>
 				{isCurrentTrackInPlaylist && !startSearch && !isCurrentTrackVisible && (
 					<View style={styles.locateCurrentTrackButton}>
 						<IconButton
@@ -1386,26 +1356,28 @@ function LocalPlaylistContent({
 					</View>
 				)}
 
-				{dragging !== null && draggedTrack && (
-					<Animated.View
-						pointerEvents='none'
-						style={[styles.ghostContainer, ghostAnimatedStyle]}
+				{activeDrag !== null && draggedTrack && (
+					<ReorderableFloatingCard
+						ghostY={ghostY}
+						liftProgress={liftProgress}
+						height={SELECT_MODE_ITEM_HEIGHT}
+						liftScale={1.03}
+						backgroundColor={colors.elevation.level4}
+						borderColor={Color(colors.outlineVariant).alpha(0.6).rgb().string()}
 					>
-						<View style={styles.ghostInner}>
-							<TrackListItem
-								index={dragging.trackIndex}
-								data={draggedTrack}
-								playlist={playlistMetadata}
-								selectMode={true}
-								isSelected={false}
-								toggleSelected={() => void 0}
-								enterSelectMode={() => void 0}
-								onTrackPress={() => void 0}
-								onMenuPress={() => void 0}
-								onDragStart={() => void 0}
-							/>
-						</View>
-					</Animated.View>
+						<TrackListItem
+							index={activeDrag.from}
+							data={draggedTrack}
+							playlist={playlistMetadata}
+							selectMode={true}
+							isSelected={selected.has(draggedTrack.id)}
+							toggleSelected={() => void 0}
+							enterSelectMode={() => void 0}
+							onTrackPress={() => void 0}
+							onMenuPress={() => void 0}
+							onDragStart={() => void 0}
+						/>
+					</ReorderableFloatingCard>
 				)}
 			</View>
 
@@ -1432,19 +1404,6 @@ const styles = StyleSheet.create({
 		position: 'absolute',
 		right: 16,
 		bottom: 86,
-	},
-	ghostContainer: {
-		position: 'absolute',
-		left: 0,
-		right: 0,
-	},
-	ghostInner: {
-		opacity: 0.85,
-		elevation: 8,
-		shadowColor: '#000',
-		shadowOffset: { width: 0, height: 4 },
-		shadowOpacity: 0.3,
-		shadowRadius: 6,
 	},
 	syncPausedNotice: {
 		marginHorizontal: 16,

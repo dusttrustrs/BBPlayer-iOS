@@ -10,25 +10,37 @@ import {
 import Color from 'color'
 import type { RefObject } from 'react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { Alert, Dimensions, StyleSheet, View } from 'react-native'
 import {
 	GestureDetector,
 	GestureHandlerRootView,
 	Touchable,
+	useCompetingGestures,
 	usePanGesture,
 } from 'react-native-gesture-handler'
-import { Text, useTheme } from 'react-native-paper'
+import { Icon as PaperIcon, Text, useTheme } from 'react-native-paper'
 import Animated, {
+	Easing,
+	cancelAnimation,
 	useAnimatedStyle,
 	useSharedValue,
+	withTiming,
 } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
-import { alert } from '@/components/modals/AlertModal'
+import {
+	ReorderableFloatingCard,
+	ReorderableListProvider,
+	ReorderableRow,
+	useBiliMusicReorder,
+} from '@/components/common/ReorderableListAnimation'
+import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import useCurrentTrackIdHook from '@/hooks/player/useCurrentTrackId'
 import { useIsCurrentTrack } from '@/hooks/player/useIsCurrentTrack'
 import { useShuffleMode } from '@/hooks/queries/orpheus'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
@@ -54,9 +66,30 @@ const SAVE_QUEUE_ICON = Icon.select({
 	android: import('@expo/material-symbols/save.xml'),
 })
 
+const MULTI_SELECT_ICON = Icon.select({
+	ios: 'checkmark.circle',
+	android: import('@expo/material-symbols/checklist.xml'),
+})
+
 const ROW_HEIGHT = 64
-const EDGE_ZONE = 64
-const SCROLL_STEP = 8
+const { width: SCREEN_WIDTH } = Dimensions.get('window')
+const TRIGGER_THRESHOLD = 68
+
+type OrpheusWithBatchRemove = typeof Orpheus & {
+	removeTracks?: (indices: number[]) => Promise<void>
+}
+
+async function removeQueueIndicesBatch(indicesDesc: number[]) {
+	if (indicesDesc.length === 0) return
+	const extOrpheus = Orpheus as OrpheusWithBatchRemove
+	if (typeof extOrpheus.removeTracks === 'function') {
+		await extOrpheus.removeTracks(indicesDesc)
+		return
+	}
+	for (const idx of indicesDesc) {
+		await Orpheus.removeTrack(idx)
+	}
+}
 
 const TrackItem = memo(
 	({
@@ -66,88 +99,531 @@ const TrackItem = memo(
 		onDragStart,
 		onDragUpdate,
 		onDragEnd,
-		isDragging,
+		canReorder,
 		index,
+		selectMode,
+		isSelected,
+		onToggleSelect,
+		onTriggerSelect,
 	}: {
 		track: OrpheusTrack
 		onSwitchTrack: (index: number) => void
 		onRemoveTrack: (index: number) => void
-		onDragStart: (index: number, translationY: number, touchY: number) => void
-		onDragUpdate: (translationY: number) => void
+		onDragStart: (index: number, pointerY: number) => void
+		onDragUpdate: (pointerY: number) => void
 		onDragEnd: () => void
-		isDragging: boolean
+		canReorder: boolean
 		index: number
+		selectMode: boolean
+		isSelected: boolean
+		onToggleSelect: (index: number) => void
+		onTriggerSelect: (index: number) => void
 	}) => {
 		const colors = useTheme().colors
 		const isCurrentTrack = useIsCurrentTrack(track.id)
-		const dragPan = usePanGesture({
-			activateAfterLongPress: 300,
-			runOnJS: true,
-			onActivate: (event) => onDragStart(index, event.translationY, event.y),
-			onUpdate: (event) => onDragUpdate(event.translationY),
-			onFinalize: onDragEnd,
+
+		const translateX = useSharedValue(0)
+		const hasTriggeredThreshold = useSharedValue(false)
+		const isDeleting = useSharedValue(false)
+		const isHandled = useSharedValue(false)
+		const rowHeight = useSharedValue(ROW_HEIGHT)
+		const rowOpacity = useSharedValue(1)
+		const didActivateRowDrag = useSharedValue(false)
+		const didActivateHandleDrag = useSharedValue(false)
+
+		useEffect(() => {
+			cancelAnimation(translateX)
+			cancelAnimation(rowHeight)
+			cancelAnimation(rowOpacity)
+			translateX.set(0)
+			hasTriggeredThreshold.set(false)
+			isDeleting.set(false)
+			isHandled.set(false)
+			rowHeight.set(ROW_HEIGHT)
+			rowOpacity.set(1)
+		}, [
+			track.id,
+			index,
+			hasTriggeredThreshold,
+			isDeleting,
+			isHandled,
+			rowHeight,
+			rowOpacity,
+			translateX,
+		])
+
+		useEffect(() => {
+			if (selectMode && translateX.value !== 0) {
+				translateX.set(withTiming(0, { duration: 150 }))
+			}
+		}, [selectMode, translateX])
+
+		const triggerHaptic = useCallback(() => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		}, [])
+
+		const handleRemove = useCallback(
+			(idx: number) => {
+				onRemoveTrack(idx)
+			},
+			[onRemoveTrack],
+		)
+
+		const handleTrigger = useCallback(
+			(idx: number) => {
+				onTriggerSelect(idx)
+			},
+			[onTriggerSelect],
+		)
+
+		const handleItemPress = useCallback(() => {
+			if (selectMode) {
+				onToggleSelect(index)
+			} else {
+				onSwitchTrack(index)
+			}
+		}, [index, onSwitchTrack, onToggleSelect, selectMode])
+
+		const swipeConfig = useMemo(
+			() => ({
+				enabled: !selectMode,
+				activeOffsetX: [-10, 10] as [number, number],
+				failOffsetY: [-20, 20] as [number, number],
+				onActivate: () => {
+					'worklet'
+					if (isDeleting.value) return
+					isHandled.set(false)
+				},
+				onUpdate: (event: { translationX: number }) => {
+					'worklet'
+					if (isDeleting.value) return
+					const rawX = event.translationX
+					if (rawX > 0) {
+						translateX.set(rawX > 92 ? 92 + (rawX - 92) * 0.35 : rawX)
+					} else {
+						translateX.set(rawX < -108 ? -108 + (rawX + 108) * 0.35 : rawX)
+					}
+
+					if (
+						event.translationX <= -TRIGGER_THRESHOLD &&
+						!hasTriggeredThreshold.value
+					) {
+						hasTriggeredThreshold.set(true)
+						scheduleOnRN(triggerHaptic)
+					} else if (
+						event.translationX >= TRIGGER_THRESHOLD &&
+						!hasTriggeredThreshold.value
+					) {
+						hasTriggeredThreshold.set(true)
+						scheduleOnRN(triggerHaptic)
+					} else if (
+						Math.abs(event.translationX) < TRIGGER_THRESHOLD &&
+						hasTriggeredThreshold.value
+					) {
+						hasTriggeredThreshold.set(false)
+					}
+				},
+				onDeactivate: (event: {
+					translationX: number
+					velocityX: number
+					canceled: boolean
+				}) => {
+					'worklet'
+					if (isDeleting.value) return
+					isHandled.set(true)
+					hasTriggeredThreshold.set(false)
+
+					if (event.canceled) {
+						translateX.set(
+							withTiming(0, {
+								duration: 180,
+								easing: Easing.out(Easing.cubic),
+							}),
+						)
+						return
+					}
+
+					const isLeft =
+						event.translationX <= -TRIGGER_THRESHOLD ||
+						(event.translationX < -28 && event.velocityX < -400)
+					const isRight =
+						event.translationX >= TRIGGER_THRESHOLD ||
+						(event.translationX > 28 && event.velocityX > 400)
+
+					if (isLeft) {
+						isDeleting.set(true)
+						translateX.set(
+							withTiming(
+								-SCREEN_WIDTH - 40,
+								{ duration: 165, easing: Easing.out(Easing.cubic) },
+								(finished) => {
+									if (finished) {
+										rowOpacity.set(withTiming(0, { duration: 120 }))
+										rowHeight.set(
+											withTiming(
+												0,
+												{ duration: 145, easing: Easing.inOut(Easing.cubic) },
+												(collapseFinished) => {
+													if (collapseFinished) {
+														scheduleOnRN(handleRemove, index)
+													}
+												},
+											),
+										)
+									}
+								},
+							),
+						)
+					} else if (isRight) {
+						translateX.set(
+							withTiming(0, {
+								duration: 170,
+								easing: Easing.out(Easing.cubic),
+							}),
+						)
+						scheduleOnRN(handleTrigger, index)
+					} else {
+						translateX.set(
+							withTiming(0, {
+								duration: 180,
+								easing: Easing.out(Easing.cubic),
+							}),
+						)
+					}
+				},
+				onFinalize: () => {
+					'worklet'
+					if (!isHandled.value && !isDeleting.value && translateX.value !== 0) {
+						translateX.set(
+							withTiming(0, {
+								duration: 180,
+								easing: Easing.out(Easing.cubic),
+							}),
+						)
+					}
+				},
+			}),
+			[
+				handleRemove,
+				handleTrigger,
+				hasTriggeredThreshold,
+				index,
+				isDeleting,
+				isHandled,
+				rowHeight,
+				rowOpacity,
+				selectMode,
+				translateX,
+				triggerHaptic,
+			],
+		)
+
+		const swipePan = usePanGesture(swipeConfig)
+
+		const dragConfig = useMemo(
+			() => ({
+				enabled: !selectMode && canReorder,
+				activateAfterLongPress: 250,
+				onActivate: (event: { absoluteY: number }) => {
+					'worklet'
+					didActivateRowDrag.set(true)
+					scheduleOnRN(onDragStart, index, event.absoluteY)
+				},
+				onUpdate: (event: { absoluteY: number }) => {
+					'worklet'
+					if (!didActivateRowDrag.value) return
+					scheduleOnRN(onDragUpdate, event.absoluteY)
+				},
+				onFinalize: () => {
+					'worklet'
+					if (!didActivateRowDrag.value) return
+					didActivateRowDrag.set(false)
+					scheduleOnRN(onDragEnd)
+				},
+			}),
+			[
+				canReorder,
+				didActivateRowDrag,
+				index,
+				onDragEnd,
+				onDragStart,
+				onDragUpdate,
+				selectMode,
+			],
+		)
+
+		const dragPan = usePanGesture(dragConfig)
+
+		const handleDragConfig = useMemo(
+			() => ({
+				enabled: selectMode && canReorder,
+				activateAfterLongPress: 150,
+				onActivate: (event: { absoluteY: number }) => {
+					'worklet'
+					didActivateHandleDrag.set(true)
+					scheduleOnRN(onDragStart, index, event.absoluteY)
+				},
+				onUpdate: (event: { absoluteY: number }) => {
+					'worklet'
+					if (!didActivateHandleDrag.value) return
+					scheduleOnRN(onDragUpdate, event.absoluteY)
+				},
+				onFinalize: () => {
+					'worklet'
+					if (!didActivateHandleDrag.value) return
+					didActivateHandleDrag.set(false)
+					scheduleOnRN(onDragEnd)
+				},
+			}),
+			[
+				canReorder,
+				didActivateHandleDrag,
+				index,
+				onDragEnd,
+				onDragStart,
+				onDragUpdate,
+				selectMode,
+			],
+		)
+
+		const handleDragPan = usePanGesture(handleDragConfig)
+
+		const composedGesture = useCompetingGestures(swipePan, dragPan)
+
+		const rContainerStyle = useAnimatedStyle(() => ({
+			height: rowHeight.value,
+			opacity: rowOpacity.value,
+			overflow: 'hidden',
+			position: 'relative',
+		}))
+
+		const rForegroundStyle = useAnimatedStyle(() => ({
+			transform: [{ translateX: translateX.value }],
+		}))
+
+		const rUnderlayGreenStyle = useAnimatedStyle(() => {
+			const isRight = translateX.value > 0
+			return {
+				opacity: isRight ? Math.min(1, translateX.value / 18) : 0,
+				zIndex: isRight ? 2 : 0,
+			}
 		})
+
+		const rUnderlayRedStyle = useAnimatedStyle(() => {
+			const isLeft = translateX.value < 0
+			return {
+				opacity: isLeft ? Math.min(1, Math.abs(translateX.value) / 18) : 0,
+				zIndex: isLeft ? 2 : 0,
+			}
+		})
+
+		const rIconLeftStyle = useAnimatedStyle(() => {
+			const isRight = translateX.value > 0
+			const scale = isRight
+				? Math.min(1.12, Math.max(0.65, translateX.value / TRIGGER_THRESHOLD))
+				: 0.65
+			return {
+				transform: [{ scale }],
+			}
+		})
+
+		const rIconRightStyle = useAnimatedStyle(() => {
+			const isLeft = translateX.value < 0
+			const scale = isLeft
+				? Math.min(
+						1.12,
+						Math.max(0.65, Math.abs(translateX.value) / TRIGGER_THRESHOLD),
+					)
+				: 0.65
+			return {
+				transform: [{ scale }],
+			}
+		})
+
 		return (
-			<GestureDetector gesture={dragPan}>
-				<View
-					collapsable={false}
-					style={{
-						backgroundColor: isCurrentTrack
-							? colors.elevation.level5
-							: undefined,
-						overflow: 'hidden',
-						height: ROW_HEIGHT,
-						opacity: isDragging ? 0.35 : 1,
-					}}
-				>
-					<Touchable
-						style={{ flex: 1 }}
-						androidRipple={{}}
-						onPress={() => onSwitchTrack(index)}
+			<ReorderableRow index={index}>
+				<Animated.View style={rContainerStyle}>
+					{/* Gmail 风格底层动作背景 */}
+					<View
+						pointerEvents='none'
+						style={StyleSheet.absoluteFill}
 					>
-						<View
-							style={{
-								flexDirection: 'row',
-								alignItems: 'center',
-								justifyContent: 'space-between',
-								padding: 8,
-								flex: 1,
-							}}
+						{/* 右滑露出：绿色多选 */}
+						<Animated.View
+							style={[
+								StyleSheet.absoluteFill,
+								{
+									backgroundColor: '#10b981',
+									flexDirection: 'row',
+									alignItems: 'center',
+									paddingLeft: 24,
+									justifyContent: 'flex-start',
+								},
+								rUnderlayGreenStyle,
+							]}
+						>
+							<Animated.View
+								style={[
+									{ flexDirection: 'row', alignItems: 'center', gap: 8 },
+									rIconLeftStyle,
+								]}
+							>
+								<PaperIcon
+									source='checkbox-marked-circle-outline'
+									size={24}
+									color='#ffffff'
+								/>
+								<Text
+									style={{
+										color: '#ffffff',
+										fontWeight: 'bold',
+										fontSize: 15,
+									}}
+								>
+									多选
+								</Text>
+							</Animated.View>
+						</Animated.View>
+
+						{/* 左滑露出：红色删除 */}
+						<Animated.View
+							style={[
+								StyleSheet.absoluteFill,
+								{
+									backgroundColor: '#ef4444',
+									flexDirection: 'row',
+									alignItems: 'center',
+									paddingRight: 24,
+									justifyContent: 'flex-end',
+								},
+								rUnderlayRedStyle,
+							]}
+						>
+							<Animated.View
+								style={[
+									{ flexDirection: 'row', alignItems: 'center', gap: 8 },
+									rIconRightStyle,
+								]}
+							>
+								<PaperIcon
+									source='trash-can-outline'
+									size={24}
+									color='#ffffff'
+								/>
+								<Text
+									style={{
+										color: '#ffffff',
+										fontWeight: 'bold',
+										fontSize: 15,
+									}}
+								>
+									删除
+								</Text>
+							</Animated.View>
+						</Animated.View>
+					</View>
+
+					{/* 前景曲目条目（使用 RNGH v3 NativeDetector + Touchable 以完整兼容 iOS TrueSheet 模态手势） */}
+					<GestureDetector gesture={composedGesture}>
+						<Animated.View
+							collapsable={false}
+							style={[
+								{
+									height: ROW_HEIGHT,
+									backgroundColor: isSelected
+										? (colors.primaryContainer ?? colors.elevation.level3)
+										: isCurrentTrack
+											? colors.elevation.level5
+											: colors.elevation.level1,
+								},
+								rForegroundStyle,
+							]}
 						>
 							<View
 								style={{
-									paddingRight: 0,
 									flex: 1,
-									marginLeft: 12,
-									flexDirection: 'column',
+									height: ROW_HEIGHT,
+									flexDirection: 'row',
+									alignItems: 'center',
+									paddingLeft: 14,
+									paddingRight: selectMode && canReorder ? 6 : 14,
 								}}
 							>
-								<Text
-									variant='bodyMedium'
-									numberOfLines={1}
-									style={{ fontWeight: 'bold' }}
+								<Touchable
+									style={{ flex: 1, height: ROW_HEIGHT }}
+									androidRipple={{}}
+									onPress={handleItemPress}
 								>
-									{track.title}
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={{ fontWeight: 'thin' }}
-									numberOfLines={1}
-								>
-									{track.artist ?? '未知作者'}
-								</Text>
+									<View
+										style={{
+											flex: 1,
+											height: ROW_HEIGHT,
+											flexDirection: 'row',
+											alignItems: 'center',
+										}}
+									>
+										{selectMode && (
+											<View
+												style={{
+													width: 32,
+													alignItems: 'center',
+													justifyContent: 'center',
+													marginRight: 8,
+												}}
+											>
+												<UniversalCheckbox
+													status={isSelected ? 'checked' : 'unchecked'}
+												/>
+											</View>
+										)}
+										<View
+											style={{
+												flex: 1,
+												flexDirection: 'column',
+												justifyContent: 'center',
+											}}
+										>
+											<Text
+												variant='bodyMedium'
+												numberOfLines={1}
+												style={{
+													fontWeight: isCurrentTrack ? 'bold' : 'normal',
+													color: isCurrentTrack
+														? colors.primary
+														: colors.onSurface,
+												}}
+											>
+												{track.title}
+											</Text>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={{
+													color: colors.onSurfaceVariant,
+													marginTop: 2,
+												}}
+											>
+												{track.artist ?? '未知作者'}
+											</Text>
+										</View>
+									</View>
+								</Touchable>
+								{selectMode && canReorder && (
+									<GestureDetector gesture={handleDragPan}>
+										<View style={styles.dragHandle}>
+											<PaperIcon
+												source='drag-vertical'
+												size={20}
+												color={colors.onSurfaceVariant}
+											/>
+										</View>
+									</GestureDetector>
+								)}
 							</View>
-							<IconButton
-								icon='close-circle-outline'
-								size={24}
-								onPress={() => {
-									onRemoveTrack(index)
-								}}
-							/>
-						</View>
-					</Touchable>
-				</View>
-			</GestureDetector>
+						</Animated.View>
+					</GestureDetector>
+				</Animated.View>
+			</ReorderableRow>
 		)
 	},
 )
@@ -170,59 +646,134 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		[deferAction],
 	)
 
-	const clearQueue = () => {
-		dismissWithAction(() => {
-			alert('清空播放队列', '清空播放队列并停止播放？', [
-				{ text: '取消' },
+	const clearQueueKeepPlaying = useAppStore(
+		(state) => state.settings.clearQueueKeepPlaying ?? false,
+	)
+
+	const [selectMode, setSelectMode] = useState(false)
+	const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
+		() => new Set(),
+	)
+
+	const toggleSelectIndex = useCallback((idx: number) => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		setSelectedIndices((prev) => {
+			const next = new Set(prev)
+			if (next.has(idx)) {
+				next.delete(idx)
+			} else {
+				next.add(idx)
+			}
+			return next
+		})
+	}, [])
+
+	const triggerSelectIndex = useCallback((idx: number) => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+		setSelectedIndices((prev) => {
+			const next = new Set(prev)
+			next.add(idx)
+			return next
+		})
+		setSelectMode(true)
+	}, [])
+
+	const exitSelectMode = useCallback(() => {
+		setSelectMode(false)
+		setSelectedIndices(new Set())
+	}, [])
+
+	const currentTrackId = useCurrentTrackIdHook()
+	const currentTrackIdRef = useRef(currentTrackId)
+	useEffect(() => {
+		currentTrackIdRef.current = currentTrackId
+	}, [currentTrackId])
+
+	const queue = usePlayerQueueStore((state) => state.tracks)
+	const queueRef = useRef(queue)
+	useEffect(() => {
+		queueRef.current = queue
+	}, [queue])
+
+	const removeSelectedTracksHandler = useCallback(() => {
+		if (selectedIndices.size === 0) return
+		useModalStore.getState().close('Alert')
+		Alert.alert(
+			'移除所选歌曲',
+			`确定从播放列表中移除选中的 ${selectedIndices.size} 首歌曲吗？`,
+			[
+				{ text: '取消', style: 'cancel' },
 				{
-					text: '清空',
-					onPress: () => {
+					text: '移除',
+					style: 'destructive',
+					onPress: async () => {
 						setClearing(true)
-						void clearPlaybackQueue()
-							.catch((error: unknown) =>
-								toastAndLogError('清空播放队列失败', error, 'Player.Queue'),
-							)
-							.finally(() => setClearing(false))
+						try {
+							const sorted = Array.from(selectedIndices).sort((a, b) => b - a)
+							await removeQueueIndicesBatch(sorted)
+							await usePlayerQueueStore.getState().sync()
+							exitSelectMode()
+						} catch (e) {
+							toastAndLogError('移除选中歌曲失败', e, 'Player.Queue')
+						} finally {
+							setClearing(false)
+						}
 					},
 				},
-			])
-		})
+			],
+		)
+	}, [selectedIndices, exitSelectMode])
+
+	const clearQueue = () => {
+		useModalStore.getState().close('Alert')
+		const title = '清空播放列表'
+		const message = clearQueueKeepPlaying
+			? '是否清空当前播放列表？'
+			: '清空播放队列并停止播放？'
+
+		Alert.alert(title, message, [
+			{ text: '取消', style: 'cancel' },
+			{
+				text: '清空',
+				style: 'destructive',
+				onPress: async () => {
+					setClearing(true)
+					try {
+						if (clearQueueKeepPlaying) {
+							const currentId = currentTrackIdRef.current
+							const currentTracks = queueRef.current
+							const currentIdx = currentTracks.findIndex(
+								(t) => t.id === currentId,
+							)
+							if (currentIdx !== -1) {
+								const toRemove: number[] = []
+								for (let i = currentTracks.length - 1; i >= 0; i--) {
+									if (i !== currentIdx) {
+										toRemove.push(i)
+									}
+								}
+								await removeQueueIndicesBatch(toRemove)
+								await usePlayerQueueStore.getState().sync()
+							} else {
+								await clearPlaybackQueue()
+							}
+						} else {
+							await clearPlaybackQueue()
+						}
+						exitSelectMode()
+					} catch (error: unknown) {
+						toastAndLogError('清空播放队列失败', error, 'Player.Queue')
+					} finally {
+						setClearing(false)
+					}
+				},
+			},
+		])
 	}
-	const currentTrackId = useCurrentTrackIdHook()
+
 	const theme = useTheme()
 	const [didInitialScroll, setDidInitialScroll] = useState(false)
 	const flatListRef = useRef<LegendListRef>(null)
-	const listHeightRef = useRef(0)
-	const contentHeightRef = useRef(0)
-	const scrollOffsetRef = useRef(0)
-	const dragTranslationRef = useRef(0)
-	const dragStartTranslationRef = useRef(0)
-	const dragOriginRef = useRef(0)
-	const dragTouchOffsetRef = useRef(ROW_HEIGHT / 2)
-	const scrollDirectionRef = useRef(0)
-	const dragRef = useRef<{ from: number; to: number; slot: number } | null>(
-		null,
-	)
-	const [drag, setDrag] = useState<{
-		from: number
-		to: number
-		slot: number
-	} | null>(null)
-	const ghostY = useSharedValue(0)
-	const lineY = useSharedValue(0)
-	const ghostStyle = useAnimatedStyle(() => ({
-		transform: [{ translateY: ghostY.value }],
-	}))
-	const lineStyle = useAnimatedStyle(() => ({
-		transform: [{ translateY: lineY.value }],
-	}))
-	const autoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-	const stopAutoScroll = useCallback(() => {
-		if (autoScrollRef.current !== null) clearInterval(autoScrollRef.current)
-		autoScrollRef.current = null
-		scrollDirectionRef.current = 0
-	}, [])
-	useEffect(() => stopAutoScroll, [stopAutoScroll])
 	const scrollableRef = useMemo(
 		() => ({
 			get current() {
@@ -232,11 +783,55 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		[],
 	)
 
-	const queue = usePlayerQueueStore((state) => state.tracks)
-	const queueRef = useRef(queue)
-	useEffect(() => {
-		queueRef.current = queue
-	}, [queue])
+	const handleCommitReorder = useCallback((from: number, to: number) => {
+		usePlayerQueueStore.getState().moveTrackOptimistic(from, to)
+		setSelectedIndices((prev) => {
+			if (prev.size === 0) return prev
+			const next = new Set<number>()
+			for (const idx of prev) {
+				if (idx === from) {
+					next.add(to)
+				} else if (from < to && idx > from && idx <= to) {
+					next.add(idx - 1)
+				} else if (from > to && idx >= to && idx < from) {
+					next.add(idx + 1)
+				} else {
+					next.add(idx)
+				}
+			}
+			return next
+		})
+		void Orpheus.moveTrack(from, to).catch((error: unknown) => {
+			toastAndLogError('调整播放队列失败', error, 'Player.Queue')
+			void usePlayerQueueStore.getState().sync()
+		})
+	}, [])
+
+	const scrollToOffset = useCallback((offset: number) => {
+		void flatListRef.current?.scrollToOffset({ offset, animated: false })
+	}, [])
+
+	const {
+		activeDrag,
+		isDragging,
+		contextValue,
+		ghostY,
+		liftProgress,
+		startDrag,
+		updateDrag,
+		endDrag,
+		cancelDrag,
+		handleScroll,
+		handleLayout,
+		handleContentSizeChange,
+	} = useBiliMusicReorder({
+		rowHeight: ROW_HEIGHT,
+		itemCount: queue.length,
+		scrollStep: 8,
+		scrollToOffset,
+		onCommitReorder: handleCommitReorder,
+	})
+
 	const { data: shuffleMode } = useShuffleMode()
 
 	const currentIndex = useMemo(() => {
@@ -244,123 +839,34 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		return queue.findIndex((t) => t.id === currentTrackId)
 	}, [currentTrackId, queue])
 
-	const switchTrackHandler = useCallback(
-		async (index: number) => {
-			if (index === -1) return
-			const target = queue[index]
-			if (!target) return
-			if (target.id === currentTrackId) return
-			await Orpheus.skipTo(index)
-		},
-		[queue, currentTrackId],
-	)
-
-	const removeTrackHandler = useCallback(async (index: number) => {
-		await Orpheus.removeTrack(index)
+	const switchTrackHandler = useCallback((index: number) => {
+		if (index === -1) return
+		const target = queueRef.current[index]
+		if (!target) return
+		if (target.id === currentTrackIdRef.current) return
+		void Orpheus.skipTo(index).catch((error: unknown) => {
+			toastAndLogError('切换歌曲失败', error, 'Player.Queue')
+		})
 	}, [])
 
-	const updateDropTarget = useCallback(
-		(translationY: number) => {
-			const active = dragRef.current
-			if (!active) return
-			const ghostTop =
-				dragOriginRef.current + translationY - dragStartTranslationRef.current
-			ghostY.set(ghostTop)
-			const slot = Math.max(
-				0,
-				Math.min(
-					queueRef.current.length,
-					Math.round(
-						(ghostTop + dragTouchOffsetRef.current + scrollOffsetRef.current) /
-							ROW_HEIGHT,
-					),
-				),
-			)
-			lineY.set(slot * ROW_HEIGHT - scrollOffsetRef.current - 1)
-			const to = slot > active.from ? slot - 1 : slot
-			if (slot !== active.slot) {
-				dragRef.current = { ...active, to, slot }
-				setDrag(dragRef.current)
-			}
-		},
-		[ghostY, lineY],
-	)
-
-	const updateDrag = useCallback(
-		(translationY: number) => {
-			if (!dragRef.current) return
-			dragTranslationRef.current = translationY
-			updateDropTarget(translationY)
-			const localY =
-				dragOriginRef.current +
-				translationY -
-				dragStartTranslationRef.current +
-				dragTouchOffsetRef.current
-			const direction =
-				localY < EDGE_ZONE
-					? -1
-					: localY > listHeightRef.current - EDGE_ZONE
-						? 1
-						: 0
-			if (direction === scrollDirectionRef.current) return
-			stopAutoScroll()
-			if (direction !== 0) {
-				scrollDirectionRef.current = direction
-				autoScrollRef.current = setInterval(() => {
-					const maxOffset = Math.max(
-						0,
-						contentHeightRef.current - listHeightRef.current,
-					)
-					const next = Math.max(
-						0,
-						Math.min(
-							maxOffset,
-							scrollOffsetRef.current + direction * SCROLL_STEP,
-						),
-					)
-					if (next === scrollOffsetRef.current) return
-					void flatListRef.current?.scrollToOffset({
-						offset: next,
-						animated: false,
-					})
-					scrollOffsetRef.current = next
-					updateDropTarget(dragTranslationRef.current)
-				}, 16)
-			}
-		},
-		[stopAutoScroll, updateDropTarget],
-	)
-
-	const startDrag = useCallback(
-		(index: number, translationY: number, touchY: number) => {
-			if (dragRef.current || queueRef.current.length < 2) return
-			const touchOffset = Math.max(0, Math.min(ROW_HEIGHT, touchY))
-			const slot = index + (touchOffset >= ROW_HEIGHT / 2 ? 1 : 0)
-			const next = { from: index, to: index, slot }
-			dragRef.current = next
-			setDrag(next)
-			dragStartTranslationRef.current = translationY
-			dragTranslationRef.current = translationY
-			dragTouchOffsetRef.current = touchOffset
-			dragOriginRef.current = index * ROW_HEIGHT - scrollOffsetRef.current
-			ghostY.set(dragOriginRef.current)
-			lineY.set(slot * ROW_HEIGHT - scrollOffsetRef.current - 1)
-			void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
-		},
-		[ghostY, lineY],
-	)
-
-	const endDrag = useCallback(() => {
-		stopAutoScroll()
-		const active = dragRef.current
-		dragRef.current = null
-		setDrag(null)
-		if (active && active.from !== active.to) {
-			void Orpheus.moveTrack(active.from, active.to).catch((error: unknown) =>
-				toastAndLogError('调整播放队列失败', error, 'Player.Queue'),
-			)
+	const removeTrackHandler = useCallback(async (index: number) => {
+		try {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+			await Orpheus.removeTrack(index)
+			await usePlayerQueueStore.getState().sync()
+			setSelectedIndices((prev) => {
+				if (prev.size === 0) return prev
+				const next = new Set<number>()
+				for (const idx of prev) {
+					if (idx < index) next.add(idx)
+					else if (idx > index) next.add(idx - 1)
+				}
+				return next
+			})
+		} catch (error: unknown) {
+			toastAndLogError('移除歌曲失败', error, 'Player.Queue')
 		}
-	}, [stopAutoScroll])
+	}, [])
 
 	const reverseRemainingQueueHandler = useCallback(async () => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
@@ -368,7 +874,12 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		void analyticsService.logPlayerQueueAction('reverse_remaining')
 	}, [])
 
-	const keyExtractor = useCallback((item: OrpheusTrack) => item.id, [])
+	const keyExtractor = useCallback(
+		(item: OrpheusTrack, index: number) => `${item.id}-${index}`,
+		[],
+	)
+
+	const canReorder = queue.length >= 2
 
 	const renderItem = useCallback(
 		({ item, index }: { item: OrpheusTrack; index: number }) => (
@@ -380,7 +891,11 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 				onDragStart={startDrag}
 				onDragUpdate={updateDrag}
 				onDragEnd={endDrag}
-				isDragging={drag?.from === index}
+				canReorder={canReorder}
+				selectMode={selectMode}
+				isSelected={selectedIndices.has(index)}
+				onToggleSelect={toggleSelectIndex}
+				onTriggerSelect={triggerSelectIndex}
 			/>
 		),
 		[
@@ -389,7 +904,11 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			startDrag,
 			updateDrag,
 			endDrag,
-			drag,
+			canReorder,
+			selectMode,
+			selectedIndices,
+			toggleSelectIndex,
+			triggerSelectIndex,
 		],
 	)
 
@@ -412,31 +931,73 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		)
 	}, [queue, dismissWithAction])
 
-	const menuActions = useMenuActions([
-		{
-			title: '反序剩余歌曲',
-			image: REVERSE_QUEUE_ICON,
-			onPress: () => {
-				void reverseRemainingQueueHandler()
-			},
-			attributes: {
-				disabled:
-					queue.length === 0 || currentIndex === -1 || shuffleMode !== false,
-			},
-		},
-		{
-			title: '保存为播放列表',
-			image: SAVE_QUEUE_ICON,
-			onPress: saveQueueToPlaylistHandler,
-			attributes: { disabled: queue.length === 0 },
-		},
-		{
-			title: '清空播放队列',
-			image: CLEAR_QUEUE_ICON,
-			onPress: clearQueue,
-			attributes: { disabled: clearing || queue.length === 0 },
-		},
-	])
+	const menuActions = useMenuActions(
+		selectMode
+			? [
+					{
+						title:
+							selectedIndices.size === queue.length && queue.length > 0
+								? '取消全选'
+								: '全选',
+						onPress: () => {
+							if (selectedIndices.size === queue.length) {
+								setSelectedIndices(new Set())
+							} else {
+								setSelectedIndices(new Set(queue.map((_, i) => i)))
+							}
+						},
+					},
+					{
+						title: '退出多选',
+						onPress: exitSelectMode,
+					},
+				]
+			: [
+					{
+						title: '多选管理',
+						image: MULTI_SELECT_ICON,
+						onPress: () => {
+							setSelectMode(true)
+						},
+						attributes: { disabled: queue.length === 0 },
+					},
+					{
+						title: '反序剩余歌曲',
+						image: REVERSE_QUEUE_ICON,
+						onPress: () => {
+							void reverseRemainingQueueHandler()
+						},
+						attributes: {
+							disabled:
+								queue.length === 0 ||
+								currentIndex === -1 ||
+								shuffleMode !== false,
+						},
+					},
+					{
+						title: '保存为播放列表',
+						image: SAVE_QUEUE_ICON,
+						onPress: saveQueueToPlaylistHandler,
+						attributes: { disabled: queue.length === 0 },
+					},
+					{
+						title: '清空播放队列',
+						image: CLEAR_QUEUE_ICON,
+						onPress: clearQueue,
+						attributes: { disabled: clearing || queue.length === 0 },
+					},
+				],
+	)
+
+	const selectedIndicesVersion = useMemo(() => {
+		return `${selectMode}-${canReorder}-${selectedIndices.size}-${Array.from(
+			selectedIndices,
+		)
+			.sort((a, b) => a - b)
+			.join(',')}`
+	}, [selectMode, canReorder, selectedIndices])
+
+	const draggedTrack = activeDrag ? queue[activeDrag.from] : undefined
 
 	return (
 		<TrueSheet
@@ -452,9 +1013,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 				usePlayerQueueSheetStore.getState().setOpen(true)
 			}}
 			onDidDismiss={() => {
-				stopAutoScroll()
-				dragRef.current = null
-				setDrag(null)
+				cancelDrag()
+				exitSelectMode()
 				usePlayerQueueSheetStore.getState().setOpen(false)
 				setDidInitialScroll(false)
 				runPendingAction()
@@ -462,11 +1022,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			{...props}
 		>
 			<GestureHandlerRootView style={{ flex: 1 }}>
-				<View
-					style={{
-						flex: 1,
-					}}
-				>
+				<View style={{ flex: 1 }}>
 					<View
 						style={{
 							flexDirection: 'row',
@@ -478,8 +1034,35 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 							borderBottomColor: theme.colors.elevation.level2,
 						}}
 					>
-						<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
+						{selectMode ? (
+							<View
+								style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+							>
+								<IconButton
+									icon='close'
+									size={22}
+									onPress={exitSelectMode}
+									testID='player-queue-exit-select'
+								/>
+								<Text variant='titleMedium'>
+									已选择 {selectedIndices.size} 项
+								</Text>
+							</View>
+						) : (
+							<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
+						)}
 						<View style={{ flexDirection: 'row', alignItems: 'center' }}>
+							{selectMode && (
+								<IconButton
+									icon='trash-can-outline'
+									size={22}
+									iconColor={theme.colors.error}
+									disabled={selectedIndices.size === 0 || clearing}
+									loading={clearing}
+									onPress={removeSelectedTracksHandler}
+									testID='player-queue-batch-delete'
+								/>
+							)}
 							<MenuView {...menuActions}>
 								<IconButton
 									icon='dots-vertical'
@@ -493,80 +1076,102 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 					<View
 						style={{ flex: 1, minHeight: 2, overflow: 'hidden' }}
 						onLayout={(event) => {
-							listHeightRef.current = event.nativeEvent.layout.height
+							handleLayout(event.nativeEvent.layout.height)
 						}}
 					>
-						<LegendList
-							ref={flatListRef}
-							data={queue}
-							renderItem={renderItem}
-							keyExtractor={keyExtractor}
-							recycleItems
-							showsVerticalScrollIndicator={false}
-							nestedScrollEnabled
-							scrollEnabled={drag === null}
-							onScroll={(event) => {
-								scrollOffsetRef.current = event.nativeEvent.contentOffset.y
-								if (dragRef.current)
-									updateDropTarget(dragTranslationRef.current)
-							}}
-							onContentSizeChange={(_width, height) => {
-								contentHeightRef.current = height
-							}}
-						/>
-						{drag && (
-							<Animated.View
-								pointerEvents='none'
-								style={[
-									{
-										position: 'absolute',
-										left: 16,
-										right: 16,
-										top: 0,
-										height: 3,
-										borderRadius: 2,
-										backgroundColor: theme.colors.primary,
-										zIndex: 1,
-									},
-									lineStyle,
-								]}
+						<ReorderableListProvider value={contextValue}>
+							<LegendList
+								ref={flatListRef}
+								data={queue}
+								extraData={selectedIndicesVersion}
+								renderItem={renderItem}
+								keyExtractor={keyExtractor}
+								recycleItems
+								showsVerticalScrollIndicator={false}
+								nestedScrollEnabled
+								scrollEnabled={!isDragging}
+								onScroll={(event) => {
+									handleScroll(event.nativeEvent.contentOffset.y)
+								}}
+								onContentSizeChange={(_width, height) => {
+									handleContentSizeChange(height)
+								}}
 							/>
-						)}
-						{drag && queue[drag.from] && (
-							<Animated.View
-								pointerEvents='none'
-								style={[
-									{
-										position: 'absolute',
-										left: 0,
-										right: 0,
-										top: 0,
-										height: ROW_HEIGHT,
-										justifyContent: 'center',
-										paddingHorizontal: 16,
-										backgroundColor: Color(theme.colors.elevation.level5)
-											.alpha(0.82)
-											.rgb()
-											.string(),
-										elevation: 8,
-										zIndex: 2,
-									},
-									ghostStyle,
-								]}
+						</ReorderableListProvider>
+						{activeDrag && draggedTrack && (
+							<ReorderableFloatingCard
+								ghostY={ghostY}
+								liftProgress={liftProgress}
+								height={ROW_HEIGHT}
+								liftScale={1.03}
+								backgroundColor={theme.colors.elevation.level4}
+								borderColor={Color(theme.colors.outlineVariant)
+									.alpha(0.6)
+									.rgb()
+									.string()}
 							>
-								<Text
-									variant='bodyMedium'
-									numberOfLines={1}
+								<View
+									style={{
+										flex: 1,
+										flexDirection: 'row',
+										alignItems: 'center',
+										paddingLeft: 14,
+										paddingRight: selectMode && canReorder ? 6 : 14,
+									}}
 								>
-									{queue[drag.from].title}
-								</Text>
-								<Text
-									variant='bodySmall'
-									numberOfLines={1}
-								>
-									{queue[drag.from].artist ?? '未知作者'}
-								</Text>
-							</Animated.View>
+									{selectMode && (
+										<View
+											style={{
+												width: 32,
+												alignItems: 'center',
+												justifyContent: 'center',
+												marginRight: 8,
+											}}
+										>
+											<UniversalCheckbox
+												status={
+													selectedIndices.has(activeDrag.from)
+														? 'checked'
+														: 'unchecked'
+												}
+											/>
+										</View>
+									)}
+									<View
+										style={{
+											flex: 1,
+											flexDirection: 'column',
+											justifyContent: 'center',
+										}}
+									>
+										<Text
+											variant='bodyMedium'
+											numberOfLines={1}
+										>
+											{draggedTrack.title}
+										</Text>
+										<Text
+											variant='bodySmall'
+											numberOfLines={1}
+											style={{
+												color: theme.colors.onSurfaceVariant,
+												marginTop: 2,
+											}}
+										>
+											{draggedTrack.artist ?? '未知作者'}
+										</Text>
+									</View>
+									{selectMode && canReorder && (
+										<View style={styles.dragHandle}>
+											<PaperIcon
+												source='drag-vertical'
+												size={20}
+												color={theme.colors.onSurfaceVariant}
+											/>
+										</View>
+									)}
+								</View>
+							</ReorderableFloatingCard>
 						)}
 					</View>
 				</View>
@@ -574,5 +1179,13 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		</TrueSheet>
 	)
 }
+
+const styles = StyleSheet.create({
+	dragHandle: {
+		padding: 10,
+		justifyContent: 'center',
+		alignItems: 'center',
+	},
+})
 
 export default PlayerQueueModal

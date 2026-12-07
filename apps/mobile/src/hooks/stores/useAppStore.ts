@@ -164,6 +164,7 @@ export const useAppStore = create<AppState>()(
 					rotatePlayerCover: false,
 					spectrumVisualizerStyle: 'native',
 					playlistOrder: [],
+					downloadedOrder: [],
 				},
 				bilibiliUserInfo: null,
 				bbplayerAccount: null,

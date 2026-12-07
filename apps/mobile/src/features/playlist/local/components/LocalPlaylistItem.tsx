@@ -1,6 +1,6 @@
 import { DownloadState } from '@bbplayer/orpheus'
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useRef } from 'react'
 import { Easing, StyleSheet, useColorScheme, View } from 'react-native'
 import {
 	usePanGesture,
@@ -11,6 +11,7 @@ import { Icon, Surface, useTheme } from 'react-native-paper'
 import TextTicker from 'react-native-text-ticker'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
+import { ReorderableRow } from '@/components/common/ReorderableListAnimation'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { VariantPlainText } from '@/components/common/VariantPlainText'
 import useIsCurrentTrack from '@/hooks/player/useIsCurrentTrack'
@@ -85,12 +86,22 @@ export const TrackListItem = memo(function TrackListItem({
 
 	const highlighted = (isCurrentTrack && !selectMode) || isSelected
 
+	const didDragRef = useRef(false)
 	const dragPan = usePanGesture({
 		activateAfterLongPress: 200,
 		runOnJS: true,
-		onActivate: (e) => onDragStart?.(e.absoluteY),
-		onUpdate: (e) => onDragUpdate?.(e.absoluteY),
-		onFinalize: () => onDragEnd?.(),
+		onActivate: (e) => {
+			didDragRef.current = true
+			onDragStart?.(e.absoluteY)
+		},
+		onUpdate: (e) => {
+			if (didDragRef.current) onDragUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didDragRef.current) return
+			didDragRef.current = false
+			onDragEnd?.()
+		},
 	})
 
 	const renderDownloadStatus = useCallback(() => {
@@ -133,165 +144,171 @@ export const TrackListItem = memo(function TrackListItem({
 	])
 
 	return (
-		<Touchable
-			androidRipple={{}}
-			style={[
-				styles.rectButton,
-				{
-					backgroundColor: highlighted
-						? dark
-							? 'rgba(255, 255, 255, 0.12)'
-							: 'rgba(0, 0, 0, 0.12)'
-						: 'transparent',
-				},
-			]}
-			delayLongPress={500}
-			disabled={disabled}
-			testID={`track-item-${index}`}
-			onPress={() => {
-				if (selectMode) {
-					if (!isReadOnly) toggleSelected(data.id)
-					return
-				}
-				if (isCurrentTrack) return
-				onTrackPress()
-			}}
-			onLongPress={() => {
-				if (selectMode || isReadOnly) return
-				enterSelectMode(data.id)
-			}}
-		>
-			<Surface
-				style={styles.surface}
-				elevation={0}
+		<ReorderableRow index={index}>
+			<Touchable
+				androidRipple={{}}
+				style={[
+					styles.rectButton,
+					selectMode && styles.selectModeRow,
+					{
+						backgroundColor: highlighted
+							? dark
+								? 'rgba(255, 255, 255, 0.12)'
+								: 'rgba(0, 0, 0, 0.12)'
+							: 'transparent',
+					},
+				]}
+				delayLongPress={500}
+				disabled={disabled}
+				testID={`track-item-${index}`}
+				onPress={() => {
+					if (selectMode) {
+						if (!isReadOnly) toggleSelected(data.id)
+						return
+					}
+					if (isCurrentTrack) return
+					onTrackPress()
+				}}
+				onLongPress={() => {
+					if (selectMode || isReadOnly) return
+					enterSelectMode(data.id)
+				}}
 			>
-				<View style={styles.itemContainer}>
-					{/* Index Number & Checkbox Container */}
-					<View style={styles.indexContainer}>
-						{selectMode && (
-							<View style={styles.checkboxContainer}>
-								<UniversalCheckbox
-									status={isSelected ? 'checked' : 'unchecked'}
-								/>
+				<Surface
+					style={styles.surface}
+					elevation={0}
+				>
+					<View style={styles.itemContainer}>
+						{/* Index Number & Checkbox Container */}
+						<View style={styles.indexContainer}>
+							{selectMode && (
+								<View style={styles.checkboxContainer}>
+									<UniversalCheckbox
+										status={isSelected ? 'checked' : 'unchecked'}
+									/>
+								</View>
+							)}
+
+							{/* 序号也是 */}
+							<View style={{ opacity: selectMode ? 0 : 1 }}>
+								<VariantPlainText
+									variant='bodyMedium'
+									style={{ color: theme.colors.onSurfaceVariant }}
+								>
+									{String(index + 1)}
+								</VariantPlainText>
+							</View>
+						</View>
+
+						{/* Cover Image */}
+						{showCoverImage ? (
+							<CoverWithPlaceHolder
+								id={data.id}
+								cover={
+									downloadState === DownloadState.COMPLETED
+										? resolveTrackCover(data.uniqueKey, data.coverUrl)
+										: data.coverUrl
+								}
+								title={data.title}
+								size={LIST_ITEM_COVER_SIZE}
+							/>
+						) : null}
+
+						{/* Title and Details */}
+						<View style={styles.titleContainer}>
+							<VariantPlainText
+								variant='bodySmall'
+								numberOfLines={selectMode ? 1 : 0}
+							>
+								{data.title}
+							</VariantPlainText>
+							<View style={styles.detailsContainer}>
+								{/* Display Artist if available */}
+								{data.artist && (
+									<>
+										<VariantPlainText
+											variant='bodySmall'
+											numberOfLines={1}
+										>
+											{data.artist.name ?? '未知'}
+										</VariantPlainText>
+										<VariantPlainText
+											style={styles.dotSeparator}
+											variant='bodySmall'
+										>
+											•
+										</VariantPlainText>
+									</>
+								)}
+								{/* Display Duration */}
+								<VariantPlainText variant='bodySmall'>
+									{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
+								</VariantPlainText>
+								{/* 显示下载状态 */}
+								{renderDownloadStatus()}
+							</View>
+							{/* 显示主视频标题（如果是分 p） — selectMode 下隐藏以固定高度 */}
+							{!selectMode &&
+								data.source === 'bilibili' &&
+								data.bilibiliMetadata.mainTrackTitle &&
+								data.bilibiliMetadata.mainTrackTitle !== data.title &&
+								playlist.type !== 'multi_page' && (
+									<TextTicker
+										style={{ ...theme.fonts.bodySmall }}
+										loop
+										animationType='scroll'
+										duration={130 * data.bilibiliMetadata.mainTrackTitle.length}
+										easing={Easing.linear}
+									>
+										{data.bilibiliMetadata.mainTrackTitle}
+									</TextTicker>
+								)}
+						</View>
+
+						{/* Context Menu / Drag Handle */}
+						{!disabled && (
+							<View>
+								{selectMode ? (
+									onDragStart && playlist.type === 'local' && !isSearching ? (
+										<GestureDetector gesture={dragPan}>
+											<View style={styles.menuButton}>
+												<Icon
+													source='drag-vertical'
+													size={20}
+													color={theme.colors.onSurfaceVariant}
+												/>
+											</View>
+										</GestureDetector>
+									) : null
+								) : (
+									<Touchable
+										androidRipple={{}}
+										style={styles.menuButton}
+										disabled={!onMenuPress}
+										onPress={() => onMenuPress?.()}
+									>
+										<Icon
+											source='dots-vertical'
+											size={20}
+											color={theme.colors.primary}
+										/>
+									</Touchable>
+								)}
 							</View>
 						)}
-
-						{/* 序号也是 */}
-						<View style={{ opacity: selectMode ? 0 : 1 }}>
-							<VariantPlainText
-								variant='bodyMedium'
-								style={{ color: theme.colors.onSurfaceVariant }}
-							>
-								{String(index + 1)}
-							</VariantPlainText>
-						</View>
 					</View>
-
-					{/* Cover Image */}
-					{showCoverImage ? (
-						<CoverWithPlaceHolder
-							id={data.id}
-							cover={
-								downloadState === DownloadState.COMPLETED
-									? resolveTrackCover(data.uniqueKey, data.coverUrl)
-									: data.coverUrl
-							}
-							title={data.title}
-							size={LIST_ITEM_COVER_SIZE}
-						/>
-					) : null}
-
-					{/* Title and Details */}
-					<View style={styles.titleContainer}>
-						<VariantPlainText
-							variant='bodySmall'
-							numberOfLines={selectMode ? 1 : 0}
-						>
-							{data.title}
-						</VariantPlainText>
-						<View style={styles.detailsContainer}>
-							{/* Display Artist if available */}
-							{data.artist && (
-								<>
-									<VariantPlainText
-										variant='bodySmall'
-										numberOfLines={1}
-									>
-										{data.artist.name ?? '未知'}
-									</VariantPlainText>
-									<VariantPlainText
-										style={styles.dotSeparator}
-										variant='bodySmall'
-									>
-										•
-									</VariantPlainText>
-								</>
-							)}
-							{/* Display Duration */}
-							<VariantPlainText variant='bodySmall'>
-								{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
-							</VariantPlainText>
-							{/* 显示下载状态 */}
-							{renderDownloadStatus()}
-						</View>
-						{/* 显示主视频标题（如果是分 p） — selectMode 下隐藏以固定高度 */}
-						{!selectMode &&
-							data.source === 'bilibili' &&
-							data.bilibiliMetadata.mainTrackTitle &&
-							data.bilibiliMetadata.mainTrackTitle !== data.title &&
-							playlist.type !== 'multi_page' && (
-								<TextTicker
-									style={{ ...theme.fonts.bodySmall }}
-									loop
-									animationType='scroll'
-									duration={130 * data.bilibiliMetadata.mainTrackTitle.length}
-									easing={Easing.linear}
-								>
-									{data.bilibiliMetadata.mainTrackTitle}
-								</TextTicker>
-							)}
-					</View>
-
-					{/* Context Menu / Drag Handle */}
-					{!disabled && (
-						<View>
-							{selectMode ? (
-								onDragStart && playlist.type === 'local' && !isSearching ? (
-									<GestureDetector gesture={dragPan}>
-										<View style={styles.menuButton}>
-											<Icon
-												source='drag-vertical'
-												size={20}
-												color={theme.colors.onSurfaceVariant}
-											/>
-										</View>
-									</GestureDetector>
-								) : null
-							) : (
-								<Touchable
-									androidRipple={{}}
-									style={styles.menuButton}
-									disabled={!onMenuPress}
-									onPress={() => onMenuPress?.()}
-								>
-									<Icon
-										source='dots-vertical'
-										size={20}
-										color={theme.colors.primary}
-									/>
-								</Touchable>
-							)}
-						</View>
-					)}
-				</View>
-			</Surface>
-		</Touchable>
+				</Surface>
+			</Touchable>
+		</ReorderableRow>
 	)
 })
 
 const styles = StyleSheet.create({
 	rectButton: {
 		paddingVertical: 4,
+	},
+	selectModeRow: {
+		height: 68,
 	},
 	surface: {
 		overflow: 'hidden',
