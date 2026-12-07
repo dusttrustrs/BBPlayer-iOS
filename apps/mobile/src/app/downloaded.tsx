@@ -1,9 +1,10 @@
 import { Orpheus, type DownloadTask } from '@bbplayer/orpheus'
 import { Icon } from '@expo/ui'
-import { LegendList } from '@legendapp/list/react-native'
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native'
 import type { TrueSheet as TrueSheetType } from '@lodev09/react-native-true-sheet'
+import Color from 'color'
 import { useRouter } from 'expo-router'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	StyleSheet,
 	ToastAndroid,
@@ -12,8 +13,19 @@ import {
 	Alert,
 	PermissionsAndroid,
 } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
-import { Appbar, Divider, Surface, Text, useTheme } from 'react-native-paper'
+import {
+	GestureDetector,
+	Touchable,
+	usePanGesture,
+} from 'react-native-gesture-handler'
+import {
+	Appbar,
+	Divider,
+	Icon as PaperIcon,
+	Surface,
+	Text,
+	useTheme,
+} from 'react-native-paper'
 import { Searchbar as SearchBar } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -21,6 +33,12 @@ import ActivityIndicator from '@/components/common/ActivityIndicator'
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
+import {
+	ReorderableFloatingCard,
+	ReorderableListProvider,
+	ReorderableRow,
+	useBiliMusicReorder,
+} from '@/components/common/ReorderableListAnimation'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { alert } from '@/components/modals/AlertModal'
 import ExportDownloadsProgressModal from '@/components/modals/settings/ExportDownloadsProgressModal'
@@ -30,6 +48,7 @@ import {
 	useCompletedDownloads,
 	orpheusQueryKeys,
 } from '@/hooks/queries/orpheus'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { queryClient } from '@/lib/config/queryClient'
 import { enqueueTracks } from '@/lib/player/playbackSession'
@@ -58,9 +77,11 @@ const PLAY_NEXT_ICON = Icon.select({
 })
 
 const PUBLIC_MUSIC_EXPORT_URI = 'orpheus://public-music'
+const DOWNLOADED_ROW_HEIGHT = 70
 
 interface DownloadedItemExtraData {
 	selectMode: boolean
+	canDragReorder: boolean
 	selected: Set<string>
 	toggleSelected: (id: string) => void
 	enterSelectMode: (id: string) => void
@@ -68,6 +89,9 @@ interface DownloadedItemExtraData {
 	onSingleExport: (id: string) => void
 	onDelete: (id: string) => void
 	onPlayNext: (item: DownloadTask) => void
+	onDragStart: (index: number, absoluteY: number) => void
+	onDragUpdate: (absoluteY: number) => void
+	onDragEnd: () => void
 }
 
 function renderDownloadedItem({
@@ -84,6 +108,7 @@ function renderDownloadedItem({
 			item={item}
 			index={index}
 			selectMode={extraData?.selectMode ?? false}
+			canDragReorder={extraData?.canDragReorder ?? false}
 			isSelected={extraData?.selected.has(item.id) ?? false}
 			toggleSelected={extraData?.toggleSelected ?? (() => {})}
 			enterSelectMode={extraData?.enterSelectMode ?? (() => {})}
@@ -91,6 +116,9 @@ function renderDownloadedItem({
 			onSingleExport={extraData?.onSingleExport ?? (() => {})}
 			onDelete={extraData?.onDelete ?? (() => {})}
 			onPlayNext={extraData?.onPlayNext ?? (() => {})}
+			onDragStart={extraData?.onDragStart}
+			onDragUpdate={extraData?.onDragUpdate}
+			onDragEnd={extraData?.onDragEnd}
 		/>
 	)
 }
@@ -99,6 +127,7 @@ function DownloadedItem({
 	item,
 	index,
 	selectMode,
+	canDragReorder,
 	isSelected,
 	toggleSelected,
 	enterSelectMode,
@@ -106,10 +135,14 @@ function DownloadedItem({
 	onSingleExport,
 	onDelete,
 	onPlayNext,
+	onDragStart,
+	onDragUpdate,
+	onDragEnd,
 }: {
 	item: DownloadTask
 	index: number
 	selectMode: boolean
+	canDragReorder: boolean
 	isSelected: boolean
 	toggleSelected: (id: string) => void
 	enterSelectMode: (id: string) => void
@@ -117,9 +150,33 @@ function DownloadedItem({
 	onSingleExport: (id: string) => void
 	onDelete: (id: string) => void
 	onPlayNext: (item: DownloadTask) => void
+	onDragStart?: (index: number, absoluteY: number) => void
+	onDragUpdate?: (absoluteY: number) => void
+	onDragEnd?: () => void
 }) {
 	const theme = useTheme()
 	const track = item.track
+	const didDragRef = useRef(false)
+
+	const dragPan = usePanGesture({
+		enabled: canDragReorder,
+		activateAfterLongPress: 150,
+		runOnJS: true,
+		onActivate: (e) => {
+			if (!canDragReorder) return
+			didDragRef.current = true
+			onDragStart?.(index, e.absoluteY)
+		},
+		onUpdate: (e) => {
+			if (!didDragRef.current) return
+			onDragUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didDragRef.current) return
+			didDragRef.current = false
+			onDragEnd?.()
+		},
+	})
 
 	const menuActions = useMenuActions([
 		{
@@ -141,109 +198,125 @@ function DownloadedItem({
 	])
 
 	return (
-		<View
-			style={[
-				styles.rectButton,
-				{
-					backgroundColor: isSelected
-						? theme.dark
-							? 'rgba(255, 255, 255, 0.12)'
-							: 'rgba(0, 0, 0, 0.12)'
-						: 'transparent',
-				},
-			]}
+		<ReorderableRow
+			index={index}
+			style={styles.rowWrapper}
 		>
-			<Surface
-				style={styles.surface}
-				elevation={0}
+			<View
+				style={[
+					styles.rectButton,
+					{
+						backgroundColor: isSelected
+							? theme.dark
+								? 'rgba(255, 255, 255, 0.12)'
+								: 'rgba(0, 0, 0, 0.12)'
+							: 'transparent',
+					},
+				]}
 			>
-				<View style={styles.itemContainer}>
-					<Touchable
-						androidRipple={{}}
-						style={styles.itemMainTouchable}
-						onPress={() => {
-							if (selectMode) {
-								toggleSelected(item.id)
-								return
-							}
-							onItemPress(item)
-						}}
-						onLongPress={() => {
-							if (!selectMode) {
-								enterSelectMode(item.id)
-							}
-						}}
-					>
-						<View style={styles.indexContainer}>
-							{selectMode && (
-								<View style={styles.checkboxContainer}>
-									<UniversalCheckbox
-										status={isSelected ? 'checked' : 'unchecked'}
+				<Surface
+					style={styles.surface}
+					elevation={0}
+				>
+					<View style={styles.itemContainer}>
+						<Touchable
+							androidRipple={{}}
+							style={styles.itemMainTouchable}
+							onPress={() => {
+								if (selectMode) {
+									toggleSelected(item.id)
+									return
+								}
+								onItemPress(item)
+							}}
+							onLongPress={() => {
+								if (!selectMode) {
+									enterSelectMode(item.id)
+								}
+							}}
+						>
+							<View style={styles.indexContainer}>
+								{selectMode && (
+									<View style={styles.checkboxContainer}>
+										<UniversalCheckbox
+											status={isSelected ? 'checked' : 'unchecked'}
+										/>
+									</View>
+								)}
+								<View style={{ opacity: selectMode ? 0 : 1 }}>
+									<Text
+										variant='bodyMedium'
+										style={{ color: theme.colors.onSurfaceVariant }}
+									>
+										{index + 1}
+									</Text>
+								</View>
+							</View>
+
+							<CoverWithPlaceHolder
+								id={item.id}
+								cover={track?.artwork}
+								title={track?.title ?? '未知曲目'}
+								size={LIST_ITEM_COVER_SIZE}
+							/>
+
+							<View style={styles.titleContainer}>
+								<Text
+									variant='bodySmall'
+									numberOfLines={1}
+								>
+									{track?.title ?? '未知曲目'}
+								</Text>
+								<View style={styles.detailsContainer}>
+									{track?.artist && (
+										<>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+											>
+												{track.artist}
+											</Text>
+											<Text
+												style={styles.dotSeparator}
+												variant='bodySmall'
+											>
+												•
+											</Text>
+										</>
+									)}
+									<Text variant='bodySmall'>
+										{track?.duration
+											? formatDurationToHHMMSS(track.duration)
+											: ''}
+									</Text>
+								</View>
+							</View>
+						</Touchable>
+
+						{!selectMode ? (
+							<MenuView {...menuActions}>
+								<IconButton
+									icon='dots-vertical'
+									size={20}
+									iconColor={theme.colors.onSurfaceVariant}
+								/>
+							</MenuView>
+						) : canDragReorder ? (
+							<GestureDetector gesture={dragPan}>
+								<View style={styles.dragHandle}>
+									<PaperIcon
+										source='drag-vertical'
+										size={20}
+										color={theme.colors.onSurfaceVariant}
 									/>
 								</View>
-							)}
-							<View style={{ opacity: selectMode ? 0 : 1 }}>
-								<Text
-									variant='bodyMedium'
-									style={{ color: theme.colors.onSurfaceVariant }}
-								>
-									{index + 1}
-								</Text>
-							</View>
-						</View>
-
-						<CoverWithPlaceHolder
-							id={item.id}
-							cover={track?.artwork}
-							title={track?.title ?? '未知曲目'}
-							size={LIST_ITEM_COVER_SIZE}
-						/>
-
-						<View style={styles.titleContainer}>
-							<Text
-								variant='bodySmall'
-								numberOfLines={1}
-							>
-								{track?.title ?? '未知曲目'}
-							</Text>
-							<View style={styles.detailsContainer}>
-								{track?.artist && (
-									<>
-										<Text
-											variant='bodySmall'
-											numberOfLines={1}
-										>
-											{track.artist}
-										</Text>
-										<Text
-											style={styles.dotSeparator}
-											variant='bodySmall'
-										>
-											•
-										</Text>
-									</>
-								)}
-								<Text variant='bodySmall'>
-									{track?.duration
-										? formatDurationToHHMMSS(track.duration)
-										: ''}
-								</Text>
-							</View>
-						</View>
-					</Touchable>
-
-					{!selectMode && (
-						<MenuView {...menuActions}>
-							<IconButton
-								icon='dots-vertical'
-								size={20}
-								iconColor={theme.colors.onSurfaceVariant}
-							/>
-						</MenuView>
-					)}
-				</View>
-			</Surface>
-		</View>
+							</GestureDetector>
+						) : null}
+					</View>
+				</Surface>
+			</View>
+			<Divider />
+		</ReorderableRow>
 	)
 }
 
@@ -252,6 +325,7 @@ export default function DownloadedPage() {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 
+	const listRef = useRef<LegendListRef>(null)
 	const exportSheetRef = useRef<TrueSheetType>(null)
 	const [exportConfig, setExportConfig] = useState<{
 		ids: string[]
@@ -263,14 +337,41 @@ export default function DownloadedPage() {
 		() => completedDownloads ?? [],
 		[completedDownloads],
 	)
+	const downloadedOrder = useAppStore((state) => state.settings.downloadedOrder)
+	const setSettings = useAppStore((state) => state.setSettings)
+
+	const orderedTasks = useMemo(() => {
+		if (!downloadedOrder || downloadedOrder.length === 0) {
+			return completedTasks
+		}
+		const orderMap = new Map(
+			downloadedOrder.map((taskId, idx) => [taskId, idx]),
+		)
+		const unknown: DownloadTask[] = []
+		const known: DownloadTask[] = []
+		for (const task of completedTasks) {
+			if (orderMap.has(task.id)) {
+				known.push(task)
+			} else {
+				unknown.push(task)
+			}
+		}
+		known.sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0))
+		return [...unknown, ...known]
+	}, [completedTasks, downloadedOrder])
+
+	const orderedTasksRef = useRef(orderedTasks)
+	useEffect(() => {
+		orderedTasksRef.current = orderedTasks
+	}, [orderedTasks])
 
 	const [searchQuery, setSearchQuery] = useState('')
 	const [isSearching, setIsSearching] = useState(false)
 
 	const filteredTasks = (() => {
-		if (!searchQuery.trim()) return completedTasks
+		if (!searchQuery.trim()) return orderedTasks
 		const query = searchQuery.toLowerCase()
-		return completedTasks.filter((t) => {
+		return orderedTasks.filter((t) => {
 			const track = t.track
 			return (
 				track?.title?.toLowerCase().includes(query) ||
@@ -287,6 +388,61 @@ export default function DownloadedPage() {
 		exitSelectMode,
 		setSelected,
 	} = useTrackSelection<string>()
+
+	const canDragReorder =
+		selectMode && !searchQuery.trim() && filteredTasks.length >= 2
+
+	const handleCommitReorder = useCallback(
+		(from: number, to: number) => {
+			const current = orderedTasksRef.current
+			if (
+				from < 0 ||
+				from >= current.length ||
+				to < 0 ||
+				to >= current.length ||
+				from === to
+			) {
+				return
+			}
+			const next = [...current]
+			const [moved] = next.splice(from, 1)
+			if (moved) {
+				next.splice(to, 0, moved)
+				setSettings({ downloadedOrder: next.map((t) => t.id) })
+			}
+		},
+		[setSettings],
+	)
+
+	const scrollToOffset = useCallback((offset: number) => {
+		void listRef.current?.scrollToOffset({ offset, animated: false })
+	}, [])
+
+	const {
+		activeDrag,
+		isDragging,
+		contextValue,
+		ghostY,
+		liftProgress,
+		startDrag,
+		updateDrag,
+		endDrag,
+		cancelDrag,
+		handleScroll,
+		handleLayout,
+		handleContentSizeChange,
+	} = useBiliMusicReorder({
+		rowHeight: DOWNLOADED_ROW_HEIGHT,
+		itemCount: filteredTasks.length,
+		scrollToOffset,
+		onCommitReorder: handleCommitReorder,
+	})
+
+	useEffect(() => {
+		if (!canDragReorder) {
+			cancelDrag()
+		}
+	}, [canDragReorder, cancelDrag])
 
 	const removeDownloadsMutation = useRemoveDownloadsMutation()
 
@@ -455,6 +611,7 @@ export default function DownloadedPage() {
 	const extraData = useMemo<DownloadedItemExtraData>(
 		() => ({
 			selectMode,
+			canDragReorder,
 			selected,
 			toggleSelected: (id: string) => {
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
@@ -468,9 +625,13 @@ export default function DownloadedPage() {
 			onSingleExport: handleSingleExport,
 			onDelete: handleDelete,
 			onPlayNext: handlePlayNext,
+			onDragStart: startDrag,
+			onDragUpdate: updateDrag,
+			onDragEnd: endDrag,
 		}),
 		[
 			selectMode,
+			canDragReorder,
 			selected,
 			toggle,
 			enterSelectMode,
@@ -478,6 +639,9 @@ export default function DownloadedPage() {
 			handleSingleExport,
 			handleDelete,
 			handlePlayNext,
+			startDrag,
+			updateDrag,
+			endDrag,
 		],
 	)
 
@@ -492,6 +656,8 @@ export default function DownloadedPage() {
 			</View>
 		)
 	}
+
+	const draggedTask = activeDrag ? filteredTasks[activeDrag.from] : undefined
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -554,23 +720,99 @@ export default function DownloadedPage() {
 				/>
 			)}
 
-			<View style={styles.listContainer}>
-				<LegendList
-					data={filteredTasks}
-					renderItem={renderDownloadedItem}
-					extraData={extraData}
-					keyExtractor={(item) => item.id}
-					recycleItems
-					ItemSeparatorComponent={() => <Divider />}
-					contentContainerStyle={{
-						paddingBottom: insets.bottom + 70,
-					}}
-					ListEmptyComponent={
-						<View style={styles.emptyContainer}>
-							<Text variant='bodyLarge'>没有已下载的歌曲</Text>
+			<View
+				style={styles.listContainer}
+				onLayout={(event) => handleLayout(event.nativeEvent.layout.height)}
+			>
+				<ReorderableListProvider value={contextValue}>
+					<LegendList
+						ref={listRef}
+						data={filteredTasks}
+						renderItem={renderDownloadedItem}
+						extraData={extraData}
+						keyExtractor={(item) => item.id}
+						recycleItems
+						scrollEnabled={!isDragging}
+						onScroll={(event) => {
+							handleScroll(event.nativeEvent.contentOffset.y)
+						}}
+						onContentSizeChange={(_width, height) => {
+							handleContentSizeChange(height)
+						}}
+						contentContainerStyle={{
+							paddingBottom: insets.bottom + 70,
+						}}
+						ListEmptyComponent={
+							<View style={styles.emptyContainer}>
+								<Text variant='bodyLarge'>没有已下载的歌曲</Text>
+							</View>
+						}
+					/>
+				</ReorderableListProvider>
+				{activeDrag && draggedTask && (
+					<ReorderableFloatingCard
+						ghostY={ghostY}
+						liftProgress={liftProgress}
+						height={DOWNLOADED_ROW_HEIGHT}
+						liftScale={1.03}
+						backgroundColor={colors.elevation.level4}
+						borderColor={Color(colors.outlineVariant).alpha(0.6).rgb().string()}
+					>
+						<View style={styles.floatingCardRow}>
+							<View style={styles.indexContainer}>
+								<UniversalCheckbox
+									status={
+										selected.has(draggedTask.id) ? 'checked' : 'unchecked'
+									}
+								/>
+							</View>
+							<CoverWithPlaceHolder
+								id={draggedTask.id}
+								cover={draggedTask.track?.artwork}
+								title={draggedTask.track?.title ?? '未知曲目'}
+								size={LIST_ITEM_COVER_SIZE}
+							/>
+							<View style={styles.titleContainer}>
+								<Text
+									variant='bodySmall'
+									numberOfLines={1}
+								>
+									{draggedTask.track?.title ?? '未知曲目'}
+								</Text>
+								<View style={styles.detailsContainer}>
+									{draggedTask.track?.artist && (
+										<>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+											>
+												{draggedTask.track.artist}
+											</Text>
+											<Text
+												style={styles.dotSeparator}
+												variant='bodySmall'
+											>
+												•
+											</Text>
+										</>
+									)}
+									<Text variant='bodySmall'>
+										{draggedTask.track?.duration
+											? formatDurationToHHMMSS(draggedTask.track.duration)
+											: ''}
+									</Text>
+								</View>
+							</View>
+							<View style={styles.dragHandle}>
+								<PaperIcon
+									source='drag-vertical'
+									size={20}
+									color={colors.onSurfaceVariant}
+								/>
+							</View>
 						</View>
-					}
-				/>
+					</ReorderableFloatingCard>
+				)}
 			</View>
 
 			<ExportDownloadsProgressModal
@@ -584,7 +826,11 @@ export default function DownloadedPage() {
 
 const styles = StyleSheet.create({
 	container: { flex: 1 },
-	listContainer: { flex: 1 },
+	listContainer: { flex: 1, overflow: 'hidden' },
+	rowWrapper: {
+		height: DOWNLOADED_ROW_HEIGHT,
+		justifyContent: 'space-between',
+	},
 	searchbar: {
 		margin: 8,
 		elevation: 0,
@@ -592,7 +838,11 @@ const styles = StyleSheet.create({
 		borderBottomWidth: 1,
 		borderBottomColor: 'rgba(0,0,0,0.1)',
 	},
-	rectButton: { paddingVertical: 4 },
+	rectButton: {
+		flex: 1,
+		justifyContent: 'center',
+		paddingVertical: 4,
+	},
 	surface: {
 		overflow: 'hidden',
 		borderRadius: LIST_ITEM_BORDER_RADIUS,
@@ -608,6 +858,16 @@ const styles = StyleSheet.create({
 		flex: 1,
 		flexDirection: 'row',
 		alignItems: 'center',
+	},
+	floatingCardRow: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingHorizontal: 8,
+	},
+	dragHandle: {
+		borderRadius: 99999,
+		padding: 10,
 	},
 	indexContainer: {
 		width: 35,

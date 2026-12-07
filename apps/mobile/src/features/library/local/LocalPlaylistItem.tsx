@@ -9,6 +9,7 @@ import {
 import { Divider, Icon, Text, useTheme } from 'react-native-paper'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
+import { ReorderableRow } from '@/components/common/ReorderableListAnimation'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
 
@@ -19,7 +20,7 @@ export interface LocalPlaylistItemProps {
 	index?: number
 	canDrag?: boolean
 	isDragging?: boolean
-	onDragStart?: (index: number, translationY: number, touchY: number) => void
+	onDragStart?: (index: number, translationY: number) => void
 	onDragUpdate?: (translationY: number) => void
 	onDragEnd?: () => void
 }
@@ -47,7 +48,7 @@ const LocalPlaylistItem = memo(
 			onActivate: (event) => {
 				if (!canDrag || index === undefined) return
 				didDragRef.current = true
-				onDragStart?.(index, event.translationY, event.y)
+				onDragStart?.(index, event.translationY)
 			},
 			onUpdate: (event) => {
 				if (!didDragRef.current) return
@@ -61,84 +62,86 @@ const LocalPlaylistItem = memo(
 		})
 
 		return (
-			<GestureDetector gesture={dragPan}>
-				<View
-					collapsable={false}
-					style={[styles.rowWrapper, { opacity: isDragging ? 0.25 : 1 }]}
-				>
-					<Touchable
-						androidRipple={{}}
-						style={styles.rectButton}
-						onPress={() => {
-							if (isDragging || didDragRef.current) return
-							router.navigate({
-								pathname: item.isToView
-									? '/playlist/remote/toview'
-									: '/playlist/local/[id]',
-								params: { id: String(item.id) },
-							})
-						}}
-						testID={`local-playlist-${item.id}`}
+			<ReorderableRow index={index ?? -1}>
+				<GestureDetector gesture={dragPan}>
+					<View
+						collapsable={false}
+						style={styles.rowWrapper}
 					>
-						<View style={styles.itemContainer}>
-							<CoverWithPlaceHolder
-								id={item.id}
-								cover={item.coverUrl}
-								title={item.title}
-								size={LIST_ITEM_COVER_SIZE}
-							/>
-							<View style={styles.textContainer}>
-								<Text
-									variant='titleMedium'
-									numberOfLines={1}
-								>
-									{item.title}
-								</Text>
-								<View style={styles.subtitleContainer}>
-									<Text variant='bodySmall'>
-										{item.isToView
-											? '与\u2009B\u2009站「稍后再看」同步'
-											: `${item.itemCount}\u2009首歌曲`}
+						<Touchable
+							androidRipple={{}}
+							style={styles.rectButton}
+							onPress={() => {
+								if (isDragging || didDragRef.current) return
+								router.navigate({
+									pathname: item.isToView
+										? '/playlist/remote/toview'
+										: '/playlist/local/[id]',
+									params: { id: String(item.id) },
+								})
+							}}
+							testID={`local-playlist-${item.id}`}
+						>
+							<View style={styles.itemContainer}>
+								<CoverWithPlaceHolder
+									id={item.id}
+									cover={item.coverUrl}
+									title={item.title}
+									size={LIST_ITEM_COVER_SIZE}
+								/>
+								<View style={styles.textContainer}>
+									<Text
+										variant='titleMedium'
+										numberOfLines={1}
+									>
+										{item.title}
 									</Text>
-									{item.isPinned && (
-										<Icon
-											source='pin'
-											color={colors.primary}
-											size={13}
-										/>
-									)}
-									{isShared && (
-										<Icon
-											source='account-group'
-											color={colors.primary}
-											size={13}
-										/>
-									)}
-									{!isShared && isRemote && (
-										<Icon
-											source={'cloud'}
-											color={colors.primary}
-											size={13}
-										/>
-									)}
-									{item.type === 'dynamic' && (
-										<Icon
-											source='merge'
-											color={colors.primary}
-											size={13}
-										/>
-									)}
+									<View style={styles.subtitleContainer}>
+										<Text variant='bodySmall'>
+											{item.isToView
+												? '与\u2009B\u2009站「稍后再看」同步'
+												: `${item.itemCount}\u2009首歌曲`}
+										</Text>
+										{item.isPinned && (
+											<Icon
+												source='pin'
+												color={colors.primary}
+												size={13}
+											/>
+										)}
+										{isShared && (
+											<Icon
+												source='account-group'
+												color={colors.primary}
+												size={13}
+											/>
+										)}
+										{!isShared && isRemote && (
+											<Icon
+												source={'cloud'}
+												color={colors.primary}
+												size={13}
+											/>
+										)}
+										{item.type === 'dynamic' && (
+											<Icon
+												source='merge'
+												color={colors.primary}
+												size={13}
+											/>
+										)}
+									</View>
 								</View>
+								<Icon
+									source='arrow-right'
+									size={24}
+								/>
 							</View>
-							<Icon
-								source='arrow-right'
-								size={24}
-							/>
-						</View>
-					</Touchable>
-					<Divider />
-				</View>
-			</GestureDetector>
+						</Touchable>
+						<Divider />
+					</View>
+				</GestureDetector>
+			</ReorderableRow>
 		)
 	},
 )

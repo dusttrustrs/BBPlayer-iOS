@@ -18,14 +18,15 @@ import {
 	Text,
 	useTheme,
 } from 'react-native-paper'
-import Animated, {
-	useAnimatedStyle,
-	useSharedValue,
-} from 'react-native-reanimated'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
+import {
+	ReorderableFloatingCard,
+	ReorderableListProvider,
+	useBiliMusicReorder,
+} from '@/components/common/ReorderableListAnimation'
 import { DataFetchingError } from '@/features/library/shared/DataFetchingError'
 import { LocalPlaylistListSkeleton } from '@/features/library/skeletons/LibraryTabSkeleton'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -38,14 +39,10 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
-import * as Haptics from '@/utils/haptics'
 
 import LocalPlaylistItem, { PLAYLIST_ROW_HEIGHT } from './LocalPlaylistItem'
 
 export const libraryPlaylistDragging$ = observable(false)
-
-const EDGE_ZONE = 64
-const SCROLL_STEP = 10
 
 const CREATE_PLAYLIST_ICON = Icon.select({
 	ios: 'plus.rectangle.on.rectangle',
@@ -69,8 +66,8 @@ const MERGE_PLAYLIST_ICON = Icon.select({
 
 interface PlaylistListExtraData {
 	canDragReorder: boolean
-	draggingFromIndex: number | null
-	onDragStart: (index: number, translationY: number, touchY: number) => void
+	isDragging: boolean
+	onDragStart: (index: number, translationY: number) => void
 	onDragUpdate: (translationY: number) => void
 	onDragEnd: () => void
 }
@@ -90,7 +87,7 @@ const renderPlaylistItem = ({
 			item={item}
 			index={index}
 			canDrag={isDraggable}
-			isDragging={extraData?.draggingFromIndex === index}
+			isDragging={extraData?.isDragging ?? false}
 			onDragStart={extraData?.onDragStart}
 			onDragUpdate={extraData?.onDragUpdate}
 			onDragEnd={extraData?.onDragEnd}
@@ -190,166 +187,11 @@ const LocalPlaylistListComponent = memo(() => {
 		canDragReorderRef.current = canDragReorder
 	}, [canDragReorder])
 
-	const [drag, setDrag] = useState<{
-		from: number
-		to: number
-		slot: number
-	} | null>(null)
-	const dragRef = useRef<{ from: number; to: number; slot: number } | null>(
-		null,
-	)
-	const dragStartTranslationRef = useRef(0)
-	const dragTranslationRef = useRef(0)
-	const dragTouchOffsetRef = useRef(0)
-	const dragOriginRef = useRef(0)
-	const scrollOffsetRef = useRef(0)
-	const contentHeightRef = useRef(0)
-	const listHeightRef = useRef(0)
-	const autoScrollRef = useRef<ReturnType<typeof setInterval> | null>(null)
-	const scrollDirectionRef = useRef<-1 | 0 | 1>(0)
-
-	const ghostY = useSharedValue(0)
-	const lineY = useSharedValue(0)
-	const ghostStyle = useAnimatedStyle(() => ({
-		transform: [{ translateY: ghostY.value }],
-	}))
-	const lineStyle = useAnimatedStyle(() => ({
-		transform: [{ translateY: lineY.value }],
-	}))
-
-	const stopAutoScroll = useCallback(() => {
-		if (autoScrollRef.current !== null) {
-			clearInterval(autoScrollRef.current)
-			autoScrollRef.current = null
-		}
-		scrollDirectionRef.current = 0
-	}, [])
-
-	useEffect(
-		() => () => {
-			stopAutoScroll()
-			libraryPlaylistDragging$.set(false)
-		},
-		[stopAutoScroll],
-	)
-
-	const updateDropTarget = useCallback(
-		(translationY: number) => {
-			const active = dragRef.current
-			if (!active) return
-			const ghostTop =
-				dragOriginRef.current + translationY - dragStartTranslationRef.current
-			ghostY.set(ghostTop)
-			const minSlot = minDraggableIndexRef.current
-			const maxSlot = finalPlaylistsRef.current.length
-			const rawSlot = Math.round(
-				(ghostTop + dragTouchOffsetRef.current + scrollOffsetRef.current) /
-					PLAYLIST_ROW_HEIGHT,
-			)
-			const slot = Math.max(minSlot, Math.min(maxSlot, rawSlot))
-			lineY.set(slot * PLAYLIST_ROW_HEIGHT - scrollOffsetRef.current - 1.5)
-			const to = Math.max(
-				minSlot,
-				Math.min(maxSlot - 1, slot > active.from ? slot - 1 : slot),
-			)
-			if (slot !== active.slot) {
-				dragRef.current = { ...active, to, slot }
-				setDrag(dragRef.current)
-				void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-			}
-		},
-		[ghostY, lineY],
-	)
-
-	const updateDrag = useCallback(
-		(translationY: number) => {
-			if (!dragRef.current) return
-			dragTranslationRef.current = translationY
-			updateDropTarget(translationY)
-			const localY =
-				dragOriginRef.current +
-				translationY -
-				dragStartTranslationRef.current +
-				dragTouchOffsetRef.current
-			const direction =
-				localY < EDGE_ZONE
-					? -1
-					: localY > listHeightRef.current - EDGE_ZONE
-						? 1
-						: 0
-			if (direction === scrollDirectionRef.current) return
-			stopAutoScroll()
-			if (direction !== 0) {
-				scrollDirectionRef.current = direction
-				autoScrollRef.current = setInterval(() => {
-					const maxOffset = Math.max(
-						0,
-						contentHeightRef.current - listHeightRef.current,
-					)
-					const next = Math.max(
-						0,
-						Math.min(
-							maxOffset,
-							scrollOffsetRef.current + direction * SCROLL_STEP,
-						),
-					)
-					if (next === scrollOffsetRef.current) return
-					void listRef.current?.scrollToOffset({
-						offset: next,
-						animated: false,
-					})
-					scrollOffsetRef.current = next
-					updateDropTarget(dragTranslationRef.current)
-				}, 16)
-			}
-		},
-		[stopAutoScroll, updateDropTarget],
-	)
-
-	const startDrag = useCallback(
-		(index: number, translationY: number, touchY: number) => {
-			if (
-				!canDragReorderRef.current ||
-				index < minDraggableIndexRef.current ||
-				dragRef.current
-			) {
-				return
-			}
-			libraryPlaylistDragging$.set(true)
-			const touchOffset = Math.max(0, Math.min(PLAYLIST_ROW_HEIGHT, touchY))
-			const minSlot = minDraggableIndexRef.current
-			const slot = Math.max(
-				minSlot,
-				Math.min(
-					finalPlaylistsRef.current.length,
-					index + (touchOffset >= PLAYLIST_ROW_HEIGHT / 2 ? 1 : 0),
-				),
-			)
-			const next = { from: index, to: index, slot }
-			dragRef.current = next
-			setDrag(next)
-			dragStartTranslationRef.current = translationY
-			dragTranslationRef.current = translationY
-			dragTouchOffsetRef.current = touchOffset
-			dragOriginRef.current =
-				index * PLAYLIST_ROW_HEIGHT - scrollOffsetRef.current
-			ghostY.set(dragOriginRef.current)
-			lineY.set(slot * PLAYLIST_ROW_HEIGHT - scrollOffsetRef.current - 1.5)
-			void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
-		},
-		[ghostY, lineY],
-	)
-
-	const endDrag = useCallback(() => {
-		stopAutoScroll()
-		libraryPlaylistDragging$.set(false)
-		const active = dragRef.current
-		dragRef.current = null
-		setDrag(null)
-		if (active && active.from !== active.to) {
+	const handleCommitReorder = useCallback(
+		(from: number, to: number) => {
 			const offset = minDraggableIndexRef.current
-			const fromReal = active.from - offset
-			const toReal = active.to - offset
+			const fromReal = from - offset
+			const toReal = to - offset
 			const current = orderedPlaylistsRef.current
 			if (
 				fromReal >= 0 &&
@@ -362,23 +204,67 @@ const LocalPlaylistListComponent = memo(() => {
 				if (moved) {
 					next.splice(toReal, 0, moved)
 					setSettings({ playlistOrder: next.map((p) => p.id) })
-					void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
 				}
 			}
+		},
+		[setSettings],
+	)
+
+	const scrollToOffset = useCallback((offset: number) => {
+		void listRef.current?.scrollToOffset({ offset, animated: false })
+	}, [])
+
+	const handleDragStateChange = useCallback((dragging: boolean) => {
+		libraryPlaylistDragging$.set(dragging)
+	}, [])
+
+	const {
+		activeDrag,
+		isDragging,
+		contextValue,
+		ghostY,
+		liftProgress,
+		startDrag,
+		updateDrag,
+		endDrag,
+		cancelDrag,
+		handleScroll,
+		handleLayout,
+		handleContentSizeChange,
+	} = useBiliMusicReorder({
+		rowHeight: PLAYLIST_ROW_HEIGHT,
+		itemCount: finalPlaylists.length,
+		minIndex: minDraggableIndex,
+		scrollStep: 10,
+		scrollToOffset,
+		onCommitReorder: handleCommitReorder,
+		onDragStateChange: handleDragStateChange,
+	})
+
+	useEffect(() => {
+		if (!canDragReorder) {
+			cancelDrag()
 		}
-	}, [setSettings, stopAutoScroll])
+	}, [canDragReorder, cancelDrag])
+
+	useEffect(
+		() => () => {
+			libraryPlaylistDragging$.set(false)
+		},
+		[],
+	)
 
 	const keyExtractor = useCallback((item: Playlist) => item.id.toString(), [])
 
 	const extraData = useMemo<PlaylistListExtraData>(
 		() => ({
 			canDragReorder,
-			draggingFromIndex: drag?.from ?? null,
+			isDragging,
 			onDragStart: startDrag,
 			onDragUpdate: updateDrag,
 			onDragEnd: endDrag,
 		}),
-		[canDragReorder, drag?.from, startDrag, updateDrag, endDrag],
+		[canDragReorder, isDragging, startDrag, updateDrag, endDrag],
 	)
 
 	const onRefresh = async () => {
@@ -424,7 +310,7 @@ const LocalPlaylistListComponent = memo(() => {
 		)
 	}
 
-	const draggedItem = drag ? finalPlaylists[drag.from] : undefined
+	const draggedItem = activeDrag ? finalPlaylists[activeDrag.from] : undefined
 
 	return (
 		<View style={styles.container}>
@@ -458,100 +344,78 @@ const LocalPlaylistListComponent = memo(() => {
 			<View
 				style={{
 					flex: 1,
-					overflow: 'hidden',
+					overflow: 'visible',
 					opacity: searchQuery !== deferredSearchQuery ? 0.5 : 1,
 				}}
 				onLayout={(event) => {
-					listHeightRef.current = event.nativeEvent.layout.height
+					handleLayout(event.nativeEvent.layout.height)
 				}}
 			>
-				<LegendList
-					ref={listRef}
-					contentContainerStyle={{ paddingBottom: haveTrack ? 165 : 80 }}
-					showsVerticalScrollIndicator={false}
-					data={finalPlaylists ?? []}
-					renderItem={renderPlaylistItem}
-					extraData={extraData}
-					recycleItems
-					scrollEnabled={drag === null}
-					onScroll={(event) => {
-						scrollOffsetRef.current = event.nativeEvent.contentOffset.y
-						if (dragRef.current) {
-							updateDropTarget(dragTranslationRef.current)
+				<ReorderableListProvider value={contextValue}>
+					<LegendList
+						ref={listRef}
+						contentContainerStyle={{ paddingBottom: haveTrack ? 165 : 80 }}
+						showsVerticalScrollIndicator={false}
+						data={finalPlaylists ?? []}
+						renderItem={renderPlaylistItem}
+						extraData={extraData}
+						recycleItems
+						scrollEnabled={!isDragging}
+						onScroll={(event) => {
+							handleScroll(event.nativeEvent.contentOffset.y)
+						}}
+						onContentSizeChange={(_width, height) => {
+							handleContentSizeChange(height)
+						}}
+						refreshControl={
+							<RefreshControl
+								enabled={!isDragging}
+								refreshing={refreshing || playlistsIsRefetching}
+								onRefresh={onRefresh}
+								colors={[colors.primary]}
+								progressViewOffset={50}
+							/>
 						}
-					}}
-					onContentSizeChange={(_width, height) => {
-						contentHeightRef.current = height
-					}}
-					refreshControl={
-						<RefreshControl
-							enabled={drag === null}
-							refreshing={refreshing || playlistsIsRefetching}
-							onRefresh={onRefresh}
-							colors={[colors.primary]}
-							progressViewOffset={50}
-						/>
-					}
-					keyExtractor={keyExtractor}
-					ListEmptyComponent={
-						<Text style={styles.emptyList}>没有播放列表</Text>
-					}
-				/>
-				{drag && (
-					<Animated.View
-						pointerEvents='none'
-						style={[
-							{
-								position: 'absolute',
-								left: 8,
-								right: 8,
-								top: 0,
-								height: 3,
-								borderRadius: 2,
-								backgroundColor: colors.primary,
-								zIndex: 2,
-							},
-							lineStyle,
-						]}
+						keyExtractor={keyExtractor}
+						ListEmptyComponent={
+							<Text style={styles.emptyList}>没有播放列表</Text>
+						}
 					/>
-				)}
-				{drag && draggedItem && (
-					<Animated.View
-						pointerEvents='none'
-						style={[
-							styles.ghostCard,
-							{
-								backgroundColor: Color(theme.colors.elevation.level4)
-									.alpha(0.92)
-									.rgb()
-									.string(),
-							},
-							ghostStyle,
-						]}
+				</ReorderableListProvider>
+				{activeDrag && draggedItem && (
+					<ReorderableFloatingCard
+						ghostY={ghostY}
+						liftProgress={liftProgress}
+						height={PLAYLIST_ROW_HEIGHT}
+						liftScale={1.04}
+						backgroundColor={theme.colors.elevation.level4}
+						borderColor={Color(colors.outlineVariant).alpha(0.6).rgb().string()}
 					>
-						<CoverWithPlaceHolder
-							id={draggedItem.id}
-							cover={draggedItem.coverUrl}
-							title={draggedItem.title}
-							size={LIST_ITEM_COVER_SIZE}
-						/>
-						<View style={styles.ghostTextContainer}>
-							<Text
-								variant='titleMedium'
-								numberOfLines={1}
-							>
-								{draggedItem.title}
-							</Text>
-							<Text variant='bodySmall'>
-								{draggedItem.itemCount}&thinsp;首歌曲
-							</Text>
+						<View style={styles.floatingCardContent}>
+							<CoverWithPlaceHolder
+								id={draggedItem.id}
+								cover={draggedItem.coverUrl}
+								title={draggedItem.title}
+								size={LIST_ITEM_COVER_SIZE}
+							/>
+							<View style={styles.ghostTextContainer}>
+								<Text
+									variant='titleMedium'
+									numberOfLines={1}
+								>
+									{draggedItem.title}
+								</Text>
+								<Text variant='bodySmall'>
+									{draggedItem.itemCount}&thinsp;首歌曲
+								</Text>
+							</View>
+							<PaperIcon
+								source='drag-vertical'
+								size={22}
+								color={colors.onSurfaceVariant}
+							/>
 						</View>
-						<PaperIcon
-							source='drag-vertical'
-							size={22}
-							color={colors.onSurfaceVariant}
-						/>
-					</Animated.View>
+					</ReorderableFloatingCard>
 				)}
 			</View>
 		</View>
@@ -587,22 +451,11 @@ const styles = StyleSheet.create({
 		marginBottom: 20,
 		marginTop: 0,
 	},
-	ghostCard: {
-		position: 'absolute',
-		left: 0,
-		right: 0,
-		top: 0,
-		height: PLAYLIST_ROW_HEIGHT,
+	floatingCardContent: {
+		flex: 1,
 		flexDirection: 'row',
 		alignItems: 'center',
 		paddingHorizontal: 8,
-		borderRadius: 12,
-		elevation: 8,
-		shadowColor: '#000',
-		shadowOffset: { width: 0, height: 4 },
-		shadowOpacity: 0.28,
-		shadowRadius: 6,
-		zIndex: 3,
 	},
 	ghostTextContainer: {
 		flex: 1,
