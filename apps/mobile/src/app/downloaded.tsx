@@ -27,7 +27,15 @@ import {
 	useTheme,
 } from 'react-native-paper'
 import { Searchbar as SearchBar } from 'react-native-paper'
+import Animated, {
+	cancelAnimation,
+	Easing,
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
@@ -78,10 +86,12 @@ const PLAY_NEXT_ICON = Icon.select({
 
 const PUBLIC_MUSIC_EXPORT_URI = 'orpheus://public-music'
 const DOWNLOADED_ROW_HEIGHT = 70
+const SWIPE_TRIGGER_THRESHOLD = 68
 
 interface DownloadedItemExtraData {
 	selectMode: boolean
 	canDragReorder: boolean
+	orderKey: string
 	selected: Set<string>
 	toggleSelected: (id: string) => void
 	enterSelectMode: (id: string) => void
@@ -158,25 +168,183 @@ function DownloadedItem({
 	const track = item.track
 	const didDragRef = useRef(false)
 
-	const dragPan = usePanGesture({
-		enabled: canDragReorder,
-		activateAfterLongPress: 150,
-		runOnJS: true,
-		onActivate: (e) => {
-			if (!canDragReorder) return
-			didDragRef.current = true
-			onDragStart?.(index, e.absoluteY)
-		},
-		onUpdate: (e) => {
-			if (!didDragRef.current) return
-			onDragUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didDragRef.current) return
-			didDragRef.current = false
-			onDragEnd?.()
-		},
+	const translateX = useSharedValue(0)
+	const hasTriggeredThreshold = useSharedValue(false)
+
+	useEffect(() => {
+		cancelAnimation(translateX)
+		translateX.set(0)
+		hasTriggeredThreshold.set(false)
+	}, [item.id, index, translateX, hasTriggeredThreshold])
+
+	useEffect(() => {
+		if (selectMode && translateX.value !== 0) {
+			translateX.set(withTiming(0, { duration: 150 }))
+		}
+	}, [selectMode, translateX])
+
+	const triggerSwipeHaptic = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+	}, [])
+
+	const handleSwipeSelect = useCallback(() => {
+		enterSelectMode(item.id)
+	}, [enterSelectMode, item.id])
+
+	const handleSwipeDelete = useCallback(() => {
+		onDelete(item.id)
+	}, [onDelete, item.id])
+
+	const swipeConfig = useMemo(
+		() => ({
+			enabled: !selectMode,
+			activeOffsetX: [-10, 10] as [number, number],
+			failOffsetY: [-20, 20] as [number, number],
+			onActivate: () => {
+				'worklet'
+				hasTriggeredThreshold.set(false)
+			},
+			onUpdate: (event: { translationX: number }) => {
+				'worklet'
+				const rawX = event.translationX
+				if (rawX > 0) {
+					translateX.set(rawX > 92 ? 92 + (rawX - 92) * 0.35 : rawX)
+				} else {
+					translateX.set(rawX < -108 ? -108 + (rawX + 108) * 0.35 : rawX)
+				}
+
+				if (
+					Math.abs(rawX) >= SWIPE_TRIGGER_THRESHOLD &&
+					!hasTriggeredThreshold.value
+				) {
+					hasTriggeredThreshold.set(true)
+					scheduleOnRN(triggerSwipeHaptic)
+				} else if (
+					Math.abs(rawX) < SWIPE_TRIGGER_THRESHOLD &&
+					hasTriggeredThreshold.value
+				) {
+					hasTriggeredThreshold.set(false)
+				}
+			},
+			onDeactivate: (event: {
+				translationX: number
+				velocityX: number
+				canceled: boolean
+			}) => {
+				'worklet'
+				hasTriggeredThreshold.set(false)
+				translateX.set(
+					withTiming(0, {
+						duration: 210,
+						easing: Easing.out(Easing.cubic),
+					}),
+				)
+
+				if (event.canceled) return
+
+				const isRight =
+					event.translationX >= SWIPE_TRIGGER_THRESHOLD ||
+					(event.translationX > 28 && event.velocityX > 400)
+				const isLeft =
+					event.translationX <= -SWIPE_TRIGGER_THRESHOLD ||
+					(event.translationX < -28 && event.velocityX < -400)
+
+				if (isRight) {
+					scheduleOnRN(handleSwipeSelect)
+				} else if (isLeft) {
+					scheduleOnRN(handleSwipeDelete)
+				}
+			},
+		}),
+		[
+			selectMode,
+			hasTriggeredThreshold,
+			translateX,
+			triggerSwipeHaptic,
+			handleSwipeSelect,
+			handleSwipeDelete,
+		],
+	)
+
+	const swipePan = usePanGesture(swipeConfig)
+
+	const dragPanConfig = useMemo(
+		() => ({
+			enabled: canDragReorder,
+			activateAfterLongPress: 150,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				if (!canDragReorder) return
+				didDragRef.current = true
+				onDragStart?.(index, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (!didDragRef.current) return
+				onDragUpdate?.(e.absoluteY)
+			},
+			onFinalize: () => {
+				if (!didDragRef.current) return
+				didDragRef.current = false
+				onDragEnd?.()
+			},
+		}),
+		[canDragReorder, index, onDragStart, onDragUpdate, onDragEnd],
+	)
+
+	const dragPan = usePanGesture(dragPanConfig)
+
+	const rForegroundStyle = useAnimatedStyle(() => ({
+		transform: [{ translateX: translateX.value }],
+	}))
+
+	const rUnderlayGreenStyle = useAnimatedStyle(() => {
+		const isRight = translateX.value > 0
+		return {
+			opacity: isRight ? Math.min(1, translateX.value / 18) : 0,
+			zIndex: isRight ? 2 : 0,
+		}
 	})
+
+	const rUnderlayRedStyle = useAnimatedStyle(() => {
+		const isLeft = translateX.value < 0
+		return {
+			opacity: isLeft ? Math.min(1, Math.abs(translateX.value) / 18) : 0,
+			zIndex: isLeft ? 2 : 0,
+		}
+	})
+
+	const rIconLeftStyle = useAnimatedStyle(() => {
+		const isRight = translateX.value > 0
+		const scale = isRight
+			? Math.min(
+					1.12,
+					Math.max(0.65, translateX.value / SWIPE_TRIGGER_THRESHOLD),
+				)
+			: 0.65
+		return {
+			transform: [{ scale }],
+		}
+	})
+
+	const rIconRightStyle = useAnimatedStyle(() => {
+		const isLeft = translateX.value < 0
+		const scale = isLeft
+			? Math.min(
+					1.12,
+					Math.max(0.65, Math.abs(translateX.value) / SWIPE_TRIGGER_THRESHOLD),
+				)
+			: 0.65
+		return {
+			transform: [{ scale }],
+		}
+	})
+
+	const opaqueBaseBg = Color(theme.colors.background).alpha(1).hex()
+	const opaqueRowBg = isSelected
+		? Color(opaqueBaseBg)
+				.mix(Color(theme.dark ? '#ffffff' : '#000000'), 0.12)
+				.hex()
+		: opaqueBaseBg
 
 	const menuActions = useMenuActions([
 		{
@@ -202,118 +370,156 @@ function DownloadedItem({
 			index={index}
 			style={styles.rowWrapper}
 		>
-			<View
-				style={[
-					styles.rectButton,
-					{
-						backgroundColor: isSelected
-							? theme.dark
-								? 'rgba(255, 255, 255, 0.12)'
-								: 'rgba(0, 0, 0, 0.12)'
-							: 'transparent',
-					},
-				]}
-			>
-				<Surface
-					style={styles.surface}
-					elevation={0}
+			<View style={styles.swipeContainer}>
+				<View
+					pointerEvents='none'
+					style={StyleSheet.absoluteFill}
 				>
-					<View style={styles.itemContainer}>
-						<Touchable
-							androidRipple={{}}
-							style={styles.itemMainTouchable}
-							onPress={() => {
-								if (selectMode) {
-									toggleSelected(item.id)
-									return
-								}
-								onItemPress(item)
-							}}
-							onLongPress={() => {
-								if (!selectMode) {
-									enterSelectMode(item.id)
-								}
-							}}
-						>
-							<View style={styles.indexContainer}>
-								{selectMode && (
-									<View style={styles.checkboxContainer}>
-										<UniversalCheckbox
-											status={isSelected ? 'checked' : 'unchecked'}
-										/>
-									</View>
-								)}
-								<View style={{ opacity: selectMode ? 0 : 1 }}>
-									<Text
-										variant='bodyMedium'
-										style={{ color: theme.colors.onSurfaceVariant }}
-									>
-										{index + 1}
-									</Text>
-								</View>
-							</View>
-
-							<CoverWithPlaceHolder
-								id={item.id}
-								cover={track?.artwork}
-								title={track?.title ?? '未知曲目'}
-								size={LIST_ITEM_COVER_SIZE}
+					<Animated.View
+						style={[
+							StyleSheet.absoluteFill,
+							styles.underlayGreen,
+							rUnderlayGreenStyle,
+						]}
+					>
+						<Animated.View style={[styles.underlayLabel, rIconLeftStyle]}>
+							<PaperIcon
+								source='checkbox-marked-circle-outline'
+								size={24}
+								color='#ffffff'
 							/>
+							<Text style={styles.underlayText}>多选</Text>
+						</Animated.View>
+					</Animated.View>
+					<Animated.View
+						style={[
+							StyleSheet.absoluteFill,
+							styles.underlayRed,
+							rUnderlayRedStyle,
+						]}
+					>
+						<Animated.View style={[styles.underlayLabel, rIconRightStyle]}>
+							<PaperIcon
+								source='trash-can-outline'
+								size={24}
+								color='#ffffff'
+							/>
+							<Text style={styles.underlayText}>删除</Text>
+						</Animated.View>
+					</Animated.View>
+				</View>
 
-							<View style={styles.titleContainer}>
-								<Text
-									variant='bodySmall'
-									numberOfLines={1}
+				<GestureDetector gesture={swipePan}>
+					<Animated.View
+						collapsable={false}
+						style={[
+							styles.rectButton,
+							{ backgroundColor: opaqueRowBg },
+							rForegroundStyle,
+						]}
+					>
+						<Surface
+							style={styles.surface}
+							elevation={0}
+						>
+							<View style={styles.itemContainer}>
+								<Touchable
+									androidRipple={{}}
+									style={styles.itemMainTouchable}
+									onPress={() => {
+										if (selectMode) {
+											toggleSelected(item.id)
+											return
+										}
+										onItemPress(item)
+									}}
+									onLongPress={() => {
+										if (!selectMode) {
+											enterSelectMode(item.id)
+										}
+									}}
 								>
-									{track?.title ?? '未知曲目'}
-								</Text>
-								<View style={styles.detailsContainer}>
-									{track?.artist && (
-										<>
+									<View style={styles.indexContainer}>
+										{selectMode && (
+											<View style={styles.checkboxContainer}>
+												<UniversalCheckbox
+													status={isSelected ? 'checked' : 'unchecked'}
+												/>
+											</View>
+										)}
+										<View style={{ opacity: selectMode ? 0 : 1 }}>
 											<Text
-												variant='bodySmall'
-												numberOfLines={1}
+												variant='bodyMedium'
+												style={{ color: theme.colors.onSurfaceVariant }}
 											>
-												{track.artist}
+												{index + 1}
 											</Text>
-											<Text
-												style={styles.dotSeparator}
-												variant='bodySmall'
-											>
-												•
-											</Text>
-										</>
-									)}
-									<Text variant='bodySmall'>
-										{track?.duration
-											? formatDurationToHHMMSS(track.duration)
-											: ''}
-									</Text>
-								</View>
-							</View>
-						</Touchable>
+										</View>
+									</View>
 
-						{!selectMode ? (
-							<MenuView {...menuActions}>
-								<IconButton
-									icon='dots-vertical'
-									size={20}
-									iconColor={theme.colors.onSurfaceVariant}
-								/>
-							</MenuView>
-						) : canDragReorder ? (
-							<GestureDetector gesture={dragPan}>
-								<View style={styles.dragHandle}>
-									<PaperIcon
-										source='drag-vertical'
-										size={20}
-										color={theme.colors.onSurfaceVariant}
+									<CoverWithPlaceHolder
+										id={item.id}
+										cover={track?.artwork}
+										title={track?.title ?? '未知曲目'}
+										size={LIST_ITEM_COVER_SIZE}
 									/>
-								</View>
-							</GestureDetector>
-						) : null}
-					</View>
-				</Surface>
+
+									<View style={styles.titleContainer}>
+										<Text
+											variant='bodySmall'
+											numberOfLines={1}
+										>
+											{track?.title ?? '未知曲目'}
+										</Text>
+										<View style={styles.detailsContainer}>
+											{track?.artist && (
+												<>
+													<Text
+														variant='bodySmall'
+														numberOfLines={1}
+													>
+														{track.artist}
+													</Text>
+													<Text
+														style={styles.dotSeparator}
+														variant='bodySmall'
+													>
+														•
+													</Text>
+												</>
+											)}
+											<Text variant='bodySmall'>
+												{track?.duration
+													? formatDurationToHHMMSS(track.duration)
+													: ''}
+											</Text>
+										</View>
+									</View>
+								</Touchable>
+
+								{!selectMode ? (
+									<MenuView {...menuActions}>
+										<IconButton
+											icon='dots-vertical'
+											size={20}
+											iconColor={theme.colors.onSurfaceVariant}
+										/>
+									</MenuView>
+								) : canDragReorder ? (
+									<GestureDetector gesture={dragPan}>
+										<View style={styles.dragHandle}>
+											<PaperIcon
+												source='drag-vertical'
+												size={20}
+												color={theme.colors.onSurfaceVariant}
+											/>
+										</View>
+									</GestureDetector>
+								) : null}
+							</View>
+						</Surface>
+					</Animated.View>
+				</GestureDetector>
 			</View>
 			<Divider />
 		</ReorderableRow>
@@ -608,10 +814,16 @@ export default function DownloadedPage() {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
 	}, [filteredTasks, selected, setSelected])
 
+	const orderKey = useMemo(
+		() => `${orderedTasks.map((t) => t.id).join(',')}|${searchQuery}`,
+		[orderedTasks, searchQuery],
+	)
+
 	const extraData = useMemo<DownloadedItemExtraData>(
 		() => ({
 			selectMode,
 			canDragReorder,
+			orderKey,
 			selected,
 			toggleSelected: (id: string) => {
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
@@ -632,6 +844,7 @@ export default function DownloadedPage() {
 		[
 			selectMode,
 			canDragReorder,
+			orderKey,
 			selected,
 			toggle,
 			enterSelectMode,
@@ -731,6 +944,7 @@ export default function DownloadedPage() {
 						renderItem={renderDownloadedItem}
 						extraData={extraData}
 						keyExtractor={(item) => item.id}
+						estimatedItemSize={DOWNLOADED_ROW_HEIGHT}
 						recycleItems
 						scrollEnabled={!isDragging}
 						onScroll={(event) => {
@@ -776,6 +990,7 @@ export default function DownloadedPage() {
 								<Text
 									variant='bodySmall'
 									numberOfLines={1}
+									style={{ color: colors.primary, fontWeight: '600' }}
 								>
 									{draggedTask.track?.title ?? '未知曲目'}
 								</Text>
@@ -830,6 +1045,35 @@ const styles = StyleSheet.create({
 	rowWrapper: {
 		height: DOWNLOADED_ROW_HEIGHT,
 		justifyContent: 'space-between',
+	},
+	swipeContainer: {
+		flex: 1,
+		overflow: 'hidden',
+		position: 'relative',
+	},
+	underlayGreen: {
+		backgroundColor: '#10b981',
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingLeft: 24,
+		justifyContent: 'flex-start',
+	},
+	underlayRed: {
+		backgroundColor: '#ef4444',
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingRight: 24,
+		justifyContent: 'flex-end',
+	},
+	underlayLabel: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
+	},
+	underlayText: {
+		color: '#ffffff',
+		fontWeight: 'bold',
+		fontSize: 15,
 	},
 	searchbar: {
 		margin: 8,

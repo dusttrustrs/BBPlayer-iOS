@@ -67,6 +67,7 @@ const MERGE_PLAYLIST_ICON = Icon.select({
 interface PlaylistListExtraData {
 	canDragReorder: boolean
 	isDragging: boolean
+	orderPlaylists: Playlist[]
 	onDragStart: (index: number, translationY: number) => void
 	onDragUpdate: (translationY: number) => void
 	onDragEnd: () => void
@@ -260,11 +261,19 @@ const LocalPlaylistListComponent = memo(() => {
 		() => ({
 			canDragReorder,
 			isDragging,
+			orderPlaylists: finalPlaylists,
 			onDragStart: startDrag,
 			onDragUpdate: updateDrag,
 			onDragEnd: endDrag,
 		}),
-		[canDragReorder, isDragging, startDrag, updateDrag, endDrag],
+		[
+			canDragReorder,
+			isDragging,
+			finalPlaylists,
+			startDrag,
+			updateDrag,
+			endDrag,
+		],
 	)
 
 	const onRefresh = async () => {
@@ -402,6 +411,7 @@ const LocalPlaylistListComponent = memo(() => {
 								<Text
 									variant='titleMedium'
 									numberOfLines={1}
+									style={{ color: colors.primary, fontWeight: '600' }}
 								>
 									{draggedItem.title}
 								</Text>

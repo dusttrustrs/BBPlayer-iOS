@@ -1147,6 +1147,10 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 										<Text
 											variant='bodyMedium'
 											numberOfLines={1}
+											style={{
+												color: theme.colors.primary,
+												fontWeight: 'bold',
+											}}
 										>
 											{draggedTrack.title}
 										</Text>

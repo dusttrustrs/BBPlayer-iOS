@@ -1,4 +1,4 @@
-import * as FileSystem from 'expo-file-system/legacy'
+import { File, Paths } from 'expo-file-system'
 import { Image } from 'expo-image'
 import * as MediaLibrary from 'expo-media-library'
 import { memo, useCallback, useState } from 'react'
@@ -257,6 +257,7 @@ export function CommentImageViewerModal() {
 		const targetUrl = formatCommentImageUrl(rawSrc, 1600)
 		if (!targetUrl) return
 
+		let tempFile: File | null = null
 		try {
 			setIsSaving(true)
 			const permission = await MediaLibrary.requestPermissionsAsync()
@@ -264,27 +265,60 @@ export function CommentImageViewerModal() {
 				toast.error('需要相册访问权限才能保存图片')
 				return
 			}
-			const filename = `bilibili_${Date.now()}.jpg`
-			const fileUri = `${FileSystem.cacheDirectory}${filename}`
-			const res = await FileSystem.downloadAsync(targetUrl, fileUri, {
+			const response = await fetch(targetUrl, {
 				headers: { Referer: 'https://www.bilibili.com' },
 			})
+			if (!response.ok) {
+				throw new Error(`下载图片失败 (HTTP ${response.status})`)
+			}
+			const arrayBuffer = await response.arrayBuffer()
+			const bytes = new Uint8Array(arrayBuffer)
+			if (bytes.byteLength === 0) {
+				throw new Error('下载的图片内容为空')
+			}
+			const contentType =
+				response.headers.get('content-type')?.toLowerCase() ?? ''
+			const cleanPath = targetUrl.split('?')[0]?.toLowerCase() ?? ''
+			const ext =
+				contentType.includes('image/png') || cleanPath.endsWith('.png')
+					? 'png'
+					: contentType.includes('image/gif') || cleanPath.endsWith('.gif')
+						? 'gif'
+						: contentType.includes('image/webp') || cleanPath.endsWith('.webp')
+							? 'webp'
+							: contentType.includes('image/jpeg') ||
+								  contentType.includes('image/jpg') ||
+								  cleanPath.endsWith('.jpeg')
+								? 'jpeg'
+								: 'jpg'
+			tempFile = new File(Paths.cache, `bilibili_${Date.now()}.${ext}`)
+			tempFile.write(bytes)
+
 			const mediaLibAny = MediaLibrary as unknown as {
 				Asset?: { create?: (uri: string) => Promise<unknown> }
 				createAssetAsync?: (uri: string) => Promise<unknown>
 				saveToLibraryAsync?: (uri: string) => Promise<unknown>
 			}
 			if (mediaLibAny.Asset && typeof mediaLibAny.Asset.create === 'function') {
-				await mediaLibAny.Asset.create(res.uri)
+				await mediaLibAny.Asset.create(tempFile.uri)
 			} else if (typeof mediaLibAny.createAssetAsync === 'function') {
-				await mediaLibAny.createAssetAsync(res.uri)
+				await mediaLibAny.createAssetAsync(tempFile.uri)
 			} else if (typeof mediaLibAny.saveToLibraryAsync === 'function') {
-				await mediaLibAny.saveToLibraryAsync(res.uri)
+				await mediaLibAny.saveToLibraryAsync(tempFile.uri)
 			}
 			toast.success('图片已成功保存到相册')
 		} catch (err) {
 			toastAndLogError('保存图片失败', err, 'Comments.DownloadImage')
 		} finally {
+			if (tempFile) {
+				try {
+					if (tempFile.exists) {
+						tempFile.delete()
+					}
+				} catch {
+					// 忽略临时文件清理失败
+				}
+			}
 			setIsSaving(false)
 		}
 	}, [currentIndex, pictures])
