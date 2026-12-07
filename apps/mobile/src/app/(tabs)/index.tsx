@@ -107,7 +107,8 @@ function SearchPageContent() {
 		(state) => state.settings.enableFloatingTabBar ?? false,
 	)
 	const contentBottomPadding =
-		(haveTrack ? 86 : 24) + (enableFloatingTabBar ? bottomTabBarHeight : 0)
+		(haveTrack ? 86 : 24) +
+		(enableFloatingTabBar || Platform.OS === 'ios' ? bottomTabBarHeight : 0)
 	const { resolvedSharedPayloads, isResolving, clearSharedPayloads } =
 		useIncomingShare()
 	const { markInteractive } = useObserve()

@@ -1,3 +1,5 @@
+import { NativeLiquidGlassView } from '@bbplayer/orpheus'
+import Color from 'color'
 import {
 	cloneElement,
 	forwardRef,
@@ -28,6 +30,15 @@ import {
 	Text,
 	useTheme,
 } from 'react-native-paper'
+import Animated, {
+	Easing,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+	withTiming,
+} from 'react-native-reanimated'
+
+import useAppStore from '@/hooks/stores/useAppStore'
 
 import { resolveSfSymbolToMdi } from './sfSymbols'
 
@@ -96,6 +107,7 @@ const MENU_MIN_WIDTH = 200
 const MENU_MAX_WIDTH = 280
 const MENU_ITEM_HEIGHT = 46
 const SCREEN_MARGIN = 12
+const MENU_RADIUS = 18
 
 export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 	function MenuView(
@@ -107,11 +119,22 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			shouldOpenOnLongPress = false,
 			title,
 			style,
+			themeVariant,
 			children,
 		},
 		ref,
 	) {
-		const { colors } = useTheme()
+		const theme = useTheme()
+		const { colors } = theme
+		const pureWhiteBackground = useAppStore(
+			(state) => state.settings.pureWhiteBackground,
+		)
+		const isDark =
+			themeVariant === 'dark'
+				? true
+				: themeVariant === 'light'
+					? false
+					: theme.dark
 		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
 		const anchorRef = useRef<View>(null)
 		const pendingActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -122,6 +145,37 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		const [submenuStack, setSubmenuStack] = useState<
 			{ title?: string; actions: MenuAction[] }[]
 		>([])
+
+		const menuScale = useSharedValue(0.9)
+		const menuOpacity = useSharedValue(0)
+
+		useEffect(() => {
+			if (visible) {
+				menuScale.set(0.9)
+				menuOpacity.set(0)
+				menuScale.set(
+					withSpring(1, {
+						damping: 24,
+						stiffness: 340,
+						mass: 0.78,
+					}),
+				)
+				menuOpacity.set(
+					withTiming(1, {
+						duration: 140,
+						easing: Easing.out(Easing.cubic),
+					}),
+				)
+			} else {
+				menuScale.set(0.9)
+				menuOpacity.set(0)
+			}
+		}, [visible, menuOpacity, menuScale])
+
+		const menuAnimatedStyle = useAnimatedStyle(() => ({
+			opacity: menuOpacity.value,
+			transform: [{ scale: menuScale.value }],
+		}))
 
 		useEffect(
 			() => () => {
@@ -324,6 +378,144 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			</Pressable>
 		)
 
+		const menuTintColor = isDark
+			? Color(colors.elevation.level3).alpha(0.56).rgb().string()
+			: Color(colors.elevation.level1).alpha(0.62).rgb().string()
+		const dividerColor = isDark
+			? 'rgba(255, 255, 255, 0.12)'
+			: 'rgba(0, 0, 0, 0.08)'
+		const pressedBgColor = isDark
+			? 'rgba(255, 255, 255, 0.12)'
+			: 'rgba(0, 0, 0, 0.07)'
+
+		const menuInnerContent = (
+			<>
+				{submenuStack.length > 0 ? (
+					<>
+						<Pressable
+							onPress={() => setSubmenuStack((prev) => prev.slice(0, -1))}
+							style={styles.headerRow}
+						>
+							<Text
+								variant='labelMedium'
+								style={{ color: colors.primary }}
+								numberOfLines={1}
+							>
+								‹ {currentLevel.title || '返回'}
+							</Text>
+						</Pressable>
+						<Divider style={{ backgroundColor: dividerColor }} />
+					</>
+				) : currentLevel.title ? (
+					<>
+						<View style={styles.headerRow}>
+							<Text
+								variant='labelMedium'
+								style={{ color: colors.onSurfaceVariant }}
+								numberOfLines={1}
+							>
+								{currentLevel.title}
+							</Text>
+						</View>
+						<Divider style={{ backgroundColor: dividerColor }} />
+					</>
+				) : null}
+				<ScrollView bounces={false}>
+					{flattenedRows.map((row) => {
+						if (row.kind === 'divider') {
+							return (
+								<Divider
+									key={row.key}
+									style={{
+										backgroundColor: dividerColor,
+										marginHorizontal: 10,
+									}}
+								/>
+							)
+						}
+						const { action } = row
+						const isDisabled = Boolean(action.attributes?.disabled)
+						const isDestructive = Boolean(action.attributes?.destructive)
+						const isChecked = action.state === 'on'
+						const hasSubmenu = Boolean(
+							action.subactions &&
+							action.subactions.length > 0 &&
+							!action.displayInline,
+						)
+						const iconName = resolveSfSymbolToMdi(action.image)
+						const textColor = isDisabled
+							? colors.onSurfaceDisabled
+							: isDestructive
+								? colors.error
+								: (action.titleColor ?? colors.onSurface)
+						const iconColor = isDisabled
+							? colors.onSurfaceDisabled
+							: isDestructive
+								? colors.error
+								: (action.imageColor ?? textColor)
+
+						return (
+							<Fragment key={row.key}>
+								<Pressable
+									disabled={isDisabled}
+									onPress={() => handleActionPress(action)}
+									style={({ pressed }) => [
+										styles.menuItem,
+										pressed && {
+											backgroundColor: pressedBgColor,
+										},
+									]}
+								>
+									{isChecked ? (
+										<View style={styles.leadingIcon}>
+											<PaperIcon
+												source='check'
+												size={18}
+												color={colors.primary}
+											/>
+										</View>
+									) : iconName ? (
+										<View style={styles.leadingIcon}>
+											<PaperIcon
+												source={iconName}
+												size={18}
+												color={iconColor}
+											/>
+										</View>
+									) : null}
+									<View style={styles.menuItemTextContainer}>
+										<Text
+											variant='bodyMedium'
+											style={{ color: textColor }}
+											numberOfLines={1}
+										>
+											{action.title}
+										</Text>
+										{action.subtitle ? (
+											<Text
+												variant='bodySmall'
+												style={{ color: colors.onSurfaceVariant }}
+												numberOfLines={1}
+											>
+												{action.subtitle}
+											</Text>
+										) : null}
+									</View>
+									{hasSubmenu ? (
+										<PaperIcon
+											source='chevron-right'
+											size={18}
+											color={colors.onSurfaceVariant}
+										/>
+									) : null}
+								</Pressable>
+							</Fragment>
+						)
+					})}
+				</ScrollView>
+			</>
+		)
+
 		return (
 			<View
 				ref={anchorRef}
@@ -335,7 +527,8 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 					<Modal
 						transparent
 						visible={visible}
-						animationType='fade'
+						presentationStyle='overFullScreen'
+						animationType='none'
 						statusBarTranslucent
 						onRequestClose={closeMenu}
 					>
@@ -344,139 +537,47 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 								style={StyleSheet.absoluteFill}
 								onPress={closeMenu}
 							/>
-							<Surface
-								elevation={4}
+							<Animated.View
 								style={[
-									styles.menuCard,
+									styles.menuPositioner,
 									{
 										width: menuWidth,
 										minWidth: MENU_MIN_WIDTH,
 										maxHeight: screenHeight - SCREEN_MARGIN * 4,
-										backgroundColor: colors.elevation.level3,
 									},
 									positionStyle,
+									menuAnimatedStyle,
 								]}
 							>
-								{submenuStack.length > 0 ? (
-									<>
-										<Pressable
-											onPress={() =>
-												setSubmenuStack((prev) => prev.slice(0, -1))
-											}
-											style={styles.headerRow}
-										>
-											<Text
-												variant='labelMedium'
-												style={{ color: colors.primary }}
-												numberOfLines={1}
-											>
-												‹ {currentLevel.title || '返回'}
-											</Text>
-										</Pressable>
-										<Divider />
-									</>
-								) : currentLevel.title ? (
-									<>
-										<View style={styles.headerRow}>
-											<Text
-												variant='labelMedium'
-												style={{ color: colors.onSurfaceVariant }}
-												numberOfLines={1}
-											>
-												{currentLevel.title}
-											</Text>
-										</View>
-										<Divider />
-									</>
-								) : null}
-								<ScrollView bounces={false}>
-									{flattenedRows.map((row) => {
-										if (row.kind === 'divider') {
-											return <Divider key={row.key} />
-										}
-										const { action } = row
-										const isDisabled = Boolean(action.attributes?.disabled)
-										const isDestructive = Boolean(
-											action.attributes?.destructive,
-										)
-										const isChecked = action.state === 'on'
-										const hasSubmenu = Boolean(
-											action.subactions &&
-											action.subactions.length > 0 &&
-											!action.displayInline,
-										)
-										const iconName = resolveSfSymbolToMdi(action.image)
-										const textColor = isDisabled
-											? colors.onSurfaceDisabled
-											: isDestructive
-												? colors.error
-												: (action.titleColor ?? colors.onSurface)
-										const iconColor = isDisabled
-											? colors.onSurfaceDisabled
-											: isDestructive
-												? colors.error
-												: (action.imageColor ?? textColor)
-
-										return (
-											<Fragment key={row.key}>
-												<Pressable
-													disabled={isDisabled}
-													onPress={() => handleActionPress(action)}
-													style={({ pressed }) => [
-														styles.menuItem,
-														pressed && {
-															backgroundColor: colors.surfaceVariant,
-														},
-													]}
-												>
-													{isChecked ? (
-														<View style={styles.leadingIcon}>
-															<PaperIcon
-																source='check'
-																size={18}
-																color={colors.primary}
-															/>
-														</View>
-													) : iconName ? (
-														<View style={styles.leadingIcon}>
-															<PaperIcon
-																source={iconName}
-																size={18}
-																color={iconColor}
-															/>
-														</View>
-													) : null}
-													<View style={styles.menuItemTextContainer}>
-														<Text
-															variant='bodyMedium'
-															style={{ color: textColor }}
-															numberOfLines={1}
-														>
-															{action.title}
-														</Text>
-														{action.subtitle ? (
-															<Text
-																variant='bodySmall'
-																style={{ color: colors.onSurfaceVariant }}
-																numberOfLines={1}
-															>
-																{action.subtitle}
-															</Text>
-														) : null}
-													</View>
-													{hasSubmenu ? (
-														<PaperIcon
-															source='chevron-right'
-															size={18}
-															color={colors.onSurfaceVariant}
-														/>
-													) : null}
-												</Pressable>
-											</Fragment>
-										)
-									})}
-								</ScrollView>
-							</Surface>
+								{pureWhiteBackground ? (
+									<Surface
+										elevation={4}
+										style={[
+											styles.menuSurface,
+											{
+												backgroundColor: colors.background,
+												borderWidth: 1,
+												borderColor: colors.outlineVariant,
+											},
+										]}
+									>
+										{menuInnerContent}
+									</Surface>
+								) : (
+									<NativeLiquidGlassView
+										glassStyle='menu'
+										cornerRadius={MENU_RADIUS}
+										isDark={isDark}
+										blurRadius={12}
+										tintColor={menuTintColor}
+										refractionEnabled
+										shadowEnabled
+										style={styles.menuGlass}
+									>
+										<View style={styles.menuInner}>{menuInnerContent}</View>
+									</NativeLiquidGlassView>
+								)}
+							</Animated.View>
 						</View>
 					</Modal>
 				) : null}
@@ -490,13 +591,21 @@ export default MenuView
 const styles = StyleSheet.create({
 	modalRoot: {
 		flex: 1,
-		backgroundColor: 'rgba(0, 0, 0, 0.18)',
+		backgroundColor: 'rgba(0, 0, 0, 0.06)',
 	},
-	menuCard: {
+	menuPositioner: {
 		position: 'absolute',
-		borderRadius: 14,
+	},
+	menuSurface: {
+		borderRadius: MENU_RADIUS,
 		overflow: 'hidden',
-		paddingVertical: 4,
+		paddingVertical: 6,
+	},
+	menuGlass: {
+		borderRadius: MENU_RADIUS,
+	},
+	menuInner: {
+		paddingVertical: 6,
 	},
 	headerRow: {
 		paddingHorizontal: 14,
@@ -505,7 +614,9 @@ const styles = StyleSheet.create({
 	menuItem: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		paddingHorizontal: 14,
+		marginHorizontal: 6,
+		paddingHorizontal: 10,
+		borderRadius: 12,
 		minHeight: MENU_ITEM_HEIGHT,
 		paddingVertical: 8,
 	},

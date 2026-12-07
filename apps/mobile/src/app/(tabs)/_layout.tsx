@@ -18,6 +18,7 @@ import { AppState, Platform, useColorScheme } from 'react-native'
 import { useTheme } from 'react-native-paper'
 
 import { FloatingTabBar } from '@/components/navigation/FloatingTabBar'
+import { LiquidGlassTabBar } from '@/components/navigation/LiquidGlassTabBar'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
@@ -207,6 +208,11 @@ export default function TabLayout() {
 		(props: BottomTabBarProps) => <FloatingTabBar {...props} />,
 		[],
 	)
+	const renderDefaultLiquidGlassTabBar = useCallback(
+		(props: BottomTabBarProps) => <LiquidGlassTabBar {...props} />,
+		[],
+	)
+	const useCustomOverlayTabBar = enableFloatingTabBar || Platform.OS === 'ios'
 
 	return (
 		<Tabs
@@ -228,8 +234,14 @@ export default function TabLayout() {
 					: themes.secondaryContainer
 			}
 			tabBarStyle={{ backgroundColor: themes.elevation.level1 }}
-			floatingTabBar={enableFloatingTabBar}
-			tabBar={enableFloatingTabBar ? renderFloatingTabBar : undefined}
+			floatingTabBar={useCustomOverlayTabBar}
+			tabBar={
+				enableFloatingTabBar
+					? renderFloatingTabBar
+					: Platform.OS === 'ios'
+						? renderDefaultLiquidGlassTabBar
+						: undefined
+			}
 			initialRouteName='index'
 		>
 			<Tabs.Screen

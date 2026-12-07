@@ -37,3 +37,10 @@ export {
 	type NativeLyricsViewProps,
 	type PlayerKeyboardShortcutAction,
 } from './AppleLyricsView'
+
+export {
+	isNativeLiquidGlassSupported,
+	NativeLiquidGlassView,
+	type LiquidGlassStyle,
+	type NativeLiquidGlassViewProps,
+} from './LiquidGlassView'

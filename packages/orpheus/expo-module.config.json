@@ -4,6 +4,10 @@
 		"modules": ["expo.modules.orpheus.ExpoOrpheusModule"]
 	},
 	"ios": {
-		"modules": ["ExpoOrpheusModule", "BBPlayerLyricsViewModule"]
+		"modules": [
+			"ExpoOrpheusModule",
+			"BBPlayerLyricsViewModule",
+			"BBPlayerLiquidGlassModule"
+		]
 	}
 }
