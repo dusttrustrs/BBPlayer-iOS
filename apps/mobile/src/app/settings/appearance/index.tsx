@@ -312,7 +312,7 @@ export default function AppearanceSettingsPage() {
 				<SettingsSectionTitle title='主题装扮' />
 				<ThemeSection disabled={pureWhiteBackground} />
 
-				<SettingsSectionTitle title='字体' />
+				<SettingsSectionTitle title='个性字体' />
 				<Text
 					variant='bodySmall'
 					style={{ color: colors.onSurfaceVariant, marginTop: 12 }}

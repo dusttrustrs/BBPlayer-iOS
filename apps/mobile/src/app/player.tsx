@@ -188,8 +188,26 @@ export default function PlayerPage() {
 		AppState.currentState === 'active',
 	)
 	const [isPreventingBack, setIsPreventingBack] = useState(true)
+	const [menuVisible, setMenuVisible] = useState(false)
+	const commentImageViewerVisible = useCommentImageViewerStore(
+		(state) => state.visible,
+	)
+	const commentsOpen = usePlayerCommentsStore((state) => state.isOpen)
+	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
+	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
 
 	const [index, setIndex] = useState(0)
+	const hasPlayerOverlayOrLyrics =
+		commentImageViewerVisible ||
+		menuVisible ||
+		commentsOpen ||
+		chaptersOpen ||
+		queueOpen ||
+		(!enableSplitPlayerLayout && index === 1)
+	const shouldPreventBack =
+		Platform.OS === 'ios'
+			? isPreventingBack && hasPlayerOverlayOrLyrics
+			: isPreventingBack
 	const suppressDesktopLyrics =
 		isFocused && isForeground && (enableSplitPlayerLayout || index === 1)
 
@@ -211,7 +229,14 @@ export default function PlayerPage() {
 		}
 	}, [])
 
+	const forceDismissPendingRef = useRef(false)
 	const dismissPlayer = () => {
+		if (!shouldPreventBack || !isPreventingBack) {
+			if (router.canGoBack()) {
+				router.back()
+			}
+			return
+		}
 		forceDismissPendingRef.current = true
 		setIsPreventingBack(false)
 	}
@@ -255,7 +280,6 @@ export default function PlayerPage() {
 		dismissPlayer()
 	}
 
-	const forceDismissPendingRef = useRef(false)
 	const forceDismissPlayer = useCallback(() => {
 		const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
 		if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
@@ -271,9 +295,15 @@ export default function PlayerPage() {
 			void usePlayerQueueSheetStore.getState().close()
 		}
 		setMenuVisible(false)
+		if (!shouldPreventBack || !isPreventingBack) {
+			if (router.canGoBack()) {
+				router.back()
+			}
+			return
+		}
 		forceDismissPendingRef.current = true
 		setIsPreventingBack(false)
-	}, [])
+	}, [isPreventingBack, shouldPreventBack])
 
 	useEffect(() => {
 		const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -318,7 +348,6 @@ export default function PlayerPage() {
 		}
 	})
 
-	const [menuVisible, setMenuVisible] = useState(false)
 	const [externalOpenOffsetSignal, setExternalOpenOffsetSignal] = useState(0)
 	const [externalTrackSwitchSignal, setExternalTrackSwitchSignal] =
 		useState<TrackSwitchRequest | null>(null)
@@ -433,37 +462,41 @@ export default function PlayerPage() {
 		}
 	}, [colorScheme])
 
-	usePreventRemove(isPreventingBack, () => {
-		if (useCommentImageViewerStore.getState().visible) {
-			useCommentImageViewerStore.getState().close()
-			return
-		}
+	usePreventRemove(
+		shouldPreventBack,
+		() => {
+			if (useCommentImageViewerStore.getState().visible) {
+				useCommentImageViewerStore.getState().close()
+				return
+			}
 
-		if (menuVisible) {
-			setMenuVisible(false)
-			return
-		}
+			if (menuVisible) {
+				setMenuVisible(false)
+				return
+			}
 
-		if (usePlayerCommentsStore.getState().isOpen) {
-			usePlayerCommentsStore.getState().close()
-			return
-		}
+			if (usePlayerCommentsStore.getState().isOpen) {
+				usePlayerCommentsStore.getState().close()
+				return
+			}
 
-		if (usePlayerChaptersSheetStore.getState().isOpen) {
-			void usePlayerChaptersSheetStore.getState().close()
-			return
-		}
+			if (usePlayerChaptersSheetStore.getState().isOpen) {
+				void usePlayerChaptersSheetStore.getState().close()
+				return
+			}
 
-		if (usePlayerQueueSheetStore.getState().isOpen) {
-			void usePlayerQueueSheetStore.getState().close()
-			return
-		}
-		if (!enableSplitPlayerLayout && index === 1) {
-			pagerRef.current?.setPage(0)
-			return
-		}
-		handleDismiss()
-	})
+			if (usePlayerQueueSheetStore.getState().isOpen) {
+				void usePlayerQueueSheetStore.getState().close()
+				return
+			}
+			if (!enableSplitPlayerLayout && index === 1) {
+				pagerRef.current?.setPage(0)
+				return
+			}
+			handleDismiss()
+		},
+		{ disableIosSwipeBack: true },
+	)
 
 	useEffect(() => {
 		if (!isPreventingBack && forceDismissPendingRef.current) {

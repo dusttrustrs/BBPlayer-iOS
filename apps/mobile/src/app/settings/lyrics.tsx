@@ -480,7 +480,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							{`当前：${lyricControlModeLabel}。隐藏后仅将歌词控制按钮设为透明，点击原位置仍可展开`}
+							{`当前：${lyricControlModeLabel}。隐藏后仅将按钮设为透明，点击原位置仍可展开；在「保持显示」与「永不显示」模式下长按按钮可快捷切换`}
 						</Text>
 					</View>
 					<MenuView {...lyricControlModeMenu}>

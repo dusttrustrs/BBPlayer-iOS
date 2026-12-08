@@ -135,6 +135,10 @@ function ShakeProfiler() {
 
 export default function AppProviders({ children }: { children: ReactNode }) {
 	const colorScheme = useColorScheme()
+	const themeColor = useAppStore((state) => state.settings.themeColor)
+	const adaptiveBackground = useAppStore(
+		(state) => state.settings.adaptiveBackground,
+	)
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
@@ -169,25 +173,34 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 		const resolvedPaperFonts = activeCustomFontFamily
 			? applyCustomFontFamily(basePaperFonts, activeCustomFontFamily)
 			: basePaperFonts
+		const resolvedColors = pureWhiteBackground
+			? buildPureWhitePaperColors(themeColor)
+			: buildMaterial3PaperColors(colorScheme, themeColor, adaptiveBackground)
 
 		return pureWhiteBackground
 			? {
 					...MD3LightTheme,
 					fonts: resolvedPaperFonts,
-					colors: buildPureWhitePaperColors(),
+					colors: resolvedColors,
 				}
 			: colorScheme === 'dark'
 				? {
 						...MD3DarkTheme,
 						fonts: resolvedPaperFonts,
-						colors: buildMaterial3PaperColors(colorScheme),
+						colors: resolvedColors,
 					}
 				: {
 						...MD3LightTheme,
 						fonts: resolvedPaperFonts,
-						colors: buildMaterial3PaperColors(colorScheme),
+						colors: resolvedColors,
 					}
-	}, [colorScheme, pureWhiteBackground, activeCustomFontFamily])
+	}, [
+		colorScheme,
+		pureWhiteBackground,
+		themeColor,
+		adaptiveBackground,
+		activeCustomFontFamily,
+	])
 
 	const navigationTheme = useMemo(() => {
 		const isDark = !pureWhiteBackground && colorScheme === 'dark'
@@ -229,7 +242,12 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 							/>
 						)}
 					>
-						<GestureHandlerRootView style={styles.container}>
+						<GestureHandlerRootView
+							style={[
+								styles.container,
+								{ backgroundColor: paperTheme.colors.background },
+							]}
+						>
 							<QueryClientProvider client={queryClient}>
 								<NavigationThemeProvider value={navigationTheme}>
 									<PaperProvider theme={paperTheme}>

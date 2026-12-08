@@ -229,25 +229,31 @@ const ExternalPlaylistSyncPageInner = () => {
 	const [isExiting, setIsExiting] = useState(false)
 
 	const hasResults = Object.keys(results).length > 0 && !isExiting
-	usePreventRemove(hasResults, () => {
-		openModal('Alert', {
-			title: '确定要退出吗？',
-			message:
-				'当前匹配结果已临时保存，下次进入这个歌单可以继续匹配。匹配完成后仍需要手动保存到本地歌单。',
-			buttons: [
-				{
-					text: '取消',
-				},
-				{
-					text: '退出',
-					onPress: () => {
-						setIsExiting(true)
-						useModalStore.getState().doAfterModalHostClosed(() => router.back())
+	usePreventRemove(
+		hasResults,
+		() => {
+			openModal('Alert', {
+				title: '确定要退出吗？',
+				message:
+					'当前匹配结果已临时保存，下次进入这个歌单可以继续匹配。匹配完成后仍需要手动保存到本地歌单。',
+				buttons: [
+					{
+						text: '取消',
 					},
-				},
-			],
-		})
-	})
+					{
+						text: '退出',
+						onPress: () => {
+							setIsExiting(true)
+							useModalStore
+								.getState()
+								.doAfterModalHostClosed(() => router.back())
+						},
+					},
+				],
+			})
+		},
+		{ disableIosSwipeBack: true },
+	)
 
 	const handleSave = async () => {
 		if (!data?.playlist || !data?.tracks || !results) return

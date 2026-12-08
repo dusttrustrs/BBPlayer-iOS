@@ -362,12 +362,16 @@ export function LocalTrackList({
 		],
 	)
 
-	usePreventRemove(menuState.visible, () => {
-		setMenuState({ visible: false, track: null, downloadState: undefined })
-		sheetRef.current?.dismiss().catch(() => {
-			// ignore error
-		})
-	})
+	usePreventRemove(
+		menuState.visible,
+		() => {
+			setMenuState({ visible: false, track: null, downloadState: undefined })
+			sheetRef.current?.dismiss().catch(() => {
+				// ignore error
+			})
+		},
+		{ disableIosSwipeBack: true },
+	)
 
 	return (
 		<>
