@@ -11,11 +11,14 @@ import {
 import { Icon, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
+	Easing,
 	FadeInDown,
 	FadeOutDown,
 	LinearTransition,
 	useAnimatedStyle,
 	useSharedValue,
+	withSequence,
+	withSpring,
 	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -95,8 +98,23 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	const lyricControlButtonMode = useAppStore(
 		(state) => state.settings.lyricControlButtonMode ?? 'always',
 	)
+	const setSettings = useAppStore((state) => state.setSettings)
 	const fabOpacity = useSharedValue(lyricControlButtonMode === 'never' ? 0 : 1)
+	const fabScale = useSharedValue(1)
 	const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const longPressTriggeredRef = useRef(false)
+	const lastLongPressToggleRef = useRef<'always' | 'never' | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (autoHideTimerRef.current !== null) {
+				clearTimeout(autoHideTimerRef.current)
+				autoHideTimerRef.current = null
+			}
+			cancelAnimation(fabOpacity)
+			cancelAnimation(fabScale)
+		}
+	}, [fabOpacity, fabScale])
 
 	useEffect(() => {
 		if (autoHideTimerRef.current !== null) {
@@ -104,15 +122,50 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 			autoHideTimerRef.current = null
 		}
 
+		const triggeredByLongPress =
+			lastLongPressToggleRef.current === lyricControlButtonMode
+		lastLongPressToggleRef.current = null
+
 		if (lyricControlButtonMode === 'always') {
-			fabOpacity.set(withTiming(1, { duration: 240 }))
+			if (triggeredByLongPress) {
+				fabScale.set(0.55)
+				fabScale.set(
+					withSequence(
+						withSpring(1.18, { damping: 13, stiffness: 360, mass: 0.7 }),
+						withSpring(1, { damping: 16, stiffness: 280, mass: 0.8 }),
+					),
+				)
+				fabOpacity.set(
+					withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) }),
+				)
+			} else {
+				fabScale.set(withTiming(1, { duration: 180 }))
+				fabOpacity.set(withTiming(1, { duration: 240 }))
+			}
 		} else if (lyricControlButtonMode === 'never') {
-			fabOpacity.set(
-				withTiming(expanded ? 1 : 0, {
-					duration: expanded ? 220 : 260,
-				}),
-			)
+			if (triggeredByLongPress && !expanded) {
+				fabScale.set(
+					withSequence(
+						withTiming(1.16, { duration: 90, easing: Easing.out(Easing.quad) }),
+						withTiming(0.55, {
+							duration: 220,
+							easing: Easing.in(Easing.cubic),
+						}),
+					),
+				)
+				fabOpacity.set(
+					withTiming(0, { duration: 260, easing: Easing.out(Easing.quad) }),
+				)
+			} else {
+				fabScale.set(withSpring(1, { damping: 18, stiffness: 320 }))
+				fabOpacity.set(
+					withTiming(expanded ? 1 : 0, {
+						duration: expanded ? 220 : 260,
+					}),
+				)
+			}
 		} else {
+			fabScale.set(withTiming(1, { duration: 180 }))
 			fabOpacity.set(withTiming(1, { duration: 220 }))
 			if (!expanded) {
 				autoHideTimerRef.current = setTimeout(() => {
@@ -127,15 +180,15 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 				clearTimeout(autoHideTimerRef.current)
 				autoHideTimerRef.current = null
 			}
-			cancelAnimation(fabOpacity)
 		}
-	}, [lyricControlButtonMode, expanded, track.uniqueKey, fabOpacity])
+	}, [lyricControlButtonMode, expanded, track.uniqueKey, fabOpacity, fabScale])
 
 	const fabVisualAnimatedStyle = useAnimatedStyle(
 		() => ({
 			opacity: fabOpacity.value,
+			transform: [{ scale: fabScale.value }],
 		}),
-		[fabOpacity],
+		[fabOpacity, fabScale],
 	)
 
 	const {
@@ -158,9 +211,25 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	}, [candidates, sourceFilter])
 
 	const handleToggleExpanded = useCallback(() => {
+		if (longPressTriggeredRef.current) {
+			longPressTriggeredRef.current = false
+			return
+		}
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 		setExpanded((prev) => !prev)
 	}, [])
+
+	const handleLongPress = useCallback(() => {
+		if (lyricControlButtonMode === 'auto-hide') return
+		longPressTriggeredRef.current = true
+		const nextMode = lyricControlButtonMode === 'never' ? 'always' : 'never'
+		lastLongPressToggleRef.current = nextMode
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+		if (nextMode === 'never') {
+			setExpanded(false)
+		}
+		setSettings({ lyricControlButtonMode: nextMode })
+	}, [lyricControlButtonMode, setSettings])
 
 	const handleClose = useCallback(() => {
 		setExpanded(false)
@@ -344,7 +413,7 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 						style={[styles.filterRow, isShortViewport && { paddingBottom: 6 }]}
 					>
 						{FILTER_OPTIONS.map((option) => {
-							const active = sourceFilter === option.key
+							const isFilterActive = sourceFilter === option.key
 							return (
 								<Pressable
 									key={option.key}
@@ -352,7 +421,7 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 									style={[
 										styles.filterChip,
 										{
-											backgroundColor: active
+											backgroundColor: isFilterActive
 												? colors.primaryContainer
 												: isDark
 													? 'rgba(255, 255, 255, 0.08)'
@@ -363,10 +432,10 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 									<Text
 										variant='labelSmall'
 										style={{
-											color: active
+											color: isFilterActive
 												? colors.onPrimaryContainer
 												: colors.onSurfaceVariant,
-											fontWeight: active ? '600' : '400',
+											fontWeight: isFilterActive ? '600' : '400',
 										}}
 									>
 										{option.label}
@@ -575,7 +644,14 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 
 			{/* 右下角圆形歌词源切换按钮 */}
 			<Pressable
+				onPressIn={() => {
+					longPressTriggeredRef.current = false
+				}}
 				onPress={handleToggleExpanded}
+				onLongPress={
+					lyricControlButtonMode === 'auto-hide' ? undefined : handleLongPress
+				}
+				delayLongPress={420}
 				style={({ pressed }) => [
 					styles.fab,
 					{

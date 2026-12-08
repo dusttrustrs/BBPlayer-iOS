@@ -153,9 +153,13 @@ export default function OnboardingPage() {
 		if (step < 2) goToStep(step + 1)
 	}, [step, goToStep])
 
-	usePreventRemove(!isClickFinalButton, () => {
-		if (step > 0) goToStep(step - 1)
-	})
+	usePreventRemove(
+		!isClickFinalButton,
+		() => {
+			if (step > 0) goToStep(step - 1)
+		},
+		{ disableIosSwipeBack: true },
+	)
 
 	const complete = useCallback(() => {
 		storage.set('first_open', false)
