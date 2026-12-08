@@ -1,4 +1,8 @@
-import { NativeLiquidGlassView } from '@bbplayer/orpheus'
+import {
+	measureViewInWindow,
+	NativeLiquidGlassView,
+	type LiquidGlassAnchorMeasurement,
+} from '@bbplayer/orpheus'
 import {
 	cloneElement,
 	forwardRef,
@@ -13,12 +17,14 @@ import {
 	type ReactNode,
 } from 'react'
 import {
+	findNodeHandle,
 	Modal,
 	Pressable,
 	ScrollView,
 	StyleSheet,
 	useWindowDimensions,
 	View,
+	type LayoutChangeEvent,
 	type StyleProp,
 	type ViewStyle,
 } from 'react-native'
@@ -98,7 +104,17 @@ type AnchorRect = {
 	y: number
 	width: number
 	height: number
-}
+} & Partial<
+	Pick<
+		LiquidGlassAnchorMeasurement,
+		| 'boundsX'
+		| 'boundsY'
+		| 'boundsWidth'
+		| 'boundsHeight'
+		| 'windowWidth'
+		| 'windowHeight'
+	>
+>
 
 type TriggerElementProps = {
 	onPress?: (...args: unknown[]) => void
@@ -111,6 +127,173 @@ const MENU_MAX_WIDTH = 280
 const MENU_ITEM_HEIGHT = 46
 const SCREEN_MARGIN = 12
 const MENU_RADIUS = 18
+
+type FlattenedMenuRow =
+	| { kind: 'action'; action: MenuAction; key: string }
+	| { kind: 'divider'; key: string }
+
+function flattenMenuRows(visibleActions: MenuAction[]): FlattenedMenuRow[] {
+	const rows: FlattenedMenuRow[] = []
+
+	visibleActions.forEach((action, index) => {
+		if (
+			action.displayInline &&
+			action.subactions &&
+			action.subactions.length > 0
+		) {
+			if (rows.length > 0) {
+				rows.push({ kind: 'divider', key: `div-before-${index}` })
+			}
+			action.subactions
+				.filter((sub) => !sub.attributes?.hidden)
+				.forEach((sub, subIdx) => {
+					rows.push({
+						kind: 'action',
+						action: sub,
+						key: `${sub.id ?? sub.title}-${index}-${subIdx}`,
+					})
+				})
+			if (index < visibleActions.length - 1) {
+				rows.push({ kind: 'divider', key: `div-after-${index}` })
+			}
+		} else {
+			rows.push({
+				kind: 'action',
+				action,
+				key: `${action.id ?? action.title}-${index}`,
+			})
+		}
+	})
+
+	return rows
+}
+
+function estimateMenuHeight(
+	hasHeader: boolean,
+	rowCount: number,
+	maxHeight: number,
+): number {
+	return Math.min(
+		maxHeight,
+		(hasHeader ? 40 : 0) + rowCount * MENU_ITEM_HEIGHT + 16,
+	)
+}
+
+function computeMenuLayout(
+	anchorRect: AnchorRect | null,
+	hasHeader: boolean,
+	rowCount: number,
+	screenWidth: number,
+	screenHeight: number,
+	measuredHeight: number | null,
+) {
+	const container =
+		anchorRect &&
+		typeof anchorRect.boundsX === 'number' &&
+		Number.isFinite(anchorRect.boundsX) &&
+		typeof anchorRect.boundsY === 'number' &&
+		Number.isFinite(anchorRect.boundsY) &&
+		typeof anchorRect.boundsWidth === 'number' &&
+		Number.isFinite(anchorRect.boundsWidth) &&
+		anchorRect.boundsWidth > 0 &&
+		typeof anchorRect.boundsHeight === 'number' &&
+		Number.isFinite(anchorRect.boundsHeight) &&
+		anchorRect.boundsHeight > 0
+			? {
+					x: anchorRect.boundsX,
+					y: anchorRect.boundsY,
+					width: anchorRect.boundsWidth,
+					height: anchorRect.boundsHeight,
+				}
+			: {
+					x: 0,
+					y: 0,
+					width: screenWidth,
+					height: screenHeight,
+				}
+
+	const containerMargin = SCREEN_MARGIN
+	const containerLeft = container.x
+	const containerTop = container.y
+	const containerRight = container.x + container.width
+	const containerBottom = container.y + container.height
+
+	const effectiveMenuWidth = Math.min(
+		MENU_MAX_WIDTH,
+		Math.max(MENU_MIN_WIDTH, container.width - containerMargin * 2),
+	)
+	const effectiveMaxHeight = Math.max(
+		120,
+		container.height - containerMargin * 2,
+	)
+	const estimatedHeight = estimateMenuHeight(
+		hasHeader,
+		rowCount,
+		effectiveMaxHeight,
+	)
+	const originHeight = Math.min(
+		effectiveMaxHeight,
+		measuredHeight ?? estimatedHeight,
+	)
+
+	if (!anchorRect) {
+		const top = Math.max(
+			containerTop + containerMargin,
+			containerTop + (container.height - estimatedHeight) / 2,
+		)
+		const left = Math.max(
+			containerLeft + containerMargin,
+			containerLeft + (container.width - effectiveMenuWidth) / 2,
+		)
+		return {
+			top,
+			left,
+			width: effectiveMenuWidth,
+			maxHeight: effectiveMaxHeight,
+			dx: 0,
+			dy: 0,
+		}
+	}
+
+	let left = anchorRect.x + anchorRect.width - effectiveMenuWidth
+	if (left < containerLeft + containerMargin) {
+		left = anchorRect.x
+	}
+	left = Math.max(
+		containerLeft + containerMargin,
+		Math.min(left, containerRight - effectiveMenuWidth - containerMargin),
+	)
+
+	let top = anchorRect.y + anchorRect.height + 6
+	if (top + estimatedHeight > containerBottom - containerMargin) {
+		const aboveTop = anchorRect.y - estimatedHeight - 6
+		if (aboveTop >= containerTop + containerMargin) {
+			top = aboveTop
+		} else {
+			top = Math.max(
+				containerTop + containerMargin,
+				containerBottom - estimatedHeight - containerMargin,
+			)
+		}
+	}
+	top = Math.max(containerTop + containerMargin, top)
+
+	const anchorCenterX = anchorRect.x + anchorRect.width / 2
+	const anchorCenterY = anchorRect.y + anchorRect.height / 2
+	const menuCenterX = left + effectiveMenuWidth / 2
+	const menuCenterY = top + originHeight / 2
+	const dx = anchorCenterX - menuCenterX
+	const dy = anchorCenterY - menuCenterY
+
+	return {
+		top,
+		left,
+		width: effectiveMenuWidth,
+		maxHeight: effectiveMaxHeight,
+		dx,
+		dy,
+	}
+}
 
 export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 	function MenuView(
@@ -139,6 +322,10 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 					? false
 					: theme.dark
 		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
+		const layoutContextRef = useRef({ screenWidth, screenHeight, title })
+		useEffect(() => {
+			layoutContextRef.current = { screenWidth, screenHeight, title }
+		}, [screenWidth, screenHeight, title])
 		const anchorRef = useRef<View>(null)
 		const pendingActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
 			null,
@@ -155,6 +342,9 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		const [openSeq, setOpenSeq] = useState(0)
 		const [isClosing, setIsClosing] = useState(false)
 		const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null)
+		const [measuredMenuHeight, setMeasuredMenuHeight] = useState<number | null>(
+			null,
+		)
 		const [submenuStack, setSubmenuStack] = useState<
 			{ title?: string; actions: MenuAction[] }[]
 		>([])
@@ -170,12 +360,13 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 
 		const menuAnimatedStyle = useAnimatedStyle(() => {
 			const p = progress.value
-			const scale = interpolate(p, [0, 1], [0.18, 1]) * submenuPulse.value
-			const tx = originOffsetX.value * (1 - scale)
-			const ty = originOffsetY.value * (1 - scale)
+			const scale = interpolate(p, [0, 1], [0.08, 1]) * submenuPulse.value
+			const t = 1 - p
+			const tx = originOffsetX.value * t
+			const ty = originOffsetY.value * t
 			const opacity = interpolate(
 				p,
-				[0, 0.28, 1],
+				[0, 0.22, 1],
 				[0, 1, 1],
 				Extrapolation.CLAMP,
 			)
@@ -231,6 +422,7 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			isMountedRef.current = false
 			setIsClosing(false)
 			setMounted(false)
+			setMeasuredMenuHeight(null)
 			setSubmenuStack([])
 			onCloseMenu?.()
 
@@ -321,7 +513,27 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				cancelAnimation(progress)
 				progress.set(0)
 				submenuPulse.set(1)
+				const topLevelVisible = (actions ?? []).filter(
+					(action) => !action.attributes?.hidden,
+				)
+				const topLevelRows = flattenMenuRows(topLevelVisible)
+				const {
+					screenWidth: currentScreenWidth,
+					screenHeight: currentScreenHeight,
+					title: currentTitle,
+				} = layoutContextRef.current
+				const initialLayout = computeMenuLayout(
+					rect,
+					Boolean(currentTitle),
+					topLevelRows.length,
+					currentScreenWidth,
+					currentScreenHeight,
+					null,
+				)
+				originOffsetX.set(initialLayout.dx)
+				originOffsetY.set(initialLayout.dy)
 				isMountedRef.current = true
+				setMeasuredMenuHeight(null)
 				setAnchorRect(rect)
 				setSubmenuStack([])
 				onOpenMenu?.()
@@ -330,26 +542,56 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			}
 
 			const node = anchorRef.current
-			if (node && typeof node.measureInWindow === 'function') {
-				node.measureInWindow((x, y, width, height) => {
+			const finishWithFallback = () => {
+				if (cancelled) return
+				if (node && typeof node.measureInWindow === 'function') {
+					node.measureInWindow((x, y, width, height) => {
+						if (
+							Number.isFinite(x) &&
+							Number.isFinite(y) &&
+							(width > 0 || height > 0)
+						) {
+							startPresent({ x, y, width, height })
+						} else {
+							startPresent(null)
+						}
+					})
+				} else {
+					startPresent(null)
+				}
+			}
+
+			const nodeTag = node ? findNodeHandle(node) : null
+			if (typeof nodeTag === 'number') {
+				void measureViewInWindow(nodeTag).then((nativeRect) => {
+					if (cancelled) return
 					if (
-						Number.isFinite(x) &&
-						Number.isFinite(y) &&
-						(width > 0 || height > 0)
+						nativeRect &&
+						Number.isFinite(nativeRect.x) &&
+						Number.isFinite(nativeRect.y) &&
+						(nativeRect.width > 0 || nativeRect.height > 0)
 					) {
-						startPresent({ x, y, width, height })
+						startPresent(nativeRect)
 					} else {
-						startPresent(null)
+						finishWithFallback()
 					}
 				})
 			} else {
-				startPresent(null)
+				finishWithFallback()
 			}
 
 			return () => {
 				cancelled = true
 			}
-		}, [actions, onOpenMenu, openRequestSeq, progress, submenuPulse])
+		}, [
+			actions,
+			onOpenMenu,
+			openRequestSeq,
+			originOffsetX,
+			originOffsetY,
+			progress,
+			submenuPulse,
+		])
 
 		useImperativeHandle(
 			ref,
@@ -371,6 +613,7 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 					submenuPulse.set(
 						withSpring(1, { damping: 22, stiffness: 380, mass: 0.7 }),
 					)
+					setMeasuredMenuHeight(null)
 					setSubmenuStack((prev) => [
 						...prev,
 						{ title: action.title, actions: action.subactions ?? [] },
@@ -392,92 +635,40 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			[closeMenu, onPressAction, submenuPulse],
 		)
 
-		const flattenedRows = useMemo(() => {
-			const rows: (
-				| { kind: 'action'; action: MenuAction; key: string }
-				| { kind: 'divider'; key: string }
-			)[] = []
+		const handleMenuLayout = useCallback((event: LayoutChangeEvent) => {
+			if (isClosingRef.current) return
+			const nextHeight = event.nativeEvent.layout.height
+			if (!Number.isFinite(nextHeight) || nextHeight <= 0) return
+			setMeasuredMenuHeight((prev) =>
+				prev !== null && Math.abs(prev - nextHeight) <= 1 ? prev : nextHeight,
+			)
+		}, [])
 
-			visibleActions.forEach((action, index) => {
-				if (
-					action.displayInline &&
-					action.subactions &&
-					action.subactions.length > 0
-				) {
-					if (rows.length > 0) {
-						rows.push({ kind: 'divider', key: `div-before-${index}` })
-					}
-					action.subactions
-						.filter((sub) => !sub.attributes?.hidden)
-						.forEach((sub, subIdx) => {
-							rows.push({
-								kind: 'action',
-								action: sub,
-								key: `${sub.id ?? sub.title}-${index}-${subIdx}`,
-							})
-						})
-					if (index < visibleActions.length - 1) {
-						rows.push({ kind: 'divider', key: `div-after-${index}` })
-					}
-				} else {
-					rows.push({
-						kind: 'action',
-						action,
-						key: `${action.id ?? action.title}-${index}`,
-					})
-				}
-			})
-
-			return rows
-		}, [visibleActions])
-
-		const estimatedHeight = Math.min(
-			screenHeight - SCREEN_MARGIN * 4,
-			(currentLevel.title || submenuStack.length > 0 ? 40 : 0) +
-				flattenedRows.length * MENU_ITEM_HEIGHT +
-				16,
+		const flattenedRows = useMemo(
+			() => flattenMenuRows(visibleActions),
+			[visibleActions],
 		)
-		const menuWidth = Math.min(MENU_MAX_WIDTH, screenWidth - SCREEN_MARGIN * 2)
 
-		const menuLayout = useMemo(() => {
-			if (!anchorRect) {
-				const top = Math.max(
-					SCREEN_MARGIN,
-					(screenHeight - estimatedHeight) / 2,
-				)
-				const left = Math.max(SCREEN_MARGIN, (screenWidth - menuWidth) / 2)
-				return { top, left, dx: 0, dy: 0 }
-			}
-
-			let left = anchorRect.x + anchorRect.width - menuWidth
-			if (left < SCREEN_MARGIN) {
-				left = anchorRect.x
-			}
-			left = Math.max(
-				SCREEN_MARGIN,
-				Math.min(left, screenWidth - menuWidth - SCREEN_MARGIN),
-			)
-
-			let top = anchorRect.y + anchorRect.height + 6
-			if (top + estimatedHeight > screenHeight - SCREEN_MARGIN) {
-				top = Math.max(SCREEN_MARGIN, anchorRect.y - estimatedHeight - 6)
-			}
-
-			const anchorCenterX = anchorRect.x + anchorRect.width / 2
-			const anchorCenterY = anchorRect.y + anchorRect.height / 2
-			const menuCenterX = left + menuWidth / 2
-			const menuCenterY = top + estimatedHeight / 2
-			const dx = Math.max(
-				-menuWidth * 0.45,
-				Math.min(menuWidth * 0.45, anchorCenterX - menuCenterX),
-			)
-			const dy = Math.max(
-				-estimatedHeight * 0.48,
-				Math.min(estimatedHeight * 0.48, anchorCenterY - menuCenterY),
-			)
-
-			return { top, left, dx, dy }
-		}, [anchorRect, estimatedHeight, menuWidth, screenHeight, screenWidth])
+		const hasHeader = Boolean(currentLevel.title || submenuStack.length > 0)
+		const menuLayout = useMemo(
+			() =>
+				computeMenuLayout(
+					anchorRect,
+					hasHeader,
+					flattenedRows.length,
+					screenWidth,
+					screenHeight,
+					measuredMenuHeight,
+				),
+			[
+				anchorRect,
+				hasHeader,
+				flattenedRows.length,
+				screenWidth,
+				screenHeight,
+				measuredMenuHeight,
+			],
+		)
 
 		useEffect(() => {
 			originOffsetX.set(menuLayout.dx)
@@ -540,7 +731,10 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				{submenuStack.length > 0 ? (
 					<>
 						<Pressable
-							onPress={() => setSubmenuStack((prev) => prev.slice(0, -1))}
+							onPress={() => {
+								setMeasuredMenuHeight(null)
+								setSubmenuStack((prev) => prev.slice(0, -1))
+							}}
 							style={styles.headerRow}
 						>
 							<Text
@@ -692,12 +886,13 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 								onPress={handleDismissMenu}
 							/>
 							<Animated.View
+								onLayout={handleMenuLayout}
 								style={[
 									styles.menuPositioner,
 									{
-										width: menuWidth,
-										minWidth: MENU_MIN_WIDTH,
-										maxHeight: screenHeight - SCREEN_MARGIN * 4,
+										width: menuLayout.width,
+										minWidth: Math.min(MENU_MIN_WIDTH, menuLayout.width),
+										maxHeight: menuLayout.maxHeight,
 										top: menuLayout.top,
 										left: menuLayout.left,
 									},

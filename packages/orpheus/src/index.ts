@@ -43,7 +43,9 @@ export {
 
 export {
 	isNativeLiquidGlassSupported,
+	measureViewInWindow,
 	NativeLiquidGlassView,
+	type LiquidGlassAnchorMeasurement,
 	type LiquidGlassStyle,
 	type NativeLiquidGlassViewProps,
 } from './LiquidGlassView'

@@ -1,8 +1,21 @@
-import { requireNativeView } from 'expo'
+import { requireNativeModule, requireNativeView } from 'expo'
 import { createElement, type ComponentType, type ReactNode } from 'react'
 import { Platform, View, type ColorValue, type ViewProps } from 'react-native'
 
 export type LiquidGlassStyle = 'regular' | 'clear' | 'lens' | 'menu'
+
+export interface LiquidGlassAnchorMeasurement {
+	x: number
+	y: number
+	width: number
+	height: number
+	boundsX: number
+	boundsY: number
+	boundsWidth: number
+	boundsHeight: number
+	windowWidth: number
+	windowHeight: number
+}
 
 export interface NativeLiquidGlassViewProps extends ViewProps {
 	cornerRadius?: number
@@ -15,6 +28,36 @@ export interface NativeLiquidGlassViewProps extends ViewProps {
 	shadowEnabled?: boolean
 	borderOpacity?: number
 	children?: ReactNode
+}
+
+const NativeLiquidGlassModule: {
+	measureViewInWindow?: (
+		viewTag: number,
+	) => Promise<LiquidGlassAnchorMeasurement | null>
+} | null = (() => {
+	if (Platform.OS !== 'ios') return null
+	try {
+		return requireNativeModule<{
+			measureViewInWindow?: (
+				viewTag: number,
+			) => Promise<LiquidGlassAnchorMeasurement | null>
+		}>('BBPlayerLiquidGlass')
+	} catch {
+		return null
+	}
+})()
+
+export async function measureViewInWindow(
+	viewTag: number,
+): Promise<LiquidGlassAnchorMeasurement | null> {
+	if (Platform.OS !== 'ios' || !NativeLiquidGlassModule?.measureViewInWindow) {
+		return null
+	}
+	try {
+		return await NativeLiquidGlassModule.measureViewInWindow(viewTag)
+	} catch {
+		return null
+	}
 }
 
 const NativeGlassViewComponent: ComponentType<NativeLiquidGlassViewProps> | null =
