@@ -16,6 +16,7 @@ import {
 import {
 	GestureDetector,
 	Touchable,
+	useCompetingGestures,
 	usePanGesture,
 } from 'react-native-gesture-handler'
 import {
@@ -268,10 +269,35 @@ function DownloadedItem({
 
 	const swipePan = usePanGesture(swipeConfig)
 
+	const rowDragPanConfig = useMemo(
+		() => ({
+			enabled: canDragReorder,
+			activateAfterLongPress: 250,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				if (!canDragReorder) return
+				didDragRef.current = true
+				onDragStart?.(index, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (!didDragRef.current) return
+				onDragUpdate?.(e.absoluteY)
+			},
+			onFinalize: () => {
+				if (!didDragRef.current) return
+				didDragRef.current = false
+				onDragEnd?.()
+			},
+		}),
+		[canDragReorder, index, onDragStart, onDragUpdate, onDragEnd],
+	)
+
+	const rowDragPan = usePanGesture(rowDragPanConfig)
+
 	const dragPanConfig = useMemo(
 		() => ({
 			enabled: canDragReorder,
-			activateAfterLongPress: 150,
+			activateAfterLongPress: 120,
 			runOnJS: true,
 			onActivate: (e: { absoluteY: number }) => {
 				if (!canDragReorder) return
@@ -292,6 +318,7 @@ function DownloadedItem({
 	)
 
 	const dragPan = usePanGesture(dragPanConfig)
+	const rowGesture = useCompetingGestures(swipePan, rowDragPan)
 
 	const rForegroundStyle = useAnimatedStyle(() => ({
 		transform: [{ translateX: translateX.value }],
@@ -409,7 +436,7 @@ function DownloadedItem({
 					</Animated.View>
 				</View>
 
-				<GestureDetector gesture={swipePan}>
+				<GestureDetector gesture={rowGesture}>
 					<Animated.View
 						collapsable={false}
 						style={[
@@ -427,16 +454,12 @@ function DownloadedItem({
 									androidRipple={{}}
 									style={styles.itemMainTouchable}
 									onPress={() => {
+										if (didDragRef.current) return
 										if (selectMode) {
 											toggleSelected(item.id)
 											return
 										}
 										onItemPress(item)
-									}}
-									onLongPress={() => {
-										if (!selectMode) {
-											enterSelectMode(item.id)
-										}
 									}}
 								>
 									<View style={styles.indexContainer}>
@@ -595,8 +618,7 @@ export default function DownloadedPage() {
 		setSelected,
 	} = useTrackSelection<string>()
 
-	const canDragReorder =
-		selectMode && !searchQuery.trim() && filteredTasks.length >= 2
+	const canDragReorder = !searchQuery.trim() && filteredTasks.length >= 2
 
 	const handleCommitReorder = useCallback(
 		(from: number, to: number) => {
@@ -974,11 +996,20 @@ export default function DownloadedPage() {
 					>
 						<View style={styles.floatingCardRow}>
 							<View style={styles.indexContainer}>
-								<UniversalCheckbox
-									status={
-										selected.has(draggedTask.id) ? 'checked' : 'unchecked'
-									}
-								/>
+								{selectMode ? (
+									<UniversalCheckbox
+										status={
+											selected.has(draggedTask.id) ? 'checked' : 'unchecked'
+										}
+									/>
+								) : (
+									<Text
+										variant='bodyMedium'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										{activeDrag.from + 1}
+									</Text>
+								)}
 							</View>
 							<CoverWithPlaceHolder
 								id={draggedTask.id}

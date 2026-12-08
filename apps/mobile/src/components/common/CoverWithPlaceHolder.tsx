@@ -5,6 +5,7 @@ import { memo, useMemo, useState } from 'react'
 import type { ColorSchemeName, StyleProp, ViewStyle } from 'react-native'
 import { StyleSheet, Text, useColorScheme } from 'react-native'
 import SquircleView from 'react-native-fast-squircle'
+import { useTheme } from 'react-native-paper'
 import { runes } from 'runes2'
 
 import { getGradientColors } from '@/utils/color'
@@ -60,6 +61,7 @@ const CoverWithPlaceHolder = memo(function CoverWithPlaceHolder({
 }: CoverWithPlaceHolderProps) {
 	const colorScheme: ColorSchemeName = useColorScheme()
 	const isDark: boolean = colorScheme === 'dark'
+	const { fonts } = useTheme()
 
 	const computedBorderRadius = borderRadius ?? size * 0.22
 
@@ -117,7 +119,15 @@ const CoverWithPlaceHolder = memo(function CoverWithPlaceHolder({
 					start={{ x: 0, y: 0 }}
 					end={{ x: 1, y: 1 }}
 				>
-					<Text style={[styles.placeholderText, { fontSize: size * 0.45 }]}>
+					<Text
+						style={[
+							styles.placeholderText,
+							fonts.default.fontFamily
+								? { fontFamily: fonts.default.fontFamily }
+								: undefined,
+							{ fontSize: size * 0.45 },
+						]}
+					>
 						{firstChar}
 					</Text>
 				</LinearGradient>

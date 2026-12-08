@@ -3,7 +3,7 @@ import Icon from '@react-native-vector-icons/material-design-icons'
 import Color from 'color'
 import { Image } from 'expo-image'
 import { CommonActions } from 'expo-router/react-navigation'
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
 	Pressable,
 	StyleSheet,
@@ -11,13 +11,17 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import { Text, useTheme } from 'react-native-paper'
 import Animated, {
+	interpolate,
 	useAnimatedStyle,
 	useSharedValue,
+	withSequence,
 	withSpring,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
@@ -139,6 +143,9 @@ export function FloatingTabBar({
 			(route) => route.key === state.routes[state.index]?.key,
 		),
 	)
+	const [scrubHoveredIndex, setScrubHoveredIndex] = useState<number | null>(
+		null,
+	)
 
 	const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
 	const pillWidth =
@@ -149,20 +156,197 @@ export function FloatingTabBar({
 	const slotWidth = innerWidth / tabCount
 
 	const indicatorX = useSharedValue(activeVisibleIndex * slotWidth)
+	const lensLift = useSharedValue(0)
+	const dragStartX = useSharedValue(0)
+	const isScrubbingSv = useSharedValue(false)
+	const lastSlotSv = useSharedValue(activeVisibleIndex)
+	const slotWidthSv = useSharedValue(slotWidth)
+	const tabCountSv = useSharedValue(tabCount)
 
 	useEffect(() => {
+		slotWidthSv.set(slotWidth)
+		tabCountSv.set(tabCount)
+	}, [slotWidth, tabCount, slotWidthSv, tabCountSv])
+
+	useEffect(() => {
+		if (!isScrubbingSv.value) {
+			indicatorX.set(
+				withSpring(activeVisibleIndex * slotWidth, {
+					damping: 20,
+					stiffness: 260,
+					mass: 0.85,
+				}),
+			)
+		}
+	}, [activeVisibleIndex, slotWidth, indicatorX, isScrubbingSv])
+
+	const navigateToVisibleIndex = useCallback(
+		(targetVisibleIdx: number) => {
+			const route = visibleRoutes[targetVisibleIdx]
+			if (!route) return
+			const options = descriptors[route.key]?.options
+			const alreadyFocused = state.routes[state.index]?.key === route.key
+			const event = navigation.emit({
+				type: 'tabPress',
+				target: route.key,
+				canPreventDefault: true,
+			})
+			if (
+				!alreadyFocused &&
+				!event.defaultPrevented &&
+				!options?.preventsDefault
+			) {
+				navigation.dispatch({
+					...CommonActions.navigate(route.name, route.params),
+					target: state.key,
+				})
+			}
+		},
+		[
+			visibleRoutes,
+			descriptors,
+			state.routes,
+			state.index,
+			state.key,
+			navigation,
+		],
+	)
+
+	const handleScrubHoverChange = useCallback((slotIndex: number) => {
+		setScrubHoveredIndex(slotIndex)
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+	}, [])
+
+	const handleScrubCommit = useCallback(
+		(slotIndex: number) => {
+			setScrubHoveredIndex(null)
+			indicatorX.set(
+				withSpring(slotIndex * slotWidth, {
+					damping: 20,
+					stiffness: 280,
+					mass: 0.8,
+				}),
+			)
+			if (slotIndex !== activeVisibleIndex) {
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				navigateToVisibleIndex(slotIndex)
+			}
+		},
+		[activeVisibleIndex, indicatorX, navigateToVisibleIndex, slotWidth],
+	)
+
+	const handleScrubCancel = useCallback(() => {
+		setScrubHoveredIndex(null)
 		indicatorX.set(
 			withSpring(activeVisibleIndex * slotWidth, {
 				damping: 20,
-				stiffness: 260,
-				mass: 0.85,
+				stiffness: 280,
+				mass: 0.8,
 			}),
 		)
-	}, [activeVisibleIndex, slotWidth, indicatorX])
+	}, [activeVisibleIndex, indicatorX, slotWidth])
 
-	const indicatorStyle = useAnimatedStyle(() => ({
-		transform: [{ translateX: indicatorX.value }],
-	}))
+	const scrubPanConfig = useMemo(
+		() => ({
+			enabled: tabCount > 1,
+			activeOffsetX: [-6, 6] as [number, number],
+			failOffsetY: [-24, 24] as [number, number],
+			onActivate: (event: { x: number }) => {
+				'worklet'
+				const count = Math.max(1, tabCountSv.value)
+				const sw = Math.max(1, slotWidthSv.value)
+				const maxX = Math.max(0, (count - 1) * sw)
+				const startX = Math.max(0, Math.min(maxX, event.x - sw * 0.5))
+				const touchedSlot = Math.max(
+					0,
+					Math.min(count - 1, Math.round(startX / sw)),
+				)
+				dragStartX.set(startX)
+				indicatorX.set(
+					withSpring(startX, {
+						damping: 22,
+						stiffness: 360,
+						mass: 0.7,
+					}),
+				)
+				isScrubbingSv.set(true)
+				lastSlotSv.set(touchedSlot)
+				lensLift.set(
+					withSpring(1, {
+						damping: 18,
+						stiffness: 340,
+						mass: 0.7,
+					}),
+				)
+				scheduleOnRN(handleScrubHoverChange, touchedSlot)
+			},
+			onUpdate: (event: { translationX: number }) => {
+				'worklet'
+				if (!isScrubbingSv.value) return
+				const count = Math.max(1, tabCountSv.value)
+				const sw = Math.max(1, slotWidthSv.value)
+				const maxX = Math.max(0, (count - 1) * sw)
+				const rawX = dragStartX.value + event.translationX
+				const dampedX =
+					rawX < 0
+						? rawX * 0.18
+						: rawX > maxX
+							? maxX + (rawX - maxX) * 0.18
+							: rawX
+				indicatorX.set(dampedX)
+
+				const clampedX = Math.max(0, Math.min(maxX, rawX))
+				const slot = Math.max(0, Math.min(count - 1, Math.round(clampedX / sw)))
+				if (slot !== lastSlotSv.value) {
+					lastSlotSv.set(slot)
+					scheduleOnRN(handleScrubHoverChange, slot)
+				}
+			},
+			onFinalize: (event: { canceled?: boolean }) => {
+				'worklet'
+				if (!isScrubbingSv.value) return
+				isScrubbingSv.set(false)
+				lensLift.set(
+					withSpring(0, {
+						damping: 20,
+						stiffness: 280,
+						mass: 0.8,
+					}),
+				)
+				if (event.canceled) {
+					scheduleOnRN(handleScrubCancel)
+					return
+				}
+				scheduleOnRN(handleScrubCommit, lastSlotSv.value)
+			},
+		}),
+		[
+			tabCount,
+			tabCountSv,
+			slotWidthSv,
+			dragStartX,
+			indicatorX,
+			isScrubbingSv,
+			lastSlotSv,
+			lensLift,
+			handleScrubHoverChange,
+			handleScrubCommit,
+			handleScrubCancel,
+		],
+	)
+
+	const scrubPan = usePanGesture(scrubPanConfig)
+
+	const indicatorStyle = useAnimatedStyle(() => {
+		const lift = lensLift.value
+		return {
+			transform: [
+				{ translateX: indicatorX.value },
+				{ scaleX: interpolate(lift, [0, 1], [1, 1.05]) },
+				{ scaleY: interpolate(lift, [0, 1], [1, 1.08]) },
+			],
+		}
+	})
 
 	const capsuleBackground = pureWhiteBackground
 		? colors.background
@@ -188,6 +372,7 @@ export function FloatingTabBar({
 		.string()
 
 	const bottomOffset = Math.max(insets.bottom, 10) + 6
+	const effectiveActiveIndex = scrubHoveredIndex ?? activeVisibleIndex
 
 	return (
 		<View
@@ -214,114 +399,127 @@ export function FloatingTabBar({
 				accessibilityRole='tablist'
 				testID='floating-tab-bar'
 			>
-				{/* 弹性滑块激活指示胶囊（参考 BiliMusic _DockLens） */}
-				<Animated.View
-					pointerEvents='none'
-					style={[
-						styles.activeLens,
-						{
-							width: slotWidth,
-							backgroundColor: lensBackground,
-							borderColor: lensBorderColor,
-						},
-						indicatorStyle,
-					]}
-				/>
-
-				{visibleRoutes.map((route) => {
-					const options = descriptors[route.key]?.options
-					const meta = TAB_FALLBACK_META[route.name]
-					const label =
-						options?.tabBarLabel ?? options?.title ?? meta?.label ?? route.name
-					const focused = state.routes[state.index]?.key === route.key
-
-					const isSlotSkinEnabled = meta
-						? (enabledTabBarIcons?.[meta.tabKey] ?? true)
-						: false
-					const skinIconUri =
-						isSlotSkinEnabled && meta
-							? focused
-								? skinIcons?.[meta.skinSlot].selected
-								: skinIcons?.[meta.skinSlot].default
-							: undefined
-
-					const tintColor = focused ? colors.primary : colors.onSurfaceVariant
-
-					const onPress = () => {
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						const event = navigation.emit({
-							type: 'tabPress',
-							target: route.key,
-							canPreventDefault: true,
-						})
-						if (
-							!focused &&
-							!event.defaultPrevented &&
-							!options?.preventsDefault
-						) {
-							navigation.dispatch({
-								...CommonActions.navigate(route.name, route.params),
-								target: state.key,
-							})
-						}
-					}
-
-					const onLongPress = () => {
-						navigation.emit({
-							type: 'tabLongPress',
-							target: route.key,
-						})
-					}
-
-					return (
-						<Pressable
-							key={route.key}
-							onPress={onPress}
-							onLongPress={onLongPress}
-							accessibilityRole='tab'
-							accessibilityState={{ selected: focused }}
-							accessibilityLabel={label}
-							testID={
-								options?.tabBarButtonTestID ?? `floating-tab-${route.name}`
-							}
-							style={({ pressed }) => [
-								styles.tabItem,
-								{ opacity: pressed ? 0.72 : 1 },
+				<GestureDetector gesture={scrubPan}>
+					<View style={styles.pillInnerRow}>
+						{/* 弹性滑块激活指示胶囊（支持点击弹簧切换与手指无级滑动调节） */}
+						<Animated.View
+							pointerEvents='none'
+							style={[
+								styles.activeLens,
+								{
+									width: slotWidth,
+									backgroundColor: lensBackground,
+									borderColor: lensBorderColor,
+								},
+								indicatorStyle,
 							]}
-						>
-							{skinIconUri ? (
-								<Image
-									source={{ uri: skinIconUri }}
-									style={styles.skinIcon}
-									contentFit='contain'
-									tintColor={tabBarIconSilhouette ? tintColor : undefined}
-								/>
-							) : (
-								<Icon
-									name={
-										focused
-											? (meta?.activeIcon ?? 'circle')
-											: (meta?.inactiveIcon ?? 'circle-outline')
+						/>
+
+						{visibleRoutes.map((route, visibleIdx) => {
+							const options = descriptors[route.key]?.options
+							const meta = TAB_FALLBACK_META[route.name]
+							const label =
+								options?.tabBarLabel ??
+								options?.title ??
+								meta?.label ??
+								route.name
+							const focused = visibleIdx === effectiveActiveIndex
+
+							const isSlotSkinEnabled = meta
+								? (enabledTabBarIcons?.[meta.tabKey] ?? true)
+								: false
+							const skinIconUri =
+								isSlotSkinEnabled && meta
+									? focused
+										? skinIcons?.[meta.skinSlot].selected
+										: skinIcons?.[meta.skinSlot].default
+									: undefined
+
+							const tintColor = focused
+								? colors.primary
+								: colors.onSurfaceVariant
+
+							const onPress = () => {
+								void Haptics.performHaptics(
+									Haptics.AndroidHaptics.Context_Click,
+								)
+								lensLift.set(
+									withSequence(
+										withSpring(0.7, {
+											damping: 18,
+											stiffness: 360,
+											mass: 0.7,
+										}),
+										withSpring(0, {
+											damping: 20,
+											stiffness: 280,
+											mass: 0.8,
+										}),
+									),
+								)
+								navigateToVisibleIndex(visibleIdx)
+							}
+
+							const onLongPress = () => {
+								navigation.emit({
+									type: 'tabLongPress',
+									target: route.key,
+								})
+							}
+
+							return (
+								<Pressable
+									key={route.key}
+									onPress={onPress}
+									onLongPress={onLongPress}
+									accessibilityRole='tab'
+									accessibilityState={{
+										selected: state.routes[state.index]?.key === route.key,
+									}}
+									accessibilityLabel={label}
+									testID={
+										options?.tabBarButtonTestID ?? `floating-tab-${route.name}`
 									}
-									size={22}
-									color={tintColor}
-								/>
-							)}
-							<Text
-								numberOfLines={1}
-								style={[
-									styles.tabLabel,
-									{
-										color: tintColor,
-										fontWeight: focused ? '700' : '500',
-									},
-								]}
-							>
-								{label}
-							</Text>
-						</Pressable>
-					)
-				})}
+									style={({ pressed }) => [
+										styles.tabItem,
+										{ opacity: pressed ? 0.72 : 1 },
+									]}
+								>
+									{skinIconUri ? (
+										<Image
+											source={{ uri: skinIconUri }}
+											style={styles.skinIcon}
+											contentFit='contain'
+											tintColor={tabBarIconSilhouette ? tintColor : undefined}
+										/>
+									) : (
+										<Icon
+											name={
+												focused
+													? (meta?.activeIcon ?? 'circle')
+													: (meta?.inactiveIcon ?? 'circle-outline')
+											}
+											size={22}
+											color={tintColor}
+										/>
+									)}
+									<Text
+										numberOfLines={1}
+										style={[
+											styles.tabLabel,
+											{
+												color: tintColor,
+												fontWeight: focused ? '700' : '500',
+											},
+										]}
+									>
+										{label}
+									</Text>
+								</Pressable>
+							)
+						})}
+					</View>
+				</GestureDetector>
 			</View>
 		</View>
 	)
@@ -349,11 +547,18 @@ const styles = StyleSheet.create({
 		shadowRadius: 20,
 		elevation: 10,
 	},
+	pillInnerRow: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+		position: 'relative',
+		height: '100%',
+	},
 	activeLens: {
 		position: 'absolute',
-		top: PILL_INNER_PADDING,
-		bottom: PILL_INNER_PADDING,
-		left: PILL_INNER_PADDING,
+		top: 0,
+		bottom: 0,
+		left: 0,
 		borderRadius: 999,
 		borderWidth: StyleSheet.hairlineWidth,
 	},

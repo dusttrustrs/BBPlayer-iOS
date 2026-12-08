@@ -275,6 +275,7 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
     private var lyricColor: UIColor = .white
     private var blendPlus: Bool = false
     private var customFontSize: CGFloat = 0.0
+    private var customFontFamily: String? = nil
     private var fadeTop: CGFloat = 60.0
     private var fadeBottom: CGFloat = 60.0
     private var bottomInset: CGFloat = 0.0
@@ -388,6 +389,14 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         remeasureAllLines(force: true)
     }
 
+    func setFontFamily(_ value: String?) {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        if customFontFamily == normalized { return }
+        customFontFamily = normalized
+        remeasureAllLines(force: true)
+    }
+
     func setFadeTop(_ value: Double) {
         fadeTop = CGFloat(value)
         updateEdgeFadeMask()
@@ -485,9 +494,9 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         guard w > 1.0 && h > 1.0 else { return }
 
         let fontPx: CGFloat = (customFontSize > 0.0) ? customFontSize : max(w * 0.08, 12.0)
-        let needMetrics = (metrics == nil) || abs(metrics!.fontPx - fontPx) > 0.1
+        let needMetrics = (metrics == nil) || abs(metrics!.fontPx - fontPx) > 0.1 || metrics!.fontFamily != customFontFamily
         if needMetrics {
-            metrics = AppleLyricsMetrics(fontPx: fontPx)
+            metrics = AppleLyricsMetrics(fontPx: fontPx, fontFamily: customFontFamily)
         }
         guard let currentMetrics = metrics else { return }
 

@@ -138,6 +138,14 @@ public class BBPlayerLyricsViewModule: Module {
             )
         }
 
+        Function("registerCustomFontSync") { (uri: String) -> [String: String]? in
+            return OrpheusCustomFontManager.registerFont(uri: uri)
+        }
+
+        Function("unregisterCustomFontSync") { (uri: String) -> Bool in
+            return OrpheusCustomFontManager.unregisterFont(uri: uri)
+        }
+
         View(AppleLyricsView.self) {
             Prop("lines") { (view: AppleLyricsView, lines: [AppleLyricLineRecord]?) in
                 view.setLines((lines ?? []).map { $0.toLineData() })
@@ -163,6 +171,10 @@ public class BBPlayerLyricsViewModule: Module {
 
             Prop("fontSize") { (view: AppleLyricsView, fontSize: Double?) in
                 view.setFontSize(fontSize ?? 0.0)
+            }
+
+            Prop("fontFamily") { (view: AppleLyricsView, fontFamily: String?) in
+                view.setFontFamily(fontFamily)
             }
 
             Prop("fadeTop") { (view: AppleLyricsView, value: Double?) in

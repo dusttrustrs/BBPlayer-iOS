@@ -15,13 +15,9 @@ const MAX_HEIGHT_RATIO = 0.6
 export function PlayerFunctionalMenu({
 	menuVisible,
 	setMenuVisible,
-	showLandscapeLyricsActions = false,
-	onOpenLyricsOffset,
 }: {
 	menuVisible: boolean
 	setMenuVisible: (visible: boolean) => void
-	showLandscapeLyricsActions?: boolean
-	onOpenLyricsOffset?: () => void
 }) {
 	const { colors } = useTheme()
 	const { height: windowHeight } = useWindowDimensions()
@@ -87,11 +83,7 @@ export function PlayerFunctionalMenu({
 					{playbackContextStore$.context.mode.get() === 'podcast' ? (
 						<PodcastFunctionalMenu onAction={handleAction} />
 					) : (
-						<MusicFunctionalMenu
-							onAction={handleAction}
-							showLandscapeLyricsActions={showLandscapeLyricsActions}
-							onOpenLyricsOffset={onOpenLyricsOffset}
-						/>
+						<MusicFunctionalMenu onAction={handleAction} />
 					)}
 				</Computed>
 			</ScrollView>

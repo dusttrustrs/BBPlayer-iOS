@@ -14,6 +14,10 @@ import ThemeSection from '@/features/theme/ThemeSection'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { cleanupUnusedCustomBackgroundFiles } from '@/lib/theme/customBackground'
+import {
+	pickAndInstallCustomFont,
+	removeCustomFontFiles,
+} from '@/lib/theme/customFont'
 import toast from '@/utils/toast'
 
 export default function AppearanceSettingsPage() {
@@ -22,6 +26,7 @@ export default function AppearanceSettingsPage() {
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
 	const [customBgModalVisible, setCustomBgModalVisible] = useState(false)
+	const [isImportingFont, setIsImportingFont] = useState(false)
 
 	const setSettings = useAppStore((state) => state.setSettings)
 	const enableIPadMode = useAppStore(
@@ -52,6 +57,16 @@ export default function AppearanceSettingsPage() {
 	const hasCustomBackground = Boolean(
 		customBgSearch || customBgLibrary || customBgMy,
 	)
+	const customFontFileName = useAppStore(
+		(state) => state.settings.customFontFileName,
+	)
+	const customFontFamily = useAppStore(
+		(state) => state.settings.customFontFamily,
+	)
+	const customFontDisplayName = useAppStore(
+		(state) => state.settings.customFontDisplayName,
+	)
+	const hasCustomFont = Boolean(customFontFileName || customFontFamily)
 
 	const handleResetCustomBackground = () => {
 		alert(
@@ -69,6 +84,51 @@ export default function AppearanceSettingsPage() {
 						})
 						cleanupUnusedCustomBackgroundFiles([])
 						toast.success('已恢复默认背景')
+					},
+				},
+			],
+			{ cancelable: true },
+		)
+	}
+
+	const handleImportCustomFont = async () => {
+		if (isImportingFont) return
+		setIsImportingFont(true)
+		try {
+			const installed = await pickAndInstallCustomFont()
+			if (!installed) return
+			removeCustomFontFiles(installed.fileName)
+			setSettings({
+				customFontFileName: installed.fileName,
+				customFontFamily: installed.familyName,
+				customFontDisplayName: installed.displayName,
+			})
+			toast.success(`已应用字体「${installed.displayName}」`)
+		} catch (error) {
+			const message =
+				error instanceof Error ? error.message : '导入自定义字体失败'
+			toast.error(message)
+		} finally {
+			setIsImportingFont(false)
+		}
+	}
+
+	const handleResetCustomFont = () => {
+		alert(
+			'恢复默认字体',
+			'确定要清除当前自定义字体并恢复为系统默认字体吗？',
+			[
+				{ text: '取消' },
+				{
+					text: '确定',
+					onPress: () => {
+						removeCustomFontFiles(null)
+						setSettings({
+							customFontFileName: null,
+							customFontFamily: null,
+							customFontDisplayName: null,
+						})
+						toast.success('已恢复默认字体')
 					},
 				},
 			],
@@ -251,6 +311,38 @@ export default function AppearanceSettingsPage() {
 
 				<SettingsSectionTitle title='主题装扮' />
 				<ThemeSection disabled={pureWhiteBackground} />
+
+				<SettingsSectionTitle title='字体' />
+				<Text
+					variant='bodySmall'
+					style={{ color: colors.onSurfaceVariant, marginTop: 12 }}
+				>
+					{hasCustomFont
+						? `当前字体：${customFontDisplayName || customFontFamily}`
+						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并全局应用'}
+				</Text>
+				<View style={styles.buttonGroup}>
+					<Button
+						mode='outlined'
+						loading={isImportingFont}
+						disabled={isImportingFont}
+						onPress={() => void handleImportCustomFont()}
+						testID='custom-font-button'
+					>
+						自定义字体
+					</Button>
+					<Button
+						mode='outlined'
+						disabled={!hasCustomFont || isImportingFont}
+						textColor={
+							!hasCustomFont || isImportingFont ? undefined : colors.error
+						}
+						onPress={handleResetCustomFont}
+						testID='reset-font-button'
+					>
+						恢复默认字体
+					</Button>
+				</View>
 			</ScrollView>
 
 			<CustomBackgroundModal

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	Pressable,
 	ScrollView,
@@ -6,18 +6,24 @@ import {
 	useColorScheme,
 	useWindowDimensions,
 	View,
+	type LayoutChangeEvent,
 } from 'react-native'
 import { Icon, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
+	cancelAnimation,
 	FadeInDown,
 	FadeOutDown,
 	LinearTransition,
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { useFetchLyrics } from '@/hooks/mutations/lyrics'
 import { useTrackLyricCandidates } from '@/hooks/queries/lyrics'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import type { Track } from '@/types/core/media'
 import type { LyricFileData, LyricSearchResult } from '@/types/player/lyrics'
@@ -72,6 +78,65 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	const [expanded, setExpanded] = useState(false)
 	const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
 	const [pendingKey, setPendingKey] = useState<string | null>(null)
+	const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+
+	const handleContainerLayout = useCallback((e: LayoutChangeEvent) => {
+		const { width, height } = e.nativeEvent.layout
+		if (width > 0 && height > 0) {
+			setContainerSize((prev) =>
+				Math.abs(prev.width - width) > 0.5 ||
+				Math.abs(prev.height - height) > 0.5
+					? { width, height }
+					: prev,
+			)
+		}
+	}, [])
+
+	const lyricControlButtonMode = useAppStore(
+		(state) => state.settings.lyricControlButtonMode ?? 'always',
+	)
+	const fabOpacity = useSharedValue(lyricControlButtonMode === 'never' ? 0 : 1)
+	const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(() => {
+		if (autoHideTimerRef.current !== null) {
+			clearTimeout(autoHideTimerRef.current)
+			autoHideTimerRef.current = null
+		}
+
+		if (lyricControlButtonMode === 'always') {
+			fabOpacity.set(withTiming(1, { duration: 240 }))
+		} else if (lyricControlButtonMode === 'never') {
+			fabOpacity.set(
+				withTiming(expanded ? 1 : 0, {
+					duration: expanded ? 220 : 260,
+				}),
+			)
+		} else {
+			fabOpacity.set(withTiming(1, { duration: 220 }))
+			if (!expanded) {
+				autoHideTimerRef.current = setTimeout(() => {
+					autoHideTimerRef.current = null
+					fabOpacity.set(withTiming(0, { duration: 360 }))
+				}, 3000)
+			}
+		}
+
+		return () => {
+			if (autoHideTimerRef.current !== null) {
+				clearTimeout(autoHideTimerRef.current)
+				autoHideTimerRef.current = null
+			}
+			cancelAnimation(fabOpacity)
+		}
+	}, [lyricControlButtonMode, expanded, track.uniqueKey, fabOpacity])
+
+	const fabVisualAnimatedStyle = useAnimatedStyle(
+		() => ({
+			opacity: fabOpacity.value,
+		}),
+		[fabOpacity],
+	)
 
 	const {
 		data: candidates = [],
@@ -136,13 +201,26 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	const bottomOffset = customBottomOffset ?? Math.max(insets.bottom, 12) + 4
 	const fabSize = compact ? 42 : 46
 	const fabIconSize = compact ? 19 : 21
+	const effectiveWidth =
+		containerSize.width > 0 ? containerSize.width : windowWidth
+	const effectiveHeight =
+		containerSize.height > 0
+			? containerSize.height
+			: Math.max(220, windowHeight - insets.top - 56)
+	const isShortViewport = effectiveHeight < 340
 	const popoverWidth = Math.min(
 		312,
-		Math.max(240, windowWidth - rightOffset * 2),
+		Math.max(220, effectiveWidth - rightOffset * 2),
+	)
+	const popoverBottom = bottomOffset + fabSize + (isShortViewport ? 6 : 10)
+	const topSafeGap = isShortViewport ? 6 : 10
+	const maxPopoverHeight = Math.max(
+		150,
+		effectiveHeight - popoverBottom - topSafeGap,
 	)
 	const maxListHeight = Math.min(
 		248,
-		Math.max(116, windowHeight - insets.top - bottomOffset - 224),
+		Math.max(56, maxPopoverHeight - (isShortViewport ? 104 : 118)),
 	)
 	const surfaceBg = isDark
 		? 'rgba(26, 26, 30, 0.94)'
@@ -176,6 +254,7 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 		<View
 			style={[StyleSheet.absoluteFill, { zIndex: 30 }]}
 			pointerEvents='box-none'
+			onLayout={handleContainerLayout}
 		>
 			{expanded && (
 				<Pressable
@@ -194,14 +273,20 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 						{
 							right: rightOffset,
 							width: popoverWidth,
-							bottom: bottomOffset + fabSize + 10,
+							bottom: popoverBottom,
+							maxHeight: maxPopoverHeight,
 							backgroundColor: surfaceBg,
 							borderColor: surfaceBorder,
 						},
 					]}
 				>
 					{/* 顶部标题栏 */}
-					<View style={styles.header}>
+					<View
+						style={[
+							styles.header,
+							isShortViewport && { paddingTop: 8, paddingBottom: 6 },
+						]}
+					>
 						<View style={styles.headerTitleGroup}>
 							<Text
 								variant='titleSmall'
@@ -255,7 +340,9 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 					</View>
 
 					{/* 音源过滤标签 */}
-					<View style={styles.filterRow}>
+					<View
+						style={[styles.filterRow, isShortViewport && { paddingBottom: 6 }]}
+					>
 						{FILTER_OPTIONS.map((option) => {
 							const active = sourceFilter === option.key
 							return (
@@ -297,7 +384,12 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 						nestedScrollEnabled
 					>
 						{isFetching && filteredCandidates.length === 0 ? (
-							<View style={styles.emptyBox}>
+							<View
+								style={[
+									styles.emptyBox,
+									isShortViewport && { paddingVertical: 14 },
+								]}
+							>
 								<ActivityIndicator
 									size='small'
 									color={colors.primary}
@@ -310,7 +402,12 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 								</Text>
 							</View>
 						) : filteredCandidates.length === 0 ? (
-							<View style={styles.emptyBox}>
+							<View
+								style={[
+									styles.emptyBox,
+									isShortViewport && { paddingVertical: 14 },
+								]}
+							>
 								<Text
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
@@ -405,7 +502,13 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 					</ScrollView>
 
 					{/* 底部快捷歌词工具栏 */}
-					<View style={[styles.footer, { borderTopColor: surfaceBorder }]}>
+					<View
+						style={[
+							styles.footer,
+							{ borderTopColor: surfaceBorder },
+							isShortViewport && { paddingVertical: 6 },
+						]}
+					>
 						<Pressable
 							style={styles.footerBtn}
 							onPress={() => {
@@ -481,9 +584,6 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 						width: fabSize,
 						height: fabSize,
 						borderRadius: fabSize / 2,
-						backgroundColor: fabBg,
-						borderColor: fabBorder,
-						opacity: pressed ? 0.78 : 1,
 						transform: [{ scale: pressed ? 0.94 : 1 }],
 					},
 				]}
@@ -491,11 +591,25 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 				accessibilityLabel='选择歌词源'
 				testID='lyric-source-picker-button'
 			>
-				<Icon
-					source={expanded ? 'close' : 'script-text-outline'}
-					size={fabIconSize}
-					color={fabIconColor}
-				/>
+				<Animated.View
+					pointerEvents='none'
+					style={[
+						StyleSheet.absoluteFill,
+						styles.fabVisual,
+						{
+							borderRadius: fabSize / 2,
+							backgroundColor: fabBg,
+							borderColor: fabBorder,
+						},
+						fabVisualAnimatedStyle,
+					]}
+				>
+					<Icon
+						source={expanded ? 'close' : 'script-text-outline'}
+						size={fabIconSize}
+						color={fabIconColor}
+					/>
+				</Animated.View>
 			</Pressable>
 		</View>
 	)
@@ -522,6 +636,7 @@ const styles = StyleSheet.create({
 		elevation: 10,
 	},
 	header: {
+		flexShrink: 0,
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
@@ -558,6 +673,7 @@ const styles = StyleSheet.create({
 		borderRadius: 999,
 	},
 	filterRow: {
+		flexShrink: 0,
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 6,
@@ -570,6 +686,7 @@ const styles = StyleSheet.create({
 		borderRadius: 999,
 	},
 	list: {
+		flexShrink: 1,
 		maxHeight: 248,
 	},
 	listContent: {
@@ -606,6 +723,7 @@ const styles = StyleSheet.create({
 		borderRadius: 6,
 	},
 	footer: {
+		flexShrink: 0,
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-around',
@@ -626,9 +744,11 @@ const styles = StyleSheet.create({
 		width: 46,
 		height: 46,
 		borderRadius: 23,
+		zIndex: 21,
+	},
+	fabVisual: {
 		borderWidth: 1,
 		alignItems: 'center',
 		justifyContent: 'center',
-		zIndex: 21,
 	},
 })

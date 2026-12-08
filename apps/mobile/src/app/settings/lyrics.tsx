@@ -76,6 +76,9 @@ export default function LyricsSettingsPage() {
 	const enableAppleStyleLyrics = useAppStore(
 		(state) => state.settings.enableAppleStyleLyrics,
 	)
+	const lyricControlButtonMode = useAppStore(
+		(state) => state.settings.lyricControlButtonMode ?? 'always',
+	)
 	const setSettings = useAppStore((state) => state.setSettings)
 
 	const isStatusBarLyricsProviderActive =
@@ -140,6 +143,31 @@ export default function LyricsSettingsPage() {
 			title: '魅族状态栏歌词',
 			state: statusBarLyricsProvider === 'meizu' ? 'on' : 'off',
 			onPress: () => applyStatusBarLyricsProvider('meizu', syncStates),
+		},
+	])
+
+	const lyricControlModeLabel =
+		lyricControlButtonMode === 'auto-hide'
+			? '关闭后3s自动隐藏'
+			: lyricControlButtonMode === 'never'
+				? '永不显示'
+				: '保持显示'
+
+	const lyricControlModeMenu = useMenuActions([
+		{
+			title: '保持显示',
+			state: lyricControlButtonMode === 'always' ? 'on' : 'off',
+			onPress: () => setSettings({ lyricControlButtonMode: 'always' }),
+		},
+		{
+			title: '关闭后3s自动隐藏',
+			state: lyricControlButtonMode === 'auto-hide' ? 'on' : 'off',
+			onPress: () => setSettings({ lyricControlButtonMode: 'auto-hide' }),
+		},
+		{
+			title: '永不显示',
+			state: lyricControlButtonMode === 'never' ? 'on' : 'off',
+			onPress: () => setSettings({ lyricControlButtonMode: 'never' }),
 		},
 	])
 
@@ -437,6 +465,27 @@ export default function LyricsSettingsPage() {
 					<MenuView {...lyricSourceMenu}>
 						<IconButton
 							icon='playlist-music'
+							size={20}
+						/>
+					</MenuView>
+				</View>
+				<SettingsSectionTitle title='歌词控制' />
+				<View style={styles.settingRow}>
+					<View style={{ flex: 1, marginRight: 16 }}>
+						<Text>歌词控制按钮显示</Text>
+						<Text
+							style={{
+								fontSize: 12,
+								opacity: 0.55,
+								marginTop: 4,
+							}}
+						>
+							{`当前：${lyricControlModeLabel}。隐藏后仅将歌词控制按钮设为透明，点击原位置仍可展开`}
+						</Text>
+					</View>
+					<MenuView {...lyricControlModeMenu}>
+						<IconButton
+							icon='chevron-down'
 							size={20}
 						/>
 					</MenuView>

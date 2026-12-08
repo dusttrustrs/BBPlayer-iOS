@@ -13,7 +13,7 @@ import * as Application from 'expo-application'
 import { Observe, ObserveRoot } from 'expo-observe'
 import { router, Stack, useSegments } from 'expo-router'
 import * as Updates from 'expo-updates'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppStateStatus } from 'react-native'
 import { AppState, Platform, StyleSheet, View } from 'react-native'
 import { hide as hideBootSplash } from 'react-native-bootsplash'
@@ -179,6 +179,23 @@ function RootLayout() {
 	)
 	const enableIPadMode = useAppStoreObj(
 		(state) => state.settings.enableIPadMode ?? false,
+	)
+	const customFontFamily = useAppStoreObj(
+		(state) => state.settings.customFontFamily,
+	)
+	const toasterOptions = useMemo(
+		() =>
+			customFontFamily
+				? {
+						titleStyle: {
+							fontFamily: customFontFamily,
+						},
+						descriptionStyle: {
+							fontFamily: customFontFamily,
+						},
+					}
+				: undefined,
+		[customFontFamily],
 	)
 	const { success: migrationsSuccess, error: migrationsError } =
 		useFastMigrations(drizzleDb, migrations)
@@ -609,7 +626,7 @@ function RootLayout() {
 						/>
 					</Stack>
 				) : null}
-				<Toaster />
+				<Toaster toastOptions={toasterOptions} />
 				<PlayerQueueThemeScope>
 					<PlayerQueueModal />
 				</PlayerQueueThemeScope>

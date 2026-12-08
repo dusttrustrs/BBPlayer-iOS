@@ -212,10 +212,8 @@ export default function PlayerPage() {
 	}, [])
 
 	const dismissPlayer = () => {
+		forceDismissPendingRef.current = true
 		setIsPreventingBack(false)
-		if (router.canGoBack()) {
-			router.back()
-		}
 	}
 
 	useObserveEffect(() => {
@@ -237,8 +235,11 @@ export default function PlayerPage() {
 	useEffect(() => {
 		const { ready, context } = playbackContextStore$.peek()
 		if (!isPreventingBack && ready && context === null) {
-			if (router.canGoBack()) router.back()
-			else router.replace('/')
+			const raf = requestAnimationFrame(() => {
+				if (router.canGoBack()) router.back()
+				else router.replace('/')
+			})
+			return () => cancelAnimationFrame(raf)
 		}
 	}, [isPreventingBack])
 
@@ -285,6 +286,10 @@ export default function PlayerPage() {
 	}, [])
 
 	const scrollX = useSharedValue(0)
+	const indexRef = useRef(index)
+	useEffect(() => {
+		indexRef.current = index
+	}, [index])
 
 	useEffect(() => {
 		if (enableSplitPlayerLayout) {
@@ -292,6 +297,18 @@ export default function PlayerPage() {
 			scrollX.set(0)
 		}
 	}, [enableSplitPlayerLayout, scrollX])
+
+	useEffect(() => {
+		if (enableSplitPlayerLayout) return
+		const targetPage = indexRef.current
+		scrollX.set(targetPage)
+		if (targetPage > 0) {
+			const raf = requestAnimationFrame(() => {
+				pagerRef.current?.setPageWithoutAnimation(targetPage)
+			})
+			return () => cancelAnimationFrame(raf)
+		}
+	}, [isLandscape, enableSplitPlayerLayout, scrollX])
 
 	useObserveEffect(() => {
 		if (playbackContextStore$.context.mode.get() === 'podcast') {
@@ -451,9 +468,12 @@ export default function PlayerPage() {
 	useEffect(() => {
 		if (!isPreventingBack && forceDismissPendingRef.current) {
 			forceDismissPendingRef.current = false
-			if (router.canGoBack()) {
-				router.back()
-			}
+			const raf = requestAnimationFrame(() => {
+				if (router.canGoBack()) {
+					router.back()
+				}
+			})
+			return () => cancelAnimationFrame(raf)
 		}
 	}, [isPreventingBack])
 
@@ -570,7 +590,7 @@ export default function PlayerPage() {
 									scrollEnabled={!playerSliderDragging$.get()}
 									ref={pagerRef}
 									style={styles.tabView}
-									initialPage={0}
+									initialPage={index}
 									onPageScroll={pageScrollHandler}
 									onPageSelected={(e) => setIndex(e.nativeEvent.position)}
 								>
@@ -618,12 +638,6 @@ export default function PlayerPage() {
 					<PlayerFunctionalMenu
 						menuVisible={menuVisible}
 						setMenuVisible={setMenuVisible}
-						showLandscapeLyricsActions={
-							isLandscape && !enableSplitPlayerLayout && index === 1
-						}
-						onOpenLyricsOffset={() =>
-							setExternalOpenOffsetSignal((count) => count + 1)
-						}
 					/>
 				</View>
 			</View>
