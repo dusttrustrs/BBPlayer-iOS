@@ -180,6 +180,9 @@ export default function TabLayout() {
 	const enableFloatingTabBar = useAppStore(
 		(state) => state.settings.enableFloatingTabBar ?? false,
 	)
+	const customFontFamily = useAppStore(
+		(state) => state.settings.customFontFamily,
+	)
 	const safeSkinIndex = activeSkinIndex >= 0 ? activeSkinIndex : 0
 	const skinIcons = activeSkin?.skins[safeSkinIndex]?.tabBar.icons
 
@@ -234,6 +237,9 @@ export default function TabLayout() {
 					: themes.secondaryContainer
 			}
 			tabBarStyle={{ backgroundColor: themes.elevation.level1 }}
+			tabLabelStyle={
+				customFontFamily ? { fontFamily: customFontFamily } : undefined
+			}
 			floatingTabBar={useCustomOverlayTabBar}
 			tabBar={
 				enableFloatingTabBar

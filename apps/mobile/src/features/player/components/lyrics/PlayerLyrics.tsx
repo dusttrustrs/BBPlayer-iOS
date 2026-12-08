@@ -102,6 +102,9 @@ const Lyrics = memo(function Lyrics({
 			isNativeLyricsViewSupported &&
 			(state.settings.enableAppleStyleLyrics ?? true),
 	)
+	const customFontFamily = useAppStore(
+		(state) => state.settings.customFontFamily,
+	)
 
 	const scrollToIndex = useCallback(
 		(index: number, animated = true) => {
@@ -316,13 +319,14 @@ const Lyrics = memo(function Lyrics({
 
 	if (!track) return null
 
+	const isPhoneLandscape =
+		isLandscape && Math.min(dimensions.width, dimensions.height) < 600
 	const isPortraitSplit = splitMode && dimensions.height >= dimensions.width
 	const isPhonePortraitSplit =
 		isPortraitSplit && Math.min(dimensions.width, dimensions.height) < 600
 	const isIPadPortraitSplit =
 		isPortraitSplit && Math.min(dimensions.width, dimensions.height) >= 600
-	const showSourcePicker = splitMode || !isLandscape
-	const sourcePickerNode = showSourcePicker ? (
+	const sourcePickerNode = (
 		<LyricSourcePicker
 			track={track}
 			currentLyrics={lyrics}
@@ -340,8 +344,10 @@ const Lyrics = memo(function Lyrics({
 					? isIPadPortraitSplit
 						? 8
 						: 4
-					: splitMode
-						? undefined
+					: isLandscape
+						? isPhoneLandscape
+							? 6
+							: 12
 						: portraitControlsPaddingBottom + 140
 			}
 			rightOffset={
@@ -349,8 +355,10 @@ const Lyrics = memo(function Lyrics({
 					? isIPadPortraitSplit
 						? 4
 						: 0
-					: splitMode
-						? 12
+					: isLandscape
+						? isPhoneLandscape
+							? 6
+							: 12
 						: isTabletPortrait
 							? Math.max(
 									(dimensions.width - Math.min(dimensions.width - 96, 620)) / 2,
@@ -358,9 +366,13 @@ const Lyrics = memo(function Lyrics({
 								)
 							: 16
 			}
-			compact={isPhonePortraitSplit || (!splitMode && !isTabletPortrait)}
+			compact={
+				isPhoneLandscape ||
+				isPhonePortraitSplit ||
+				(!splitMode && !isTabletPortrait)
+			}
 		/>
-	) : null
+	)
 
 	if (isPending) {
 		return (
@@ -519,6 +531,7 @@ const Lyrics = memo(function Lyrics({
 			fadeTop={60}
 			fadeBottom={60}
 			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}
+			fontFamily={customFontFamily ?? undefined}
 			onLinePress={({ nativeEvent }) => {
 				void handleJumpToLyric(nativeEvent.index)
 			}}

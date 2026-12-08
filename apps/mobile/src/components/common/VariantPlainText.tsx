@@ -18,7 +18,7 @@ export function VariantPlainText({ variant, style, ...props }: Props) {
 		<PlainText
 			style={[
 				{ color: theme.colors.onSurface },
-				variant ? theme.fonts[variant] : null,
+				variant ? theme.fonts[variant] : theme.fonts.default,
 				style,
 			]}
 			{...props}

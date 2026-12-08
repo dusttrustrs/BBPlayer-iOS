@@ -41,6 +41,10 @@ interface Settings {
 	spectrumVisualizerStyle?: 'native' | 'wave'
 	playlistOrder?: number[]
 	downloadedOrder?: string[]
+	customFontFileName?: string | null
+	customFontFamily?: string | null
+	customFontDisplayName?: string | null
+	lyricControlButtonMode?: 'always' | 'auto-hide' | 'never'
 }
 
 interface BilibiliUserSummary {

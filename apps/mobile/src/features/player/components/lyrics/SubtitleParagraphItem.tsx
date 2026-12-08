@@ -20,7 +20,7 @@ export const SubtitleParagraphItem = memo(function SubtitleParagraphItem({
 	store: SubtitleReaderStore
 	query: string
 }) {
-	const { colors } = useTheme()
+	const { colors, fonts } = useTheme()
 	const currentCue = useValue(store.state$.paragraphCue[paragraph.id])
 
 	const focusedMatch = useValue(
@@ -58,7 +58,15 @@ export const SubtitleParagraphItem = memo(function SubtitleParagraphItem({
 					{formatDurationToHHMMSS(Math.floor(paragraph.startTime / 1000))}
 				</VariantPlainText>
 			</Pressable>
-			<Text style={[styles.body, { color: colors.onSurface }]}>
+			<Text
+				style={[
+					styles.body,
+					{ color: colors.onSurface },
+					fonts.default.fontFamily
+						? { fontFamily: fonts.default.fontFamily }
+						: undefined,
+				]}
+			>
 				{paragraph.cues.map(({ line, index }, cueIndex) => {
 					const spoken = index === currentCue
 

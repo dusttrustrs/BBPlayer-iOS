@@ -196,14 +196,26 @@ export default function EditLyricsModal({
 			<Dialog.Content style={[styles.content, { height: contentHeight }]}>
 				{!isCompactHeight && (
 					<View style={styles.header}>
-						<Text style={{ color: theme.colors.onSurfaceVariant }}>
+						<Text
+							style={[
+								{ color: theme.colors.onSurfaceVariant },
+								theme.fonts.default.fontFamily
+									? { fontFamily: theme.fonts.default.fontFamily }
+									: undefined,
+							]}
+						>
 							我们的歌词遵循 SPL(LRC) 规范，
 						</Text>
 						<Text
-							style={{
-								color: theme.colors.primary,
-								textDecorationLine: 'underline',
-							}}
+							style={[
+								{
+									color: theme.colors.primary,
+									textDecorationLine: 'underline',
+								},
+								theme.fonts.default.fontFamily
+									? { fontFamily: theme.fonts.default.fontFamily }
+									: undefined,
+							]}
 							onPress={() =>
 								WebBrowser.openBrowserAsync(
 									'https://moriafly.com/standards/spl.html',

@@ -65,6 +65,7 @@ private func appleEmphasisEasing(_ x: CGFloat) -> CGFloat {
 
 final class AppleLyricsMetrics {
     let fontPx: CGFloat
+    let fontFamily: String?
     let mainFont: UIFont
     let subFont: UIFont
     let mainLineHeight: CGFloat
@@ -74,10 +75,35 @@ final class AppleLyricsMetrics {
     let cornerRadius: CGFloat
     let dotMargin: CGFloat
 
-    init(fontPx: CGFloat) {
+    private static func resolveFont(size: CGFloat, weight: UIFont.Weight, family: String?) -> UIFont {
+        let trimmed = family?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty {
+            let descriptor = UIFontDescriptor(fontAttributes: [
+                .family: trimmed,
+                .traits: [UIFontDescriptor.TraitKey.weight: weight],
+            ])
+            let matched = UIFont(descriptor: descriptor, size: size)
+            if matched.familyName.localizedCaseInsensitiveContains(trimmed)
+                || matched.fontName.localizedCaseInsensitiveContains(trimmed) {
+                return matched
+            }
+            if let direct = UIFont(name: trimmed, size: size) {
+                return direct
+            }
+            if let firstMember = UIFont.fontNames(forFamilyName: trimmed).first,
+               let familyFont = UIFont(name: firstMember, size: size) {
+                return familyFont
+            }
+        }
+        return UIFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    init(fontPx: CGFloat, fontFamily: String? = nil) {
         self.fontPx = fontPx
-        self.mainFont = UIFont.systemFont(ofSize: fontPx, weight: .bold)
-        self.subFont = UIFont.systemFont(ofSize: fontPx * 0.5, weight: .medium)
+        let normalizedFamily = fontFamily?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.fontFamily = (normalizedFamily?.isEmpty == false) ? normalizedFamily : nil
+        self.mainFont = Self.resolveFont(size: fontPx, weight: .bold, family: self.fontFamily)
+        self.subFont = Self.resolveFont(size: fontPx * 0.5, weight: .medium, family: self.fontFamily)
         self.mainLineHeight = fontPx * 1.2
         self.subLineHeight = fontPx * 0.75
         self.linePaddingVertical = fontPx * 0.4

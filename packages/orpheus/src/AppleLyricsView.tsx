@@ -54,6 +54,12 @@ const LIBRARY_TAB_KEYBOARD_ACTIONS = new Set<string>([
 
 const MY_TAB_KEYBOARD_ACTIONS = new Set<string>(['openSettings'])
 
+export interface CustomFontRegistrationResult {
+	familyName: string
+	postScriptName?: string
+	displayName?: string
+}
+
 interface LyricsNativeModuleShape {
 	cropImage?: (
 		uri: string,
@@ -62,6 +68,8 @@ interface LyricsNativeModuleShape {
 		normW: number,
 		normH: number,
 	) => Promise<string | null>
+	registerCustomFontSync?: (uri: string) => CustomFontRegistrationResult | null
+	unregisterCustomFontSync?: (uri: string) => boolean
 	setPlayerKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setGlobalKeyboardShortcutsEnabled?: (enabled: boolean) => void
 	setHomeTabsKeyboardShortcutsEnabled?: (enabled: boolean) => void
@@ -396,6 +404,36 @@ export async function cropNativeImage(
 	return uri
 }
 
+export function registerCustomFont(
+	uri: string,
+): CustomFontRegistrationResult | null {
+	if (Platform.OS !== 'ios') return null
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (typeof mod?.registerCustomFontSync === 'function') {
+			return mod.registerCustomFontSync(uri)
+		}
+	} catch {
+		// ignore registration errors
+	}
+	return null
+}
+
+export function unregisterCustomFont(uri: string): boolean {
+	if (Platform.OS !== 'ios') return false
+	try {
+		const mod =
+			requireNativeModule<LyricsNativeModuleShape>('BBPlayerLyricsView')
+		if (typeof mod?.unregisterCustomFontSync === 'function') {
+			return mod.unregisterCustomFontSync(uri)
+		}
+	} catch {
+		// ignore unregistration errors
+	}
+	return false
+}
+
 export interface NativeLyricSpan {
 	text: string
 	/** 毫秒 */
@@ -428,6 +466,8 @@ export interface NativeLyricsViewProps extends ViewProps {
 	blendMode?: 'plus' | 'normal'
 	/** 主歌词字号，不传时按视图宽度的 8% 自动计算 */
 	fontSize?: number
+	/** 全局自定义字体家族名 */
+	fontFamily?: string
 	/** 顶部渐隐高度（pt/dp） */
 	fadeTop?: number
 	/** 底部渐隐高度（pt/dp） */

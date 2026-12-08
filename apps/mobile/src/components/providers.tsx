@@ -37,6 +37,7 @@ import {
 	isShakeProfilingEnabled,
 	PROFILING_DURATION_MS,
 } from '@/lib/performance'
+import { ensureCustomFontRegisteredSync } from '@/lib/theme/customFont'
 import {
 	buildMaterial3PaperColors,
 	buildPureWhitePaperColors,
@@ -56,6 +57,20 @@ function withoutIosSystemFontFamily<T extends object>(fonts: T): T {
 				const nextToken: Record<string, unknown> = { ...token }
 				delete nextToken.fontFamily
 				return [key, nextToken]
+			}
+			return [key, token]
+		}),
+	) as T
+}
+
+function applyCustomFontFamily<T extends object>(
+	fonts: T,
+	fontFamily: string,
+): T {
+	return Object.fromEntries(
+		Object.entries(fonts).map(([key, token]) => {
+			if (token && typeof token === 'object') {
+				return [key, { ...token, fontFamily }]
 			}
 			return [key, token]
 		}),
@@ -123,41 +138,67 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 	const pureWhiteBackground = useAppStore(
 		(state) => state.settings.pureWhiteBackground,
 	)
+	const customFontFileName = useAppStore(
+		(state) => state.settings.customFontFileName,
+	)
+	const customFontFamily = useAppStore(
+		(state) => state.settings.customFontFamily,
+	)
+	const activeCustomFontFamily = useMemo(() => {
+		if (customFontFileName) {
+			return ensureCustomFontRegisteredSync(
+				customFontFileName,
+				customFontFamily,
+			)
+		}
+		return customFontFamily?.trim() || null
+	}, [customFontFileName, customFontFamily])
+
 	useEffect(() => {
 		// 同步原生控件、系统菜单，以及仍读取 useColorScheme 的组件。
 		Appearance.setColorScheme(pureWhiteBackground ? 'light' : 'unspecified')
 		return () => Appearance.setColorScheme('unspecified')
 	}, [pureWhiteBackground])
 
-	const paperTheme = useMemo(
-		() =>
-			pureWhiteBackground
+	const paperTheme = useMemo(() => {
+		const basePaperFonts = pureWhiteBackground
+			? lightPaperFonts
+			: colorScheme === 'dark'
+				? darkPaperFonts
+				: lightPaperFonts
+		const resolvedPaperFonts = activeCustomFontFamily
+			? applyCustomFontFamily(basePaperFonts, activeCustomFontFamily)
+			: basePaperFonts
+
+		return pureWhiteBackground
+			? {
+					...MD3LightTheme,
+					fonts: resolvedPaperFonts,
+					colors: buildPureWhitePaperColors(),
+				}
+			: colorScheme === 'dark'
 				? {
-						...MD3LightTheme,
-						fonts: lightPaperFonts,
-						colors: buildPureWhitePaperColors(),
+						...MD3DarkTheme,
+						fonts: resolvedPaperFonts,
+						colors: buildMaterial3PaperColors(colorScheme),
 					}
-				: colorScheme === 'dark'
-					? {
-							...MD3DarkTheme,
-							fonts: darkPaperFonts,
-							colors: buildMaterial3PaperColors(colorScheme),
-						}
-					: {
-							...MD3LightTheme,
-							fonts: lightPaperFonts,
-							colors: buildMaterial3PaperColors(colorScheme),
-						},
-		[colorScheme, pureWhiteBackground],
-	)
+				: {
+						...MD3LightTheme,
+						fonts: resolvedPaperFonts,
+						colors: buildMaterial3PaperColors(colorScheme),
+					}
+	}, [colorScheme, pureWhiteBackground, activeCustomFontFamily])
 
 	const navigationTheme = useMemo(() => {
 		const isDark = !pureWhiteBackground && colorScheme === 'dark'
 		const base = isDark ? NavDarkTheme : NavDefaultTheme
+		const baseNavFonts = isDark ? darkNavFonts : lightNavFonts
 		return {
 			...base,
 			dark: isDark,
-			fonts: isDark ? darkNavFonts : lightNavFonts,
+			fonts: activeCustomFontFamily
+				? applyCustomFontFamily(baseNavFonts, activeCustomFontFamily)
+				: baseNavFonts,
 			colors: {
 				...base.colors,
 				background: paperTheme.colors.background,
@@ -168,7 +209,7 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 				notification: isDark ? '#ff453a' : '#ff3b30',
 			},
 		}
-	}, [colorScheme, pureWhiteBackground, paperTheme])
+	}, [colorScheme, pureWhiteBackground, paperTheme, activeCustomFontFamily])
 
 	return (
 		<SafeAreaProvider>
