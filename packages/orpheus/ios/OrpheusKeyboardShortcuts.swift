@@ -265,7 +265,11 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             return
         }
 
-        if action == "navigateBack" || action == "togglePlayer" {
+        if action == "navigateBack"
+            || action == "togglePlayer"
+            || action == "toggleMute"
+            || action == "volumeDown"
+            || action == "volumeUp" {
             guard isGlobalEnabled else { return }
         } else if action == "dismissModal" {
             guard activeModalDismissKey != nil else { return }
@@ -322,12 +326,15 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
         if let cached = cachedGlobalCommands {
             return cached
         }
-        // 同时监听 Esc、英文反引号 "`" 以及中文拼音输入法下同键位的 "·" (U+00B7)，以及全局 M 打开/关闭播放器
+        // 同时监听 Esc、英文反引号 "`" 以及中文拼音输入法下同键位的 "·" (U+00B7)，全局 M 打开/关闭播放器，以及 0/-/+ 控制应用独立音量
         let commands = buildCommands([
             ("返回上一级", UIKeyCommand.inputEscape, [], "navigateBack"),
             ("返回上一级", "`", [], "navigateBack"),
             ("返回上一级", "·", [], "navigateBack"),
             ("打开 / 关闭播放器", "m", [], "togglePlayer"),
+            ("静音 / 取消静音", "0", [], "toggleMute"),
+            ("降低应用音量", "-", [], "volumeDown"),
+            ("增大应用音量", "=", [], "volumeUp"),
         ])
         cachedGlobalCommands = commands
         return commands

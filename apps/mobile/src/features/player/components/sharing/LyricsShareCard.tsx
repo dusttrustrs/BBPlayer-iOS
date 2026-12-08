@@ -2,11 +2,13 @@ import { type LyricLine } from '@bbplayer/splash'
 import { Image, type ImageRef } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { RefObject } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, Text as RNText, View } from 'react-native'
 import SquircleView from 'react-native-fast-squircle'
 import { Icon, Text } from 'react-native-paper'
 import QRCode from 'react-native-qrcode-svg'
 import ViewShot, { ViewShotRef } from 'react-native-view-shot'
+
+import { useLyricsCustomFontFamily } from '@/hooks/ui/useLyricsCustomFontFamily'
 
 interface LyricsShareCardProps {
 	title: string
@@ -27,6 +29,11 @@ export const LyricsShareCard = ({
 	viewShotRef,
 	backgroundColor,
 }: LyricsShareCardProps) => {
+	const lyricsFontFamily = useLyricsCustomFontFamily()
+	const lyricsFontStyle = lyricsFontFamily
+		? { fontFamily: lyricsFontFamily }
+		: undefined
+
 	return (
 		<ViewShot
 			ref={viewShotRef}
@@ -93,22 +100,21 @@ export const LyricsShareCard = ({
 							key={`${lyric.startTime}-${index}`}
 							style={styles.lyricLine}
 						>
-							<Text
-								variant='headlineSmall'
-								style={[styles.lyricText, { color: '#fff' }]}
+							<RNText
+								style={[styles.lyricText, { color: '#fff' }, lyricsFontStyle]}
 							>
 								{lyric.content}
-							</Text>
+							</RNText>
 							{lyric.translations?.[0] && (
-								<Text
-									variant='bodyMedium'
+								<RNText
 									style={[
 										styles.translationText,
 										{ color: 'rgba(255,255,255,0.7)' },
+										lyricsFontStyle,
 									]}
 								>
 									{lyric.translations[0]}
-								</Text>
+								</RNText>
 							)}
 						</View>
 					))}
@@ -213,10 +219,13 @@ const styles = StyleSheet.create({
 		flexDirection: 'column',
 	},
 	lyricText: {
+		fontSize: 24,
 		fontWeight: '600',
 		lineHeight: 32,
 	},
 	translationText: {
+		fontSize: 14,
+		lineHeight: 20,
 		marginTop: 4,
 	},
 	footer: {

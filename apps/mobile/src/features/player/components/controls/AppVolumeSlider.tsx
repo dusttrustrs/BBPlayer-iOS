@@ -1,5 +1,4 @@
-import { Orpheus } from '@bbplayer/orpheus'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import {
 	type LayoutChangeEvent,
 	Pressable,
@@ -16,31 +15,8 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { useAppVolumeStore } from '@/hooks/stores/useAppVolumeStore'
 import * as Haptics from '@/utils/haptics'
-
-function readNativeAppVolume(): number {
-	try {
-		if (typeof Orpheus.getAppVolume === 'function') {
-			const val = Orpheus.getAppVolume()
-			if (Number.isFinite(val)) {
-				return Math.max(0, Math.min(1, val))
-			}
-		}
-	} catch {
-		// fallback to full volume if native method is unavailable
-	}
-	return 1
-}
-
-function writeNativeAppVolume(volume: number) {
-	try {
-		if (typeof Orpheus.setAppVolume === 'function') {
-			Orpheus.setAppVolume(Math.max(0, Math.min(1, volume)))
-		}
-	} catch {
-		// ignore if unavailable
-	}
-}
 
 interface AppVolumeSliderProps {
 	onDragStateChange?: (dragging: boolean) => void
@@ -52,33 +28,26 @@ export const AppVolumeSlider = memo(function AppVolumeSlider({
 	const { colors } = useTheme()
 	const isDark = useColorScheme() === 'dark'
 
-	const initialVolume = useMemo(() => readNativeAppVolume(), [])
-	const [volumeState, setVolumeState] = useState(initialVolume)
+	const volumeState = useAppVolumeStore((state) => state.volume)
 	const [isDragging, setIsDragging] = useState(false)
-	const lastNonZeroVolumeRef = useRef(
-		initialVolume > 0.05 ? initialVolume : 0.7,
-	)
 
 	const trackWidthSV = useSharedValue(1)
-	const volumeSV = useSharedValue(initialVolume)
+	const volumeSV = useSharedValue(volumeState)
 	const isDraggingSV = useSharedValue(false)
 
 	useEffect(() => {
-		const synced = readNativeAppVolume()
+		const synced = useAppVolumeStore.getState().syncFromNative()
 		volumeSV.set(synced)
-		setVolumeState(synced)
 	}, [volumeSV])
 
 	useEffect(() => {
-		if (volumeState > 0.05) {
-			lastNonZeroVolumeRef.current = volumeState
+		if (!isDragging) {
+			volumeSV.set(withTiming(volumeState, { duration: 100 }))
 		}
-	}, [volumeState])
+	}, [volumeState, isDragging, volumeSV])
 
 	const applyVolumeFromJS = useCallback((next: number) => {
-		const clamped = Math.max(0, Math.min(1, next))
-		setVolumeState(clamped)
-		writeNativeAppVolume(clamped)
+		useAppVolumeStore.getState().setVolume(next)
 	}, [])
 
 	const notifyDragging = useCallback(
@@ -105,10 +74,9 @@ export const AppVolumeSlider = memo(function AppVolumeSlider({
 
 	const handleToggleMute = useCallback(() => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		const target = volumeState <= 0.01 ? lastNonZeroVolumeRef.current || 0.7 : 0
+		const target = useAppVolumeStore.getState().toggleMute()
 		volumeSV.set(withTiming(target, { duration: 140 }))
-		applyVolumeFromJS(target)
-	}, [volumeState, volumeSV, applyVolumeFromJS])
+	}, [volumeSV])
 
 	const gesture = useMemo(() => {
 		const pan = Gesture.Pan()

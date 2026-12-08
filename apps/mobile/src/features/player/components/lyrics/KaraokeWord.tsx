@@ -2,7 +2,6 @@ import type { LyricSpan } from '@bbplayer/splash'
 import { memo } from 'react'
 import type { StyleProp, TextStyle } from 'react-native'
 import { StyleSheet, Text, View } from 'react-native'
-import { useTheme } from 'react-native-paper'
 import Animated, {
 	createAnimatedComponent,
 	Extrapolation,
@@ -21,6 +20,7 @@ interface KaraokeWordProps {
 	baseStyle?: StyleProp<TextStyle>
 	activeColor: string
 	inactiveColor: string
+	fontFamily?: string | null
 }
 
 export const KaraokeWord = memo(function KaraokeWord({
@@ -29,11 +29,9 @@ export const KaraokeWord = memo(function KaraokeWord({
 	baseStyle,
 	activeColor,
 	inactiveColor,
+	fontFamily,
 }: KaraokeWordProps) {
-	const { fonts } = useTheme()
-	const customFontStyle = fonts.default.fontFamily
-		? { fontFamily: fonts.default.fontFamily }
-		: undefined
+	const customFontStyle = fontFamily ? { fontFamily } : undefined
 	const localProgress = useSharedValue(0)
 	const layoutWidth = useSharedValue(0)
 

@@ -11,6 +11,7 @@ import JSZip from 'jszip'
 
 import { restorePlaybackContextState } from '@/hooks/stores/playbackContextStore'
 import useAppStore, { serializeCookieObject } from '@/hooks/stores/useAppStore'
+import { useAppVolumeStore } from '@/hooks/stores/useAppVolumeStore'
 import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import { queryClient } from '@/lib/config/queryClient'
@@ -217,6 +218,7 @@ async function restoreOrpheusSettings(
 	) {
 		try {
 			Orpheus.setAppVolume(pq.config_app_volume)
+			useAppVolumeStore.getState().syncFromNative()
 		} catch (e) {
 			logger.warning('恢复应用独立音量失败', e)
 		}

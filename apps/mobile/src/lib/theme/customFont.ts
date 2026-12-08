@@ -108,9 +108,11 @@ export interface ImportedCustomFont {
 }
 
 /**
- * 弹出文件选择器导入 .ttf 或 .ttc 字体文件，持久保存到 Documents/custom_fonts 并注册为全局字体。
+ * 弹出文件选择器导入 .ttf 或 .ttc 字体文件，持久保存到 Documents/custom_fonts 并注册字体。
  */
-export async function pickAndInstallCustomFont(): Promise<ImportedCustomFont | null> {
+export async function pickAndInstallCustomFont(
+	scope: 'app' | 'lyrics' = 'app',
+): Promise<ImportedCustomFont | null> {
 	const picked = await DocumentPicker.getDocumentAsync({
 		type: ['font/ttf', 'font/collection', '*/*'],
 		copyToCacheDirectory: true,
@@ -127,7 +129,7 @@ export async function pickAndInstallCustomFont(): Promise<ImportedCustomFont | n
 	}
 
 	const dir = getCustomFontDirectory()
-	const fileName = `font_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`
+	const fileName = `font_${scope}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`
 	const destFile = new FileSystem.File(dir, fileName)
 	if (destFile.exists) {
 		destFile.delete()
@@ -160,7 +162,7 @@ export async function pickAndInstallCustomFont(): Promise<ImportedCustomFont | n
 		}
 	}
 
-	const androidAlias = `bbplayer_custom_font_${Date.now()}`
+	const androidAlias = `bbplayer_${scope}_font_${Date.now()}`
 	try {
 		await loadAsync({ [androidAlias]: destFile.uri })
 	} catch {
@@ -179,8 +181,18 @@ export async function pickAndInstallCustomFont(): Promise<ImportedCustomFont | n
 	}
 }
 
-export function removeCustomFontFiles(keepFileName?: string | null): void {
-	const keep = sanitizeFontFileName(keepFileName)
+export function cleanupUnusedCustomFontFiles(
+	keepFileNames: (string | null | undefined)[],
+): void {
+	const keepSet = new Set<string>()
+	for (const raw of keepFileNames) {
+		const sanitized = sanitizeFontFileName(raw)
+		if (sanitized) {
+			keepSet.add(sanitized)
+		}
+	}
+
+	let removedAny = false
 	try {
 		const dir = new FileSystem.Directory(
 			FileSystem.Paths.document,
@@ -188,7 +200,8 @@ export function removeCustomFontFiles(keepFileName?: string | null): void {
 		)
 		if (!dir.exists) return
 		for (const entry of dir.list()) {
-			if (entry instanceof FileSystem.File && entry.name !== keep) {
+			if (entry instanceof FileSystem.File && !keepSet.has(entry.name)) {
+				removedAny = true
 				if (Platform.OS === 'ios') {
 					unregisterCustomFont(entry.uri)
 				}
@@ -202,5 +215,17 @@ export function removeCustomFontFiles(keepFileName?: string | null): void {
 		}
 	} catch {
 		// ignore directory cleanup error
+	}
+
+	if (removedAny && Platform.OS === 'ios' && keepSet.size > 0) {
+		for (const keptFileName of keepSet) {
+			const uri = resolveCustomFontUri(keptFileName)
+			if (!uri) continue
+			registeredFontUriToFamily.delete(uri)
+			const result = registerCustomFont(uri)
+			if (result?.familyName) {
+				registeredFontUriToFamily.set(uri, result.familyName)
+			}
+		}
 	}
 }

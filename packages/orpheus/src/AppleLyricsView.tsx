@@ -9,6 +9,9 @@ export type GlobalKeyboardShortcutAction =
 	| 'navigateBack'
 	| 'togglePlayer'
 	| 'dismissModal'
+	| 'toggleMute'
+	| 'volumeDown'
+	| 'volumeUp'
 
 export type HomeTabsKeyboardShortcutAction = 'prevHomeTab' | 'nextHomeTab'
 
@@ -40,6 +43,9 @@ const GLOBAL_KEYBOARD_ACTIONS = new Set<string>([
 	'navigateBack',
 	'togglePlayer',
 	'dismissModal',
+	'toggleMute',
+	'volumeDown',
+	'volumeUp',
 ])
 
 const HOME_TABS_KEYBOARD_ACTIONS = new Set<string>([

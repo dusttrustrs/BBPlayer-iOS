@@ -56,6 +56,7 @@ export interface LyricLineItemProps {
 	currentTime: SharedValue<number>
 	enableVerbatimLyrics: boolean
 	preferredLyricType?: 'translation' | 'romaji'
+	fontFamily?: string | null
 }
 
 export const ModernLyricLineItem = memo(function ModernLyricLineItem({
@@ -67,8 +68,10 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 	currentTime,
 	enableVerbatimLyrics,
 	preferredLyricType = 'translation',
+	fontFamily,
 }: LyricLineItemProps) {
 	const theme = useTheme()
+	const lyricsFontStyle = fontFamily ? { fontFamily } : undefined
 
 	const isHighlighted = useDerivedValue(() => {
 		return currentHighlightIndex.value === index
@@ -136,6 +139,7 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 							baseStyle={styles.modernItemText}
 							activeColor={theme.colors.primary}
 							inactiveColor={theme.colors.onSurfaceDisabled}
+							fontFamily={fontFamily}
 						/>
 					))}
 				</View>
@@ -143,7 +147,9 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 		}
 
 		return (
-			<Animated.Text style={[styles.modernItemText, textAnimatedStyle]}>
+			<Animated.Text
+				style={[styles.modernItemText, lyricsFontStyle, textAnimatedStyle]}
+			>
 				{item.content}
 			</Animated.Text>
 		)
@@ -189,7 +195,11 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 				{renderContent()}
 				{subText && (
 					<Animated.Text
-						style={[styles.modernItemTranslation, textAnimatedStyle]}
+						style={[
+							styles.modernItemTranslation,
+							lyricsFontStyle,
+							textAnimatedStyle,
+						]}
 					>
 						{subText}
 					</Animated.Text>
