@@ -148,6 +148,12 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 	const customFontFamily = useAppStore(
 		(state) => state.settings.customFontFamily,
 	)
+	const lyricsCustomFontFileName = useAppStore(
+		(state) => state.settings.lyricsCustomFontFileName,
+	)
+	const lyricsCustomFontFamily = useAppStore(
+		(state) => state.settings.lyricsCustomFontFamily,
+	)
 	const activeCustomFontFamily = useMemo(() => {
 		if (customFontFileName) {
 			return ensureCustomFontRegisteredSync(
@@ -157,6 +163,15 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 		}
 		return customFontFamily?.trim() || null
 	}, [customFontFileName, customFontFamily])
+
+	useEffect(() => {
+		if (lyricsCustomFontFileName) {
+			ensureCustomFontRegisteredSync(
+				lyricsCustomFontFileName,
+				lyricsCustomFontFamily,
+			)
+		}
+	}, [lyricsCustomFontFileName, lyricsCustomFontFamily])
 
 	useEffect(() => {
 		// 同步原生控件、系统菜单，以及仍读取 useColorScheme 的组件。

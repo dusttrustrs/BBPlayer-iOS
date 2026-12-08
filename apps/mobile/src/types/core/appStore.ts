@@ -44,6 +44,9 @@ interface Settings {
 	customFontFileName?: string | null
 	customFontFamily?: string | null
 	customFontDisplayName?: string | null
+	lyricsCustomFontFileName?: string | null
+	lyricsCustomFontFamily?: string | null
+	lyricsCustomFontDisplayName?: string | null
 	lyricControlButtonMode?: 'always' | 'auto-hide' | 'never'
 }
 

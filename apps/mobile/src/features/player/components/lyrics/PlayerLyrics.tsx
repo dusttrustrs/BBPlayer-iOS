@@ -11,6 +11,7 @@ import {
 	Pressable,
 	ScrollView,
 	StyleSheet,
+	Text as RNText,
 	useWindowDimensions,
 	View,
 } from 'react-native'
@@ -31,6 +32,7 @@ import { lyricsQueryKeys, useSmartFetchLyrics } from '@/hooks/queries/lyrics'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { useLyricsCustomFontFamily } from '@/hooks/ui/useLyricsCustomFontFamily'
 import { queryClient } from '@/lib/config/queryClient'
 import lyricService from '@/lib/services/lyricService'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -102,9 +104,7 @@ const Lyrics = memo(function Lyrics({
 			isNativeLyricsViewSupported &&
 			(state.settings.enableAppleStyleLyrics ?? true),
 	)
-	const customFontFamily = useAppStore(
-		(state) => state.settings.customFontFamily,
-	)
+	const lyricsFontFamily = useLyricsCustomFontFamily()
 
 	const scrollToIndex = useCallback(
 		(index: number, animated = true) => {
@@ -434,14 +434,17 @@ const Lyrics = memo(function Lyrics({
 					scrollEventThrottle={16}
 					onScroll={scrollHandler}
 				>
-					<Text
-						variant='bodyMedium'
-						style={styles.rawLyricsText}
+					<RNText
+						style={[
+							styles.rawLyricsText,
+							{ color: colors.onSurface },
+							lyricsFontFamily ? { fontFamily: lyricsFontFamily } : undefined,
+						]}
 					>
 						{lyrics ? '原始歌词：' : ''}
 						{lyrics.lrc}
 						{lyrics.tlyric ? `\n\n翻译歌词：${lyrics.tlyric}` : ''}
-					</Text>
+					</RNText>
 				</Animated.ScrollView>
 			)
 		}
@@ -501,6 +504,7 @@ const Lyrics = memo(function Lyrics({
 								currentTime={adjustedCurrentTime}
 								enableVerbatimLyrics={enableVerbatimLyrics}
 								preferredLyricType={preferredLyricType}
+								fontFamily={lyricsFontFamily}
 							/>
 						</View>
 					)
@@ -531,7 +535,7 @@ const Lyrics = memo(function Lyrics({
 			fadeTop={60}
 			fadeBottom={60}
 			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}
-			fontFamily={customFontFamily ?? undefined}
+			fontFamily={lyricsFontFamily ?? ''}
 			onLinePress={({ nativeEvent }) => {
 				void handleJumpToLyric(nativeEvent.index)
 			}}
@@ -643,6 +647,8 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 	},
 	rawLyricsText: {
+		fontSize: 14,
+		lineHeight: 20,
 		textAlign: 'center',
 	},
 	lyricsContainer: {

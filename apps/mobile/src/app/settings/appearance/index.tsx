@@ -15,8 +15,8 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { cleanupUnusedCustomBackgroundFiles } from '@/lib/theme/customBackground'
 import {
+	cleanupUnusedCustomFontFiles,
 	pickAndInstallCustomFont,
-	removeCustomFontFiles,
 } from '@/lib/theme/customFont'
 import toast from '@/utils/toast'
 
@@ -26,7 +26,9 @@ export default function AppearanceSettingsPage() {
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
 	const [customBgModalVisible, setCustomBgModalVisible] = useState(false)
-	const [isImportingFont, setIsImportingFont] = useState(false)
+	const [importingFontTarget, setImportingFontTarget] = useState<
+		'app' | 'lyrics' | null
+	>(null)
 
 	const setSettings = useAppStore((state) => state.setSettings)
 	const enableIPadMode = useAppStore(
@@ -66,7 +68,20 @@ export default function AppearanceSettingsPage() {
 	const customFontDisplayName = useAppStore(
 		(state) => state.settings.customFontDisplayName,
 	)
-	const hasCustomFont = Boolean(customFontFileName || customFontFamily)
+	const hasAppCustomFont = Boolean(customFontFileName || customFontFamily)
+
+	const lyricsCustomFontFileName = useAppStore(
+		(state) => state.settings.lyricsCustomFontFileName,
+	)
+	const lyricsCustomFontFamily = useAppStore(
+		(state) => state.settings.lyricsCustomFontFamily,
+	)
+	const lyricsCustomFontDisplayName = useAppStore(
+		(state) => state.settings.lyricsCustomFontDisplayName,
+	)
+	const hasLyricsCustomFont = Boolean(
+		lyricsCustomFontFileName || lyricsCustomFontFamily,
+	)
 
 	const handleResetCustomBackground = () => {
 		alert(
@@ -91,44 +106,88 @@ export default function AppearanceSettingsPage() {
 		)
 	}
 
-	const handleImportCustomFont = async () => {
-		if (isImportingFont) return
-		setIsImportingFont(true)
+	const handleImportCustomFont = async (target: 'app' | 'lyrics') => {
+		if (importingFontTarget !== null) return
+		setImportingFontTarget(target)
 		try {
-			const installed = await pickAndInstallCustomFont()
+			const installed = await pickAndInstallCustomFont(target)
 			if (!installed) return
-			removeCustomFontFiles(installed.fileName)
-			setSettings({
-				customFontFileName: installed.fileName,
-				customFontFamily: installed.familyName,
-				customFontDisplayName: installed.displayName,
-			})
-			toast.success(`已应用字体「${installed.displayName}」`)
+			const currentSettings = useAppStore.getState().settings
+			if (target === 'app') {
+				cleanupUnusedCustomFontFiles([
+					installed.fileName,
+					currentSettings.lyricsCustomFontFileName,
+				])
+				setSettings({
+					customFontFileName: installed.fileName,
+					customFontFamily: installed.familyName,
+					customFontDisplayName: installed.displayName,
+				})
+				toast.success(`已应用界面字体「${installed.displayName}」`)
+			} else {
+				cleanupUnusedCustomFontFiles([
+					currentSettings.customFontFileName,
+					installed.fileName,
+				])
+				setSettings({
+					lyricsCustomFontFileName: installed.fileName,
+					lyricsCustomFontFamily: installed.familyName,
+					lyricsCustomFontDisplayName: installed.displayName,
+				})
+				toast.success(`已应用歌词字体「${installed.displayName}」`)
+			}
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : '导入自定义字体失败'
 			toast.error(message)
 		} finally {
-			setIsImportingFont(false)
+			setImportingFontTarget(null)
 		}
 	}
 
-	const handleResetCustomFont = () => {
+	const handleResetAppFont = () => {
 		alert(
-			'恢复默认字体',
-			'确定要清除当前自定义字体并恢复为系统默认字体吗？',
+			'恢复默认界面字体',
+			'确定要清除当前 App 界面自定义字体并恢复为系统默认字体吗？不会影响已设置的歌词字体。',
 			[
 				{ text: '取消' },
 				{
 					text: '确定',
 					onPress: () => {
-						removeCustomFontFiles(null)
+						const currentLyricsFile =
+							useAppStore.getState().settings.lyricsCustomFontFileName
+						cleanupUnusedCustomFontFiles([currentLyricsFile])
 						setSettings({
 							customFontFileName: null,
 							customFontFamily: null,
 							customFontDisplayName: null,
 						})
-						toast.success('已恢复默认字体')
+						toast.success('已恢复默认界面字体')
+					},
+				},
+			],
+			{ cancelable: true },
+		)
+	}
+
+	const handleResetLyricsFont = () => {
+		alert(
+			'恢复默认歌词字体',
+			'确定要清除当前歌词自定义字体并恢复为系统默认字体吗？不会影响已设置的 App 界面字体。',
+			[
+				{ text: '取消' },
+				{
+					text: '确定',
+					onPress: () => {
+						const currentAppFile =
+							useAppStore.getState().settings.customFontFileName
+						cleanupUnusedCustomFontFiles([currentAppFile])
+						setSettings({
+							lyricsCustomFontFileName: null,
+							lyricsCustomFontFamily: null,
+							lyricsCustomFontDisplayName: null,
+						})
+						toast.success('已恢复默认歌词字体')
 					},
 				},
 			],
@@ -313,34 +372,71 @@ export default function AppearanceSettingsPage() {
 				<ThemeSection disabled={pureWhiteBackground} />
 
 				<SettingsSectionTitle title='个性字体' />
+				<Text style={styles.fontSubTitle}>App 界面字体</Text>
 				<Text
 					variant='bodySmall'
-					style={{ color: colors.onSurfaceVariant, marginTop: 12 }}
+					style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
 				>
-					{hasCustomFont
-						? `当前字体：${customFontDisplayName || customFontFamily}`
-						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并全局应用'}
+					{hasAppCustomFont
+						? `当前界面字体：${customFontDisplayName || customFontFamily}`
+						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并应用到 App 界面（不包含歌词）'}
 				</Text>
 				<View style={styles.buttonGroup}>
 					<Button
 						mode='outlined'
-						loading={isImportingFont}
-						disabled={isImportingFont}
-						onPress={() => void handleImportCustomFont()}
-						testID='custom-font-button'
+						loading={importingFontTarget === 'app'}
+						disabled={importingFontTarget !== null}
+						onPress={() => void handleImportCustomFont('app')}
+						testID='custom-app-font-button'
 					>
-						自定义字体
+						自定义界面字体
 					</Button>
 					<Button
 						mode='outlined'
-						disabled={!hasCustomFont || isImportingFont}
+						disabled={!hasAppCustomFont || importingFontTarget !== null}
 						textColor={
-							!hasCustomFont || isImportingFont ? undefined : colors.error
+							!hasAppCustomFont || importingFontTarget !== null
+								? undefined
+								: colors.error
 						}
-						onPress={handleResetCustomFont}
-						testID='reset-font-button'
+						onPress={handleResetAppFont}
+						testID='reset-app-font-button'
 					>
-						恢复默认字体
+						恢复默认界面字体
+					</Button>
+				</View>
+
+				<Text style={[styles.fontSubTitle, { marginTop: 20 }]}>歌词字体</Text>
+				<Text
+					variant='bodySmall'
+					style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
+				>
+					{hasLyricsCustomFont
+						? `当前歌词字体：${lyricsCustomFontDisplayName || lyricsCustomFontFamily}`
+						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并单独应用到歌词界面'}
+				</Text>
+				<View style={styles.buttonGroup}>
+					<Button
+						mode='outlined'
+						loading={importingFontTarget === 'lyrics'}
+						disabled={importingFontTarget !== null}
+						onPress={() => void handleImportCustomFont('lyrics')}
+						testID='custom-lyrics-font-button'
+					>
+						自定义歌词字体
+					</Button>
+					<Button
+						mode='outlined'
+						disabled={!hasLyricsCustomFont || importingFontTarget !== null}
+						textColor={
+							!hasLyricsCustomFont || importingFontTarget !== null
+								? undefined
+								: colors.error
+						}
+						onPress={handleResetLyricsFont}
+						testID='reset-lyrics-font-button'
+					>
+						恢复默认歌词字体
 					</Button>
 				</View>
 			</ScrollView>
@@ -374,7 +470,11 @@ const styles = StyleSheet.create({
 		marginRight: 16,
 	},
 	buttonGroup: {
-		marginTop: 16,
+		marginTop: 12,
 		gap: 12,
+	},
+	fontSubTitle: {
+		marginTop: 12,
+		fontWeight: '600',
 	},
 })

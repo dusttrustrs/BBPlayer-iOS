@@ -38,6 +38,11 @@ import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
 import { triggerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
 import { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import useAppStoreObj from '@/hooks/stores/useAppStore'
+import {
+	APP_VOLUME_MUTE_THRESHOLD,
+	KEYBOARD_APP_VOLUME_STEP,
+	useAppVolumeStore,
+} from '@/hooks/stores/useAppVolumeStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
@@ -62,6 +67,7 @@ import * as Haptics from '@/utils/haptics'
 import log, { cleanOldLogFiles, reportErrorToSentry } from '@/utils/log'
 import { storage } from '@/utils/mmkv'
 import { isActuallyOffline } from '@/utils/network'
+import toast from '@/utils/toast'
 
 import migrations from '../../drizzle/migrations'
 
@@ -268,8 +274,42 @@ function RootLayout() {
 		let lastBackAt = 0
 		let lastDismissModalAt = 0
 		let lastTogglePlayerAt = 0
+		let lastMuteAt = 0
+		let lastVolumeStepAt = 0
 		return subscribeGlobalKeyboardShortcuts((action) => {
 			const now = Date.now()
+			if (action === 'toggleMute') {
+				if (now - lastMuteAt < 180) return
+				lastMuteAt = now
+				const next = useAppVolumeStore.getState().toggleMute()
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				toast.show(
+					next <= APP_VOLUME_MUTE_THRESHOLD
+						? '应用音量：已静音'
+						: `应用音量：${Math.round(next * 100)}%`,
+					{ id: 'app-volume-shortcut', duration: 1200 },
+				)
+				return
+			}
+
+			if (action === 'volumeDown' || action === 'volumeUp') {
+				if (now - lastVolumeStepAt < 50) return
+				lastVolumeStepAt = now
+				const delta =
+					action === 'volumeDown'
+						? -KEYBOARD_APP_VOLUME_STEP
+						: KEYBOARD_APP_VOLUME_STEP
+				const next = useAppVolumeStore.getState().stepVolume(delta)
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				toast.show(
+					next <= APP_VOLUME_MUTE_THRESHOLD
+						? '应用音量：已静音 (0%)'
+						: `应用音量：${Math.round(next * 100)}%`,
+					{ id: 'app-volume-shortcut', duration: 1200 },
+				)
+				return
+			}
+
 			if (action === 'dismissModal') {
 				if (now - lastDismissModalAt < 220) return
 				lastDismissModalAt = now
