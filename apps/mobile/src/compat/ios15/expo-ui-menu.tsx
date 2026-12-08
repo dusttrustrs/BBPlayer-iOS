@@ -1,5 +1,4 @@
 import { NativeLiquidGlassView } from '@bbplayer/orpheus'
-import Color from 'color'
 import {
 	cloneElement,
 	forwardRef,
@@ -31,12 +30,16 @@ import {
 	useTheme,
 } from 'react-native-paper'
 import Animated, {
+	cancelAnimation,
 	Easing,
+	Extrapolation,
+	interpolate,
 	useAnimatedStyle,
 	useSharedValue,
 	withSpring,
 	withTiming,
 } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import useAppStore from '@/hooks/stores/useAppStore'
 
@@ -140,41 +143,55 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		const pendingActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
 			null,
 		)
-		const [visible, setVisible] = useState(false)
+		const closeFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+			null,
+		)
+		const isClosingRef = useRef(false)
+		const isMountedRef = useRef(false)
+		const lastHandledOpenSeqRef = useRef(0)
+		const pendingEventIdRef = useRef<string | null>(null)
+		const [mounted, setMounted] = useState(false)
+		const [openRequestSeq, setOpenRequestSeq] = useState(0)
+		const [openSeq, setOpenSeq] = useState(0)
+		const [isClosing, setIsClosing] = useState(false)
 		const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null)
 		const [submenuStack, setSubmenuStack] = useState<
 			{ title?: string; actions: MenuAction[] }[]
 		>([])
 
-		const menuScale = useSharedValue(0.9)
-		const menuOpacity = useSharedValue(0)
+		const progress = useSharedValue(0)
+		const originOffsetX = useSharedValue(0)
+		const originOffsetY = useSharedValue(0)
+		const submenuPulse = useSharedValue(1)
 
-		useEffect(() => {
-			if (visible) {
-				menuScale.set(0.9)
-				menuOpacity.set(0)
-				menuScale.set(
-					withSpring(1, {
-						damping: 24,
-						stiffness: 340,
-						mass: 0.78,
-					}),
-				)
-				menuOpacity.set(
-					withTiming(1, {
-						duration: 140,
-						easing: Easing.out(Easing.cubic),
-					}),
-				)
-			} else {
-				menuScale.set(0.9)
-				menuOpacity.set(0)
+		const backdropAnimatedStyle = useAnimatedStyle(() => ({
+			opacity: interpolate(progress.value, [0, 1], [0, 1], Extrapolation.CLAMP),
+		}))
+
+		const menuAnimatedStyle = useAnimatedStyle(() => {
+			const p = progress.value
+			const scale = interpolate(p, [0, 1], [0.18, 1]) * submenuPulse.value
+			const tx = originOffsetX.value * (1 - scale)
+			const ty = originOffsetY.value * (1 - scale)
+			const opacity = interpolate(
+				p,
+				[0, 0.28, 1],
+				[0, 1, 1],
+				Extrapolation.CLAMP,
+			)
+			return {
+				opacity,
+				transform: [{ translateX: tx }, { translateY: ty }, { scale }],
 			}
-		}, [visible, menuOpacity, menuScale])
+		})
 
-		const menuAnimatedStyle = useAnimatedStyle(() => ({
-			opacity: menuOpacity.value,
-			transform: [{ scale: menuScale.value }],
+		const contentAnimatedStyle = useAnimatedStyle(() => ({
+			opacity: interpolate(
+				progress.value,
+				[0, 0.22, 0.72, 1],
+				[0, 0, 1, 1],
+				Extrapolation.CLAMP,
+			),
 		}))
 
 		useEffect(
@@ -182,6 +199,10 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				if (pendingActionTimerRef.current !== null) {
 					clearTimeout(pendingActionTimerRef.current)
 					pendingActionTimerRef.current = null
+				}
+				if (closeFallbackTimerRef.current !== null) {
+					clearTimeout(closeFallbackTimerRef.current)
+					closeFallbackTimerRef.current = null
 				}
 			},
 			[],
@@ -200,21 +221,114 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			[currentLevel.actions],
 		)
 
-		const closeMenu = useCallback(() => {
-			setVisible(false)
+		const finishClose = useCallback(() => {
+			if (closeFallbackTimerRef.current !== null) {
+				clearTimeout(closeFallbackTimerRef.current)
+				closeFallbackTimerRef.current = null
+			}
+			if (!isClosingRef.current) return
+			isClosingRef.current = false
+			isMountedRef.current = false
+			setIsClosing(false)
+			setMounted(false)
 			setSubmenuStack([])
 			onCloseMenu?.()
-		}, [onCloseMenu])
+
+			const eventId = pendingEventIdRef.current
+			pendingEventIdRef.current = null
+			if (eventId !== null) {
+				if (pendingActionTimerRef.current !== null) {
+					clearTimeout(pendingActionTimerRef.current)
+				}
+				pendingActionTimerRef.current = setTimeout(() => {
+					pendingActionTimerRef.current = null
+					onPressAction?.({
+						nativeEvent: {
+							event: eventId,
+						},
+					})
+				}, 50)
+			}
+		}, [onCloseMenu, onPressAction])
+
+		const closeMenu = useCallback(
+			(eventId?: string) => {
+				if (!mounted || isClosingRef.current) return
+				isClosingRef.current = true
+				setIsClosing(true)
+				pendingEventIdRef.current = eventId ?? null
+				if (closeFallbackTimerRef.current !== null) {
+					clearTimeout(closeFallbackTimerRef.current)
+				}
+				closeFallbackTimerRef.current = setTimeout(() => {
+					finishClose()
+				}, 240)
+				cancelAnimation(progress)
+				progress.set(
+					withTiming(
+						0,
+						{
+							duration: 190,
+							easing: Easing.bezier(0.32, 0, 0.24, 1),
+						},
+						(finished) => {
+							'worklet'
+							if (finished) {
+								scheduleOnRN(finishClose)
+							}
+						},
+					),
+				)
+			},
+			[finishClose, mounted, progress],
+		)
+
+		const handleDismissMenu = useCallback(() => {
+			closeMenu()
+		}, [closeMenu])
 
 		const openMenu = useCallback(() => {
 			if (!actions || actions.length === 0) return
-			onOpenMenu?.()
-			setSubmenuStack([])
-			setVisible(true)
-		}, [actions, onOpenMenu])
+			setOpenRequestSeq((n) => n + 1)
+		}, [actions])
 
 		useEffect(() => {
-			if (!visible) return
+			if (
+				openRequestSeq === 0 ||
+				openRequestSeq === lastHandledOpenSeqRef.current
+			) {
+				return
+			}
+			lastHandledOpenSeqRef.current = openRequestSeq
+			if (!actions || actions.length === 0) return
+			if (isMountedRef.current && !isClosingRef.current) return
+
+			if (closeFallbackTimerRef.current !== null) {
+				clearTimeout(closeFallbackTimerRef.current)
+				closeFallbackTimerRef.current = null
+			}
+			if (pendingActionTimerRef.current !== null) {
+				clearTimeout(pendingActionTimerRef.current)
+				pendingActionTimerRef.current = null
+			}
+			isClosingRef.current = false
+			setIsClosing(false)
+			pendingEventIdRef.current = null
+
+			let cancelled = false
+			const startPresent = (rect: AnchorRect | null) => {
+				if (cancelled) return
+				cancelAnimation(progress)
+				progress.set(0)
+				submenuPulse.set(1)
+				isMountedRef.current = true
+				setAnchorRect(rect)
+				setSubmenuStack([])
+				onOpenMenu?.()
+				setOpenSeq((n) => n + 1)
+				setMounted(true)
+			}
+
 			const node = anchorRef.current
 			if (node && typeof node.measureInWindow === 'function') {
 				node.measureInWindow((x, y, width, height) => {
@@ -223,15 +337,19 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 						Number.isFinite(y) &&
 						(width > 0 || height > 0)
 					) {
-						setAnchorRect({ x, y, width, height })
+						startPresent({ x, y, width, height })
 					} else {
-						setAnchorRect(null)
+						startPresent(null)
 					}
 				})
 			} else {
-				setAnchorRect(null)
+				startPresent(null)
 			}
-		}, [visible])
+
+			return () => {
+				cancelled = true
+			}
+		}, [actions, onOpenMenu, openRequestSeq, progress, submenuPulse])
 
 		useImperativeHandle(
 			ref,
@@ -243,12 +361,16 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 
 		const handleActionPress = useCallback(
 			(action: MenuAction) => {
-				if (action.attributes?.disabled) return
+				if (isClosingRef.current || action.attributes?.disabled) return
 				if (
 					action.subactions &&
 					action.subactions.length > 0 &&
 					!action.displayInline
 				) {
+					submenuPulse.set(0.96)
+					submenuPulse.set(
+						withSpring(1, { damping: 22, stiffness: 380, mass: 0.7 }),
+					)
 					setSubmenuStack((prev) => [
 						...prev,
 						{ title: action.title, actions: action.subactions ?? [] },
@@ -258,18 +380,7 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				const eventId = action.id ?? action.title
 				const keepsPresented = Boolean(action.attributes?.keepsMenuPresented)
 				if (!keepsPresented) {
-					closeMenu()
-					if (pendingActionTimerRef.current !== null) {
-						clearTimeout(pendingActionTimerRef.current)
-					}
-					pendingActionTimerRef.current = setTimeout(() => {
-						pendingActionTimerRef.current = null
-						onPressAction?.({
-							nativeEvent: {
-								event: eventId,
-							},
-						})
-					}, 120)
+					closeMenu(eventId)
 					return
 				}
 				onPressAction?.({
@@ -278,7 +389,7 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 					},
 				})
 			},
-			[closeMenu, onPressAction],
+			[closeMenu, onPressAction, submenuPulse],
 		)
 
 		const flattenedRows = useMemo(() => {
@@ -328,12 +439,14 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		)
 		const menuWidth = Math.min(MENU_MAX_WIDTH, screenWidth - SCREEN_MARGIN * 2)
 
-		const positionStyle = useMemo<ViewStyle>(() => {
+		const menuLayout = useMemo(() => {
 			if (!anchorRect) {
-				return {
-					top: Math.max(SCREEN_MARGIN, (screenHeight - estimatedHeight) / 2),
-					left: Math.max(SCREEN_MARGIN, (screenWidth - menuWidth) / 2),
-				}
+				const top = Math.max(
+					SCREEN_MARGIN,
+					(screenHeight - estimatedHeight) / 2,
+				)
+				const left = Math.max(SCREEN_MARGIN, (screenWidth - menuWidth) / 2)
+				return { top, left, dx: 0, dy: 0 }
 			}
 
 			let left = anchorRect.x + anchorRect.width - menuWidth
@@ -350,8 +463,42 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				top = Math.max(SCREEN_MARGIN, anchorRect.y - estimatedHeight - 6)
 			}
 
-			return { top, left }
+			const anchorCenterX = anchorRect.x + anchorRect.width / 2
+			const anchorCenterY = anchorRect.y + anchorRect.height / 2
+			const menuCenterX = left + menuWidth / 2
+			const menuCenterY = top + estimatedHeight / 2
+			const dx = Math.max(
+				-menuWidth * 0.45,
+				Math.min(menuWidth * 0.45, anchorCenterX - menuCenterX),
+			)
+			const dy = Math.max(
+				-estimatedHeight * 0.48,
+				Math.min(estimatedHeight * 0.48, anchorCenterY - menuCenterY),
+			)
+
+			return { top, left, dx, dy }
 		}, [anchorRect, estimatedHeight, menuWidth, screenHeight, screenWidth])
+
+		useEffect(() => {
+			originOffsetX.set(menuLayout.dx)
+			originOffsetY.set(menuLayout.dy)
+		}, [menuLayout.dx, menuLayout.dy, originOffsetX, originOffsetY])
+
+		useEffect(() => {
+			if (!mounted) return
+			cancelAnimation(progress)
+			progress.set(0)
+			progress.set(
+				withSpring(1, {
+					damping: 24,
+					stiffness: 360,
+					mass: 0.78,
+				}),
+			)
+			return () => {
+				cancelAnimation(progress)
+			}
+		}, [mounted, openSeq, progress])
 
 		const triggerNode = isValidElement<TriggerElementProps>(children) ? (
 			shouldOpenOnLongPress ? (
@@ -379,8 +526,8 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 		)
 
 		const menuTintColor = isDark
-			? Color(colors.elevation.level3).alpha(0.56).rgb().string()
-			: Color(colors.elevation.level1).alpha(0.62).rgb().string()
+			? 'rgba(26, 26, 30, 0.46)'
+			: 'rgba(252, 252, 254, 0.58)'
 		const dividerColor = isDark
 			? 'rgba(255, 255, 255, 0.12)'
 			: 'rgba(0, 0, 0, 0.08)'
@@ -523,19 +670,26 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 				style={style}
 			>
 				{triggerNode}
-				{visible ? (
+				{mounted ? (
 					<Modal
 						transparent
-						visible={visible}
+						visible={mounted}
 						presentationStyle='overFullScreen'
 						animationType='none'
 						statusBarTranslucent
-						onRequestClose={closeMenu}
+						onRequestClose={handleDismissMenu}
 					>
-						<View style={styles.modalRoot}>
+						<View
+							style={styles.modalRoot}
+							pointerEvents={isClosing ? 'none' : 'auto'}
+						>
+							<Animated.View
+								pointerEvents='none'
+								style={[styles.backdropTint, backdropAnimatedStyle]}
+							/>
 							<Pressable
 								style={StyleSheet.absoluteFill}
-								onPress={closeMenu}
+								onPress={handleDismissMenu}
 							/>
 							<Animated.View
 								style={[
@@ -544,8 +698,9 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 										width: menuWidth,
 										minWidth: MENU_MIN_WIDTH,
 										maxHeight: screenHeight - SCREEN_MARGIN * 4,
+										top: menuLayout.top,
+										left: menuLayout.left,
 									},
-									positionStyle,
 									menuAnimatedStyle,
 								]}
 							>
@@ -561,20 +716,28 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 											},
 										]}
 									>
-										{menuInnerContent}
+										<Animated.View
+											style={[styles.menuContentWrapper, contentAnimatedStyle]}
+										>
+											{menuInnerContent}
+										</Animated.View>
 									</Surface>
 								) : (
 									<NativeLiquidGlassView
 										glassStyle='menu'
 										cornerRadius={MENU_RADIUS}
 										isDark={isDark}
-										blurRadius={12}
+										blurRadius={6}
 										tintColor={menuTintColor}
 										refractionEnabled
 										shadowEnabled
 										style={styles.menuGlass}
 									>
-										<View style={styles.menuInner}>{menuInnerContent}</View>
+										<Animated.View
+											style={[styles.menuInner, contentAnimatedStyle]}
+										>
+											{menuInnerContent}
+										</Animated.View>
 									</NativeLiquidGlassView>
 								)}
 							</Animated.View>
@@ -591,21 +754,30 @@ export default MenuView
 const styles = StyleSheet.create({
 	modalRoot: {
 		flex: 1,
-		backgroundColor: 'rgba(0, 0, 0, 0.06)',
+	},
+	backdropTint: {
+		...StyleSheet.absoluteFill,
+		backgroundColor: 'rgba(0, 0, 0, 0.08)',
 	},
 	menuPositioner: {
 		position: 'absolute',
 	},
 	menuSurface: {
+		flexShrink: 1,
 		borderRadius: MENU_RADIUS,
 		overflow: 'hidden',
 		paddingVertical: 6,
 	},
 	menuGlass: {
+		flexShrink: 1,
 		borderRadius: MENU_RADIUS,
 	},
 	menuInner: {
+		flexShrink: 1,
 		paddingVertical: 6,
+	},
+	menuContentWrapper: {
+		flexShrink: 1,
 	},
 	headerRow: {
 		paddingHorizontal: 14,

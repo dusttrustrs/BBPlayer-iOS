@@ -1,5 +1,4 @@
 import { NativeLiquidGlassView } from '@bbplayer/orpheus'
-import Color from 'color'
 import {
 	Pressable,
 	StyleSheet,
@@ -53,18 +52,18 @@ export function SegmentedControl({
 	const trackTint = backgroundColor
 		? backgroundColor
 		: theme.dark
-			? Color(colors.surfaceVariant).alpha(0.32).rgb().string()
-			: Color(colors.surfaceVariant).alpha(0.45).rgb().string()
+			? 'rgba(28, 28, 32, 0.26)'
+			: 'rgba(255, 255, 255, 0.32)'
 
 	const selectedPillBg = tintColor
 		? tintColor
 		: theme.dark
-			? 'rgba(255, 255, 255, 0.18)'
-			: 'rgba(255, 255, 255, 0.86)'
+			? 'rgba(255, 255, 255, 0.16)'
+			: 'rgba(255, 255, 255, 0.82)'
 
 	const selectedPillBorder = theme.dark
-		? 'rgba(255, 255, 255, 0.22)'
-		: 'rgba(255, 255, 255, 0.95)'
+		? 'rgba(255, 255, 255, 0.2)'
+		: 'rgba(255, 255, 255, 0.92)'
 
 	const segmentsContent = values.map((label, index) => {
 		const isSelected = index === selectedIndex
@@ -138,7 +137,7 @@ export function SegmentedControl({
 			cornerRadius={12}
 			isDark={theme.dark}
 			glassStyle='regular'
-			blurRadius={6}
+			blurRadius={3}
 			tintColor={trackTint}
 			refractionEnabled
 			shadowEnabled={false}

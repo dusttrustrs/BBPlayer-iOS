@@ -18,7 +18,7 @@ import type { AppStateStatus } from 'react-native'
 import { AppState, Platform, StyleSheet, View } from 'react-native'
 import { hide as hideBootSplash } from 'react-native-bootsplash'
 import { Text } from 'react-native-paper'
-import { Toaster } from 'sonner-native'
+import { Toaster as SonnerToaster } from 'sonner-native'
 
 import AnimatedBootSplash from '@/components/AnimatedBootSplash'
 import { alert } from '@/components/modals/AlertModal'
@@ -163,6 +163,27 @@ function runAppInit() {
 	}
 }
 
+function Toaster() {
+	const customFontFamily = useAppStoreObj(
+		(state) => state.settings.customFontFamily,
+	)
+	const toastOptions = useMemo(
+		() =>
+			customFontFamily
+				? {
+						titleStyle: {
+							fontFamily: customFontFamily,
+						},
+						descriptionStyle: {
+							fontFamily: customFontFamily,
+						},
+					}
+				: undefined,
+		[customFontFamily],
+	)
+	return <SonnerToaster toastOptions={toastOptions} />
+}
+
 function RootLayout() {
 	const [isReady, setIsReady] = useState(false)
 	const [isForeground, setIsForeground] = useState(
@@ -179,23 +200,6 @@ function RootLayout() {
 	)
 	const enableIPadMode = useAppStoreObj(
 		(state) => state.settings.enableIPadMode ?? false,
-	)
-	const customFontFamily = useAppStoreObj(
-		(state) => state.settings.customFontFamily,
-	)
-	const toasterOptions = useMemo(
-		() =>
-			customFontFamily
-				? {
-						titleStyle: {
-							fontFamily: customFontFamily,
-						},
-						descriptionStyle: {
-							fontFamily: customFontFamily,
-						},
-					}
-				: undefined,
-		[customFontFamily],
 	)
 	const { success: migrationsSuccess, error: migrationsError } =
 		useFastMigrations(drizzleDb, migrations)
@@ -626,7 +630,7 @@ function RootLayout() {
 						/>
 					</Stack>
 				) : null}
-				<Toaster toastOptions={toasterOptions} />
+				<Toaster />
 				<PlayerQueueThemeScope>
 					<PlayerQueueModal />
 				</PlayerQueueThemeScope>

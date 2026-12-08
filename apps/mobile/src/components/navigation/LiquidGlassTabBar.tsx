@@ -94,6 +94,7 @@ export function LiquidGlassTabBar({
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
+	const customFontFamily = useAppStore((s) => s.settings.customFontFamily)
 
 	const activeRouteName = state.routes[state.index]?.name ?? 'index'
 	const activeTabKey: HomeTabKey =
@@ -291,13 +292,17 @@ export function LiquidGlassTabBar({
 				const count = Math.max(1, tabCountSv.value)
 				const sw = Math.max(1, slotWidthSv.value)
 				const maxX = Math.max(0, (count - 1) * sw)
-				const nextX = Math.max(
-					0,
-					Math.min(maxX, dragStartX.value + event.translationX),
-				)
-				lensX.set(nextX)
+				const rawNextX = dragStartX.value + event.translationX
+				const rubberX =
+					rawNextX < 0
+						? rawNextX * 0.18
+						: rawNextX > maxX
+							? maxX + (rawNextX - maxX) * 0.18
+							: rawNextX
+				lensX.set(rubberX)
 
-				const slot = Math.max(0, Math.min(count - 1, Math.round(nextX / sw)))
+				const clampedX = Math.max(0, Math.min(maxX, rawNextX))
+				const slot = Math.max(0, Math.min(count - 1, Math.round(clampedX / sw)))
 				if (slot !== lastSlotSv.value) {
 					lastSlotSv.set(slot)
 					scheduleOnRN(handleScrubHoverChange, slot)
@@ -355,23 +360,27 @@ export function LiquidGlassTabBar({
 
 	const capsuleTint = pureWhiteBackground
 		? colors.background
-		: isDark
-			? Color(colors.elevation.level2).alpha(0.32).rgb().string()
-			: Color(colors.surface).alpha(0.46).rgb().string()
+		: shouldExtract
+			? isDark
+				? Color('#1a1a1e')
+						.mix(Color(colors.elevation.level2), 0.06)
+						.alpha(0.22)
+						.rgb()
+						.string()
+				: Color('#ffffff')
+						.mix(Color(colors.surface), 0.06)
+						.alpha(0.24)
+						.rgb()
+						.string()
+			: isDark
+				? 'rgba(26, 26, 30, 0.22)'
+				: 'rgba(255, 255, 255, 0.24)'
 
 	const restingLensBg = pureWhiteBackground
 		? Color(colors.primary).alpha(0.12).rgb().string()
 		: isDark
-			? Color(colors.primary)
-					.mix(Color('#ffffff'), 0.25)
-					.alpha(0.18)
-					.rgb()
-					.string()
-			: Color(colors.primary)
-					.mix(Color('#ffffff'), 0.65)
-					.alpha(0.24)
-					.rgb()
-					.string()
+			? 'rgba(255, 255, 255, 0.14)'
+			: 'rgba(0, 0, 0, 0.065)'
 
 	const restingLensBorder = pureWhiteBackground
 		? Color(colors.primary).alpha(0.25).rgb().string()
@@ -407,7 +416,7 @@ export function LiquidGlassTabBar({
 								glassStyle='lens'
 								cornerRadius={-1}
 								isDark={isDark}
-								blurRadius={2}
+								blurRadius={1.2}
 								tintColor={restingLensBg}
 								refractionEnabled
 								shadowEnabled={false}
@@ -503,6 +512,9 @@ export function LiquidGlassTabBar({
 										color: tintColor,
 										fontWeight: focused ? '700' : '500',
 									},
+									customFontFamily
+										? { fontFamily: customFontFamily }
+										: undefined,
 								]}
 							>
 								{label}
@@ -544,10 +556,10 @@ export function LiquidGlassTabBar({
 				</View>
 			) : (
 				<NativeLiquidGlassView
-					glassStyle='regular'
+					glassStyle='clear'
 					cornerRadius={-1}
 					isDark={isDark}
-					blurRadius={4}
+					blurRadius={2.2}
 					tintColor={capsuleTint}
 					refractionEnabled
 					shadowEnabled

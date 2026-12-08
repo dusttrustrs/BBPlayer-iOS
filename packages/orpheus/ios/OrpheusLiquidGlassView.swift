@@ -154,11 +154,11 @@ public final class OrpheusLiquidGlassView: ExpoView {
 
     private var highlightRecognizer: OrpheusGlassHighlightRecognizer?
 
-    // Telegram-iOS LegacyGlassView backdrop vibrancy color matrix
-    private static let telegramGlassColorMatrix: [Float] = [
-        2.6705, -1.1088, -0.1117, 0.0, 0.05,
-        -0.3295, 1.8914, -0.1119, 0.0, 0.05,
-        -0.3297, -1.1084, 2.8881, 0.0, 0.05,
+    // Subtle iOS 26/27-aligned vibrancy color matrix (1.12x saturation) to avoid orange/oversaturated shift
+    private static let subtleGlassColorMatrix: [Float] = [
+        1.0945, -0.0858, -0.0087, 0.0, 0.0,
+        -0.0255, 1.0342, -0.0087, 0.0, 0.0,
+        -0.0255, -0.0858, 1.1113, 0.0, 0.0,
         0.0, 0.0, 0.0, 1.0, 0.0
     ]
 
@@ -387,19 +387,22 @@ public final class OrpheusLiquidGlassView: ExpoView {
         }
         switch propGlassStyle {
         case "lens":
-            return 2.0
+            return 1.2
         case "clear":
+            if #available(iOS 17.0, *) {
+                return 2.0
+            }
+            return 3.0
+        case "menu":
+            if #available(iOS 17.0, *) {
+                return 6.5
+            }
+            return 8.5
+        default:
             if #available(iOS 17.0, *) {
                 return 2.5
             }
-            return 6.0
-        case "menu":
-            return 12.0
-        default:
-            if #available(iOS 17.0, *) {
-                return 4.0
-            }
-            return 6.5
+            return 4.0
         }
     }
 
@@ -410,20 +413,20 @@ public final class OrpheusLiquidGlassView: ExpoView {
         switch propGlassStyle {
         case "lens":
             return propIsDark
-                ? UIColor(white: 1.0, alpha: 0.14)
-                : UIColor(white: 1.0, alpha: 0.50)
+                ? UIColor(white: 1.0, alpha: 0.13)
+                : UIColor(white: 0.0, alpha: 0.065)
         case "clear":
             return propIsDark
-                ? UIColor(white: 0.08, alpha: 0.18)
-                : UIColor(white: 1.0, alpha: 0.22)
+                ? UIColor(white: 0.10, alpha: 0.20)
+                : UIColor(white: 1.0, alpha: 0.24)
         case "menu":
             return propIsDark
-                ? UIColor(red: 0.12, green: 0.12, blue: 0.14, alpha: 0.56)
-                : UIColor(white: 0.98, alpha: 0.66)
+                ? UIColor(red: 0.11, green: 0.11, blue: 0.13, alpha: 0.44)
+                : UIColor(white: 0.99, alpha: 0.56)
         default:
             return propIsDark
-                ? UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 0.36)
-                : UIColor(white: 1.0, alpha: 0.54)
+                ? UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 0.26)
+                : UIColor(white: 1.0, alpha: 0.34)
         }
     }
 
@@ -438,17 +441,17 @@ public final class OrpheusLiquidGlassView: ExpoView {
         }
 
         let radius = resolvedBlurRadius()
-        let isClear = propGlassStyle == "clear"
-        let configKey = "\(propGlassStyle)-\(radius)-\(isClear)"
+        let skipColorMatrix = propGlassStyle == "clear" || propGlassStyle == "lens"
+        let configKey = "\(propGlassStyle)-\(radius)-\(skipColorMatrix)"
         if lastFilterConfigKey == configKey {
             return
         }
         lastFilterConfigKey = configKey
 
         var filters: [Any] = []
-        if !isClear {
+        if !skipColorMatrix {
             if let colorMatrix = OrpheusLiquidGlassBridge.createColorMatrixFilter(
-                values: Self.telegramGlassColorMatrix,
+                values: Self.subtleGlassColorMatrix,
                 backdropAware: true
             ) {
                 filters.append(colorMatrix)
@@ -525,23 +528,23 @@ public final class OrpheusLiquidGlassView: ExpoView {
         sheenLayer.frame = bounds
         if propIsDark {
             sheenLayer.colors = [
-                UIColor(white: 1.0, alpha: 0.16).cgColor,
-                UIColor(white: 1.0, alpha: 0.05).cgColor,
+                UIColor(white: 1.0, alpha: 0.11).cgColor,
+                UIColor(white: 1.0, alpha: 0.03).cgColor,
                 UIColor(white: 1.0, alpha: 0.0).cgColor,
                 UIColor(white: 1.0, alpha: 0.0).cgColor,
-                UIColor(white: 1.0, alpha: 0.06).cgColor
+                UIColor(white: 1.0, alpha: 0.04).cgColor
             ]
         } else {
             sheenLayer.colors = [
-                UIColor(white: 1.0, alpha: 0.38).cgColor,
-                UIColor(white: 1.0, alpha: 0.12).cgColor,
+                UIColor(white: 1.0, alpha: 0.28).cgColor,
+                UIColor(white: 1.0, alpha: 0.08).cgColor,
                 UIColor(white: 1.0, alpha: 0.0).cgColor,
                 UIColor(white: 1.0, alpha: 0.0).cgColor,
-                UIColor(white: 1.0, alpha: 0.12).cgColor
+                UIColor(white: 1.0, alpha: 0.08).cgColor
             ]
         }
 
-        let strokeWidth: CGFloat = propIsDark ? 1.0 : 1.15
+        let strokeWidth: CGFloat = propIsDark ? 0.85 : 1.0
         rimLayer.frame = bounds
         if propBorderOpacity <= 0.001 {
             rimLayer.opacity = 0.0
@@ -550,17 +553,17 @@ public final class OrpheusLiquidGlassView: ExpoView {
             let b = propBorderOpacity
             if propIsDark {
                 rimLayer.colors = [
-                    UIColor(white: 1.0, alpha: 0.42 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.08 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.10 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.24 * b).cgColor
+                    UIColor(white: 1.0, alpha: 0.38 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.07 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.09 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.22 * b).cgColor
                 ]
             } else {
                 rimLayer.colors = [
-                    UIColor(white: 1.0, alpha: 0.90 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.24 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.32 * b).cgColor,
-                    UIColor(white: 1.0, alpha: 0.62 * b).cgColor
+                    UIColor(white: 1.0, alpha: 0.82 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.20 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.26 * b).cgColor,
+                    UIColor(white: 1.0, alpha: 0.54 * b).cgColor
                 ]
             }
         }
