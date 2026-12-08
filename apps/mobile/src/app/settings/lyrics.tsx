@@ -1,9 +1,30 @@
 import { Orpheus } from '@bbplayer/orpheus'
+import {
+	Button as SwiftUIButton,
+	Host as SwiftUIHost,
+	Image as SwiftUIImage,
+	Popover as SwiftUIPopover,
+	RNHostView,
+} from '@expo/ui/swift-ui'
+import {
+	buttonStyle,
+	contentShape,
+	frame,
+	shapes,
+} from '@expo/ui/swift-ui/modifiers'
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native'
-import { Appbar, Text, useTheme } from 'react-native-paper'
+import {
+	AppState,
+	Platform,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	useColorScheme,
+	View,
+} from 'react-native'
+import { Appbar, Icon, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { MenuView } from '@/components/common/FunctionalMenu'
@@ -17,6 +38,12 @@ import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import lyricService from '@/lib/services/lyricService'
 import { toastAndLogError } from '@/utils/error-handling'
 import toast from '@/utils/toast'
+
+const LYRIC_CONTROL_MODE_OPTIONS = [
+	{ value: 'always', label: '保持显示' },
+	{ value: 'auto-hide', label: '关闭后3s自动隐藏' },
+	{ value: 'never', label: '永不显示' },
+] as const
 
 function applyStatusBarLyricsProvider(
 	provider: 'superlyric' | 'lyricon' | 'meizu',
@@ -33,6 +60,11 @@ function applyStatusBarLyricsProvider(
 export default function LyricsSettingsPage() {
 	const router = useRouter()
 	const colors = useTheme().colors
+	const colorScheme = useColorScheme()
+	const pureWhiteBackground = useAppStore(
+		(state) => state.settings.pureWhiteBackground,
+	)
+	const isDarkPopover = !pureWhiteBackground && colorScheme === 'dark'
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
 	const lyriconConnectionToast = useRef<string | number | null>(null)
@@ -79,6 +111,7 @@ export default function LyricsSettingsPage() {
 	const lyricControlButtonMode = useAppStore(
 		(state) => state.settings.lyricControlButtonMode ?? 'always',
 	)
+	const [lyricControlMenuOpen, setLyricControlMenuOpen] = useState(false)
 	const setSettings = useAppStore((state) => state.setSettings)
 
 	const isStatusBarLyricsProviderActive =
@@ -483,12 +516,89 @@ export default function LyricsSettingsPage() {
 							{`当前：${lyricControlModeLabel}。隐藏后仅将按钮设为透明，点击原位置仍可展开；在「保持显示」与「永不显示」模式下长按按钮可快捷切换`}
 						</Text>
 					</View>
-					<MenuView {...lyricControlModeMenu}>
-						<IconButton
-							icon='chevron-down'
-							size={20}
-						/>
-					</MenuView>
+					{Platform.OS === 'ios' ? (
+						<SwiftUIHost
+							matchContents
+							ignoreSafeArea='all'
+							colorScheme={isDarkPopover ? 'dark' : 'light'}
+						>
+							<SwiftUIPopover
+								isPresented={lyricControlMenuOpen}
+								onIsPresentedChange={setLyricControlMenuOpen}
+								attachmentAnchor='bottom'
+								arrowEdge='top'
+							>
+								<SwiftUIPopover.Trigger>
+									<SwiftUIButton
+										onPress={() => setLyricControlMenuOpen(true)}
+										modifiers={[
+											buttonStyle('plain'),
+											frame({ width: 48, height: 48, alignment: 'center' }),
+											contentShape(shapes.rectangle()),
+										]}
+									>
+										<SwiftUIImage
+											systemName='chevron.down'
+											size={15}
+											color={colors.onSurfaceVariant}
+										/>
+									</SwiftUIButton>
+								</SwiftUIPopover.Trigger>
+								<SwiftUIPopover.Content>
+									<RNHostView matchContents>
+										<View style={styles.lyricControlPopoverContent}>
+											{LYRIC_CONTROL_MODE_OPTIONS.map((option) => {
+												const selected = lyricControlButtonMode === option.value
+												return (
+													<Pressable
+														key={option.value}
+														onPress={() => {
+															setSettings({
+																lyricControlButtonMode: option.value,
+															})
+															setLyricControlMenuOpen(false)
+														}}
+														style={({ pressed }) => [
+															styles.lyricControlPopoverItem,
+															pressed && {
+																backgroundColor: isDarkPopover
+																	? 'rgba(255, 255, 255, 0.12)'
+																	: 'rgba(0, 0, 0, 0.06)',
+															},
+														]}
+													>
+														<View style={styles.lyricControlPopoverCheckSlot}>
+															{selected ? (
+																<Icon
+																	source='check'
+																	size={18}
+																	color={colors.onSurface}
+																/>
+															) : null}
+														</View>
+														<Text
+															variant='bodyLarge'
+															style={{ color: colors.onSurface }}
+															numberOfLines={1}
+														>
+															{option.label}
+														</Text>
+													</Pressable>
+												)
+											})}
+										</View>
+									</RNHostView>
+								</SwiftUIPopover.Content>
+							</SwiftUIPopover>
+						</SwiftUIHost>
+					) : (
+						<MenuView {...lyricControlModeMenu}>
+							<IconButton
+								icon='chevron-down'
+								size={20}
+							/>
+						</MenuView>
+					)}
 				</View>
 			</ScrollView>
 		</View>
@@ -510,5 +620,24 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		marginTop: 16,
+	},
+	lyricControlPopoverContent: {
+		width: 224,
+		paddingVertical: 8,
+		paddingHorizontal: 8,
+	},
+	lyricControlPopoverItem: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		minHeight: 44,
+		paddingHorizontal: 10,
+		paddingVertical: 8,
+		borderRadius: 12,
+	},
+	lyricControlPopoverCheckSlot: {
+		width: 24,
+		marginRight: 6,
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 })
