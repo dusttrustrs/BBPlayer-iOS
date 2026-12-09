@@ -77,7 +77,7 @@ const TAB_FALLBACK_META: Record<
  * 悬浮胶囊底栏（参考 BiliMusic BmDock 与 PiliPlus 悬浮底栏设计）：
  * - 独立悬浮圆角胶囊，居中适配手机与 iPad / 横屏宽度
  * - 内置弹性滑块指示器（Reanimated Spring）随当前选中页平滑滑移
- * - 兼容深浅色、纯白墨水屏模式、动态主题色、主页背景动态取色以及独立装扮图标开关
+ * - 兼容深浅色、动态主题色、主页背景动态取色以及独立装扮图标开关
  */
 export function FloatingTabBar({
 	state,
@@ -90,7 +90,6 @@ export function FloatingTabBar({
 	const insets = useSafeAreaInsets()
 	const { width: windowWidth } = useWindowDimensions()
 
-	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
@@ -110,9 +109,7 @@ export function FloatingTabBar({
 		getTabSavedBackground(s.settings, activeTabKey),
 	)
 	const shouldExtract =
-		enableTabBackgroundThemeColor &&
-		!pureWhiteBackground &&
-		Boolean(activeTabSavedBg)
+		enableTabBackgroundThemeColor && Boolean(activeTabSavedBg)
 	const extractedPrimary = useExtractedBackgroundThemeColor(
 		activeTabSavedBg,
 		shouldExtract,
@@ -348,24 +345,20 @@ export function FloatingTabBar({
 		}
 	})
 
-	const capsuleBackground = pureWhiteBackground
-		? colors.background
-		: Color(isDark ? colors.elevation.level3 : colors.elevation.level2)
-				.alpha(isDark ? 0.94 : 0.95)
-				.rgb()
-				.string()
-	const capsuleBorderColor = pureWhiteBackground
-		? colors.outlineVariant
-		: isDark
-			? 'rgba(255, 255, 255, 0.14)'
-			: Color(colors.outlineVariant).alpha(0.65).rgb().string()
+	const capsuleBackground = Color(
+		isDark ? colors.elevation.level3 : colors.elevation.level2,
+	)
+		.alpha(isDark ? 0.94 : 0.95)
+		.rgb()
+		.string()
+	const capsuleBorderColor = isDark
+		? 'rgba(255, 255, 255, 0.14)'
+		: Color(colors.outlineVariant).alpha(0.65).rgb().string()
 
-	const lensBackground = pureWhiteBackground
-		? Color(colors.primary).alpha(0.12).rgb().string()
-		: Color(colors.primary)
-				.alpha(isDark ? 0.22 : 0.14)
-				.rgb()
-				.string()
+	const lensBackground = Color(colors.primary)
+		.alpha(isDark ? 0.22 : 0.14)
+		.rgb()
+		.string()
 	const lensBorderColor = Color(colors.primary)
 		.alpha(isDark ? 0.28 : 0.18)
 		.rgb()
@@ -393,7 +386,7 @@ export function FloatingTabBar({
 						width: pillWidth,
 						backgroundColor: capsuleBackground,
 						borderColor: capsuleBorderColor,
-						shadowOpacity: pureWhiteBackground ? 0.08 : isDark ? 0.36 : 0.14,
+						shadowOpacity: isDark ? 0.36 : 0.14,
 					},
 				]}
 				accessibilityRole='tablist'

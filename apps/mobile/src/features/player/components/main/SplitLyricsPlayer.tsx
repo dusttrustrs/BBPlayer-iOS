@@ -25,9 +25,12 @@ import {
 import { Icon, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
 	Easing,
+	Extrapolation,
+	interpolate,
 	useAnimatedStyle,
 	useSharedValue,
 	withTiming,
+	type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -70,6 +73,8 @@ export function SplitLyricsPlayer({
 	coverAnchorRef,
 	coverHidden = false,
 	suppressEntranceAnimation = false,
+	immersiveMode = false,
+	immersiveProgress,
 }: {
 	imageRef: ImageRef | null
 	isFocused: boolean
@@ -80,6 +85,8 @@ export function SplitLyricsPlayer({
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suppressEntranceAnimation?: boolean
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -210,6 +217,9 @@ export function SplitLyricsPlayer({
 		)
 	}, [entrance, suppressEntranceAnimation])
 
+	const portraitHeaderHeightSV = useSharedValue(88)
+	const portraitBottomHeightSV = useSharedValue(210)
+
 	const leftAnimStyle = useAnimatedStyle(() => ({
 		opacity: 0.4 + 0.6 * entrance.value,
 		transform: [{ scale: 0.96 + 0.04 * entrance.value }],
@@ -219,6 +229,40 @@ export function SplitLyricsPlayer({
 		opacity: 0.4 + 0.6 * entrance.value,
 		transform: [{ translateX: 28 * (1 - entrance.value) }],
 	}))
+
+	const portraitHeaderImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity:
+				(0.4 + 0.6 * entrance.value) *
+				interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
+			marginTop: -p * portraitHeaderHeightSV.value,
+			transform: [{ scale: 0.96 + 0.04 * entrance.value }],
+		}
+	})
+
+	const portraitBottomImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity:
+				(0.4 + 0.6 * entrance.value) *
+				interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
+			marginBottom: -p * portraitBottomHeightSV.value,
+			transform: [{ scale: 0.96 + 0.04 * entrance.value }],
+		}
+	})
+
+	const controlsImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateY: interpolate(p, [0, 1], [0, 18], Extrapolation.CLAMP),
+				},
+			],
+		}
+	})
 
 	const handleThumbUpPress = useCallback(() => {
 		if (isThumbUpPending || !isBilibiliVideo || !currentTrack) return
@@ -331,6 +375,8 @@ export function SplitLyricsPlayer({
 							currentIndex={1}
 							splitMode
 							externalOpenOffsetSignal={externalOpenOffsetSignal}
+							immersiveMode={immersiveMode}
+							immersiveProgress={immersiveProgress}
 						/>
 					)
 				}
@@ -505,7 +551,6 @@ export function SplitLyricsPlayer({
 						styles.phonePortraitRoot,
 						{
 							paddingHorizontal: padH,
-							paddingBottom: padBottom,
 						},
 						isIPadPortrait && {
 							width: '100%',
@@ -516,6 +561,11 @@ export function SplitLyricsPlayer({
 					testID='split-lyrics-player'
 				>
 					<Animated.View
+						pointerEvents={immersiveMode ? 'none' : 'auto'}
+						onLayout={(e) => {
+							const h = e.nativeEvent.layout.height
+							if (h > 0) portraitHeaderHeightSV.set(h)
+						}}
 						style={[
 							styles.phonePortraitHeader,
 							isIPadPortrait && {
@@ -523,7 +573,7 @@ export function SplitLyricsPlayer({
 								paddingTop: 8,
 								paddingBottom: 14,
 							},
-							leftAnimStyle,
+							portraitHeaderImmersiveStyle,
 						]}
 					>
 						<View
@@ -605,13 +655,19 @@ export function SplitLyricsPlayer({
 					</Animated.View>
 
 					<Animated.View
+						pointerEvents={immersiveMode ? 'none' : 'auto'}
+						onLayout={(e) => {
+							const h = e.nativeEvent.layout.height
+							if (h > 0) portraitBottomHeightSV.set(h)
+						}}
 						style={[
 							styles.phonePortraitBottomDeck,
+							{ paddingBottom: padBottom },
 							isIPadPortrait && {
 								paddingTop: 12,
 								gap: isLargeIPadPortrait ? 14 : 10,
 							},
-							leftAnimStyle,
+							portraitBottomImmersiveStyle,
 						]}
 					>
 						<View style={styles.sliderSection}>
@@ -747,7 +803,10 @@ export function SplitLyricsPlayer({
 							</View>
 						</View>
 
-						<View style={styles.phoneLandscapeControls}>
+						<Animated.View
+							pointerEvents={immersiveMode ? 'none' : 'auto'}
+							style={[styles.phoneLandscapeControls, controlsImmersiveStyle]}
+						>
 							<View style={styles.sliderSection}>
 								<PlayerSlider fullWidth />
 							</View>
@@ -762,7 +821,7 @@ export function SplitLyricsPlayer({
 							<View style={styles.phoneVolumeSection}>
 								<AppVolumeSlider />
 							</View>
-						</View>
+						</Animated.View>
 					</Animated.View>
 
 					<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
@@ -905,25 +964,30 @@ export function SplitLyricsPlayer({
 					)}
 				</View>
 
-				{/* 进度条 */}
-				<View style={styles.sliderSection}>
-					<PlayerSlider fullWidth />
-				</View>
+				<Animated.View
+					pointerEvents={immersiveMode ? 'none' : 'auto'}
+					style={[styles.controlsImmersiveWrap, controlsImmersiveStyle]}
+				>
+					{/* 进度条 */}
+					<View style={styles.sliderSection}>
+						<PlayerSlider fullWidth />
+					</View>
 
-				{/* 5 键单行播放控制 */}
-				{renderTransportRow({
-					transportBtnSize,
-					sideIconSize,
-					mainSkipSize,
-					mainPlaySize,
-					mainControlsGap,
-					compactSize: isCompactWidth,
-				})}
+					{/* 5 键单行播放控制 */}
+					{renderTransportRow({
+						transportBtnSize,
+						sideIconSize,
+						mainSkipSize,
+						mainPlaySize,
+						mainControlsGap,
+						compactSize: isCompactWidth,
+					})}
 
-				{/* 最下方：App 独立音量控制条 */}
-				<View style={styles.volumeSection}>
-					<AppVolumeSlider />
-				</View>
+					{/* 最下方：App 独立音量控制条 */}
+					<View style={styles.volumeSection}>
+						<AppVolumeSlider />
+					</View>
+				</Animated.View>
 			</View>
 		</View>
 	)
@@ -1005,6 +1069,10 @@ const styles = StyleSheet.create({
 		width: '100%',
 		gap: 12,
 	},
+	controlsImmersiveWrap: {
+		width: '100%',
+		gap: 12,
+	},
 	infoRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
@@ -1063,6 +1131,7 @@ const styles = StyleSheet.create({
 		flex: 1,
 		flexDirection: 'column',
 		alignItems: 'stretch',
+		overflow: 'hidden',
 	},
 	phonePortraitHeader: {
 		flexDirection: 'row',

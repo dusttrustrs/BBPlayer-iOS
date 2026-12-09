@@ -6,7 +6,6 @@ interface Settings {
 	sendPlayHistory: boolean
 	enableDebugLog: boolean
 	playerBackgroundStyle: 'gradient' | 'fluid'
-	pureWhiteBackground: boolean
 	nowPlayingBarStyle: 'float' | 'bottom'
 	lyricSource: 'auto' | 'netease' | 'qqmusic' | 'kugou'
 	enableVerbatimLyrics: boolean
@@ -50,6 +49,7 @@ interface Settings {
 	lyricControlButtonMode?: 'always' | 'auto-hide' | 'never'
 	separateCustomFonts?: boolean
 	enableLongPressCoverSwitchLayout?: boolean
+	enableImmersivePlayback?: boolean
 	listPlayOrderMode?: ListPlayOrderMode
 }
 

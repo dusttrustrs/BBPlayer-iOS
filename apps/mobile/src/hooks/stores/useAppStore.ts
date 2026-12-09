@@ -131,7 +131,6 @@ export const useAppStore = create<AppState>()(
 					sendPlayHistory: false,
 					enableDebugLog: false,
 					playerBackgroundStyle: 'fluid',
-					pureWhiteBackground: false,
 					nowPlayingBarStyle: 'float',
 					lyricSource: 'netease',
 					enableVerbatimLyrics: true,
@@ -174,6 +173,7 @@ export const useAppStore = create<AppState>()(
 					lyricControlButtonMode: 'always',
 					separateCustomFonts: false,
 					enableLongPressCoverSwitchLayout: true,
+					enableImmersivePlayback: false,
 					listPlayOrderMode: 'sequential',
 				},
 				bilibiliUserInfo: null,
@@ -408,6 +408,8 @@ export const useAppStore = create<AppState>()(
 					delete mergedState.settings.enableSentryReport
 					// @ts-expect-error -- cleanup
 					delete mergedState.settings.enableAnalytics
+					delete (mergedState.settings as unknown as Record<string, unknown>)
+						.pureWhiteBackground
 
 					return mergedState
 				}

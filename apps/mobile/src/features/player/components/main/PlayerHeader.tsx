@@ -1,8 +1,12 @@
 import { DownloadState } from '@bbplayer/orpheus'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Text } from 'react-native-paper'
-import Animated from 'react-native-reanimated'
-import type { SharedValue } from 'react-native-reanimated'
+import Animated, {
+	Extrapolation,
+	interpolate,
+	useAnimatedStyle,
+	type SharedValue,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import IconButton from '@/components/common/IconButton'
@@ -10,16 +14,28 @@ import { usePlayerHeaderAnimation } from '@/features/player/hooks/usePlayerHeade
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useBatchDownloadStatus } from '@/hooks/queries/orpheus'
 
+export function getPlayerHeaderHeight(shortSide: number) {
+	return shortSide >= 900 ? 56 : 52
+}
+
 export function PlayerHeader({
 	onMorePress,
 	onBack,
 	index,
 	scrollX,
+	showImmersiveToggle = false,
+	isImmersiveActive = false,
+	onToggleImmersive,
+	immersiveProgress,
 }: {
 	onMorePress: () => void
 	onBack: () => void
 	index: number
 	scrollX?: SharedValue<number>
+	showImmersiveToggle?: boolean
+	isImmersiveActive?: boolean
+	onToggleImmersive?: () => void
+	immersiveProgress?: SharedValue<number>
 }) {
 	const insets = useSafeAreaInsets()
 	const { width, height } = useWindowDimensions()
@@ -36,31 +52,64 @@ export function PlayerHeader({
 
 	const { titleStyle, statusStyle } = usePlayerHeaderAnimation(index, scrollX)
 
+	const hiddenChromeStyle = useAnimatedStyle(() => ({
+		opacity: immersiveProgress
+			? interpolate(
+					immersiveProgress.value,
+					[0, 1],
+					[1, 0],
+					Extrapolation.CLAMP,
+				)
+			: 1,
+	}))
+
+	const eyeButtonStyle = useAnimatedStyle(() => ({
+		opacity: immersiveProgress
+			? interpolate(
+					immersiveProgress.value,
+					[0, 1],
+					[1, 0.1],
+					Extrapolation.CLAMP,
+				)
+			: 1,
+	}))
+
 	const shortSide = Math.min(width, height)
 	const isTablet = shortSide >= 600
 	const isLargeTablet = shortSide >= 900
+	const headerHeight = getPlayerHeaderHeight(shortSide)
 	const baseInset = isLargeTablet ? 28 : isTablet ? 16 : 8
 	const padLeft = Math.max(insets.left, baseInset) + 4
 	const padRight = Math.max(insets.right, baseInset) + 4
 	const iconSize = isLargeTablet ? 26 : 24
-	const symmetricTitleInset = Math.max(padLeft, padRight) + 52
+	const buttonSize = iconSize + 16
+	const rightActionsWidth = showImmersiveToggle
+		? buttonSize * 2 + 4
+		: buttonSize
+	const symmetricTitleInset =
+		Math.max(padLeft + buttonSize, padRight + rightActionsWidth) + 8
 
 	return (
 		<View
+			pointerEvents='box-none'
 			style={[
 				styles.container,
 				{
+					height: headerHeight,
 					paddingLeft: padLeft,
 					paddingRight: padRight,
 				},
 			]}
 		>
-			<IconButton
-				icon={index === 0 ? 'chevron-down' : 'chevron-left'}
-				size={iconSize}
-				onPress={onBack}
-			/>
-			<View
+			<Animated.View style={hiddenChromeStyle}>
+				<IconButton
+					icon={index === 0 ? 'chevron-down' : 'chevron-left'}
+					size={iconSize}
+					style={styles.headerIconButton}
+					onPress={onBack}
+				/>
+			</Animated.View>
+			<Animated.View
 				pointerEvents='none'
 				style={[
 					styles.titleContainer,
@@ -68,6 +117,7 @@ export function PlayerHeader({
 						left: symmetricTitleInset,
 						right: symmetricTitleInset,
 					},
+					hiddenChromeStyle,
 				]}
 			>
 				<Animated.View
@@ -94,12 +144,34 @@ export function PlayerHeader({
 						{title}
 					</Text>
 				</Animated.View>
+			</Animated.View>
+			<View
+				style={styles.rightActions}
+				pointerEvents='box-none'
+			>
+				{showImmersiveToggle && (
+					<Animated.View style={eyeButtonStyle}>
+						<IconButton
+							icon={isImmersiveActive ? 'eye-off-outline' : 'eye-outline'}
+							size={iconSize}
+							style={styles.headerIconButton}
+							onPress={onToggleImmersive}
+							accessibilityLabel={
+								isImmersiveActive ? '退出沉浸式播放' : '进入沉浸式播放'
+							}
+							testID='player-immersive-toggle'
+						/>
+					</Animated.View>
+				)}
+				<Animated.View style={hiddenChromeStyle}>
+					<IconButton
+						icon='dots-vertical'
+						size={iconSize}
+						style={styles.headerIconButton}
+						onPress={onMorePress}
+					/>
+				</Animated.View>
 			</View>
-			<IconButton
-				icon='dots-vertical'
-				size={iconSize}
-				onPress={onMorePress}
-			/>
 		</View>
 	)
 }
@@ -109,17 +181,23 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
-		paddingVertical: 8,
 		position: 'relative',
 		zIndex: 10,
 	},
+	headerIconButton: {
+		margin: 0,
+	},
+	rightActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 4,
+	},
 	titleContainer: {
 		position: 'absolute',
-		top: 8,
-		bottom: 8,
+		top: 0,
+		bottom: 0,
 		justifyContent: 'center',
 		alignItems: 'center',
-		height: 40,
 	},
 	headerTextContainer: {
 		...StyleSheet.absoluteFill,
@@ -128,5 +206,7 @@ const styles = StyleSheet.create({
 	},
 	text: {
 		textAlign: 'center',
+		includeFontPadding: false,
+		lineHeight: 22,
 	},
 })

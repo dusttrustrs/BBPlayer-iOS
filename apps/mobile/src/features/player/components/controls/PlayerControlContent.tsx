@@ -6,9 +6,16 @@ import {
 } from '@bbplayer/orpheus'
 import LottieView, { type AnimationObject } from 'lottie-react-native'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import {
+	AppState,
+	Pressable,
+	StyleSheet,
+	useWindowDimensions,
+	View,
+} from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
-import { useTheme } from 'react-native-paper'
+import { Text, useTheme } from 'react-native-paper'
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
@@ -39,8 +46,15 @@ interface MainPlaybackControlsProps {
 	gap?: number
 }
 
+const HOLD_SPEED_RETENTION_OFFSET = {
+	top: 48,
+	bottom: 48,
+	left: 48,
+	right: 48,
+}
+
 /**
- * 主播放控制按钮：音乐切歌，播客前后跳转 15 秒。
+ * 主播放控制按钮：音乐切歌（长按上/下一首临时 0.5x/2x 倍速），播客前后跳转 15 秒。
  * 可在主播放器和歌词页面复用
  */
 export function MainPlaybackControls({
@@ -58,13 +72,71 @@ export function MainPlaybackControls({
 	// 对 isPlaying 状态添加防抖，避免 seek 时短暂闪烁图标
 	const [debouncedIsPlaying, setDebouncedIsPlaying] = useState(isPlaying)
 	const [debouncedBuffering, setDebouncedBuffering] = useState(false)
+	const [activeHoldSpeed, setActiveHoldSpeed] = useState<0.5 | 2 | null>(null)
 	const playingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const bufferingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const holdSpeedActiveRef = useRef<'prev' | 'next' | null>(null)
+	const holdSessionIdRef = useRef(0)
+	const savedSpeedRef = useRef(1)
+	const suppressNextPressRef = useRef<'prev' | 'next' | null>(null)
 
 	const prevLottieRef = useRef<LottieView>(null)
 	const nextLottieRef = useRef<LottieView>(null)
 	const playPauseLottieRef = useRef<LottieView>(null)
 	const isFirstMount = useRef(true)
+
+	const endHoldSpeed = () => {
+		if (holdSpeedActiveRef.current === null) return
+		holdSpeedActiveRef.current = null
+		holdSessionIdRef.current += 1
+		setActiveHoldSpeed(null)
+		const restoreSpeed = savedSpeedRef.current
+		savedSpeedRef.current = 1
+		void Orpheus.setPlaybackSpeed(restoreSpeed).catch(() => void 0)
+	}
+
+	const startHoldSpeed = (dir: 'prev' | 'next') => {
+		if (holdSpeedActiveRef.current !== null) return
+		holdSpeedActiveRef.current = dir
+		suppressNextPressRef.current = dir
+		const sessionId = ++holdSessionIdRef.current
+		const targetSpeed: 0.5 | 2 = dir === 'next' ? 2 : 0.5
+		onInteraction?.()
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+		setActiveHoldSpeed(targetSpeed)
+
+		void (async () => {
+			let currentSpeed = 1
+			try {
+				const fetched = await Orpheus.getPlaybackSpeed()
+				if (Number.isFinite(fetched) && fetched > 0) {
+					currentSpeed = fetched
+				}
+			} catch {
+				currentSpeed = 1
+			}
+			if (
+				holdSessionIdRef.current !== sessionId ||
+				holdSpeedActiveRef.current !== dir
+			) {
+				return
+			}
+			savedSpeedRef.current = currentSpeed
+			await Orpheus.setPlaybackSpeed(targetSpeed).catch(() => void 0)
+		})()
+	}
+
+	useEffect(() => {
+		const sub = AppState.addEventListener('change', (nextState) => {
+			if (nextState !== 'active') {
+				endHoldSpeed()
+			}
+		})
+		return () => {
+			sub.remove()
+			endHoldSpeed()
+		}
+	}, [])
 
 	useEffect(() => {
 		if (state === PlaybackState.BUFFERING) {
@@ -160,6 +232,29 @@ export function MainPlaybackControls({
 
 	return (
 		<View style={[styles.mainControlsContainer, { gap }]}>
+			{activeHoldSpeed !== null && (
+				<Animated.View
+					entering={FadeIn.duration(140)}
+					exiting={FadeOut.duration(120)}
+					pointerEvents='none'
+					style={[
+						styles.holdSpeedBadge,
+						{
+							backgroundColor: colors.secondaryContainer,
+						},
+					]}
+				>
+					<Text
+						variant='labelSmall'
+						style={[
+							styles.holdSpeedBadgeText,
+							{ color: colors.onSecondaryContainer },
+						]}
+					>
+						{activeHoldSpeed === 2 ? '2.0x 倍速中' : '0.5x 慢放中'}
+					</Text>
+				</Animated.View>
+			)}
 			{podcast ? (
 				<PodcastSeekButton
 					seconds={-15}
@@ -168,16 +263,28 @@ export function MainPlaybackControls({
 					onInteraction={onInteraction}
 				/>
 			) : (
-				<Touchable
-					androidRipple={{}}
-					style={{
+				<Pressable
+					style={({ pressed }) => ({
 						width: skipButtonSize,
 						height: skipButtonSize,
 						justifyContent: 'center',
 						alignItems: 'center',
 						borderRadius: 99999,
+						opacity: pressed ? 0.72 : 1,
+						transform: [{ scale: pressed ? 0.92 : 1 }],
+					})}
+					delayLongPress={260}
+					pressRetentionOffset={HOLD_SPEED_RETENTION_OFFSET}
+					onPressIn={() => {
+						suppressNextPressRef.current = null
 					}}
+					onLongPress={() => startHoldSpeed('prev')}
+					onPressOut={endHoldSpeed}
 					onPress={() => {
+						if (suppressNextPressRef.current === 'prev') {
+							suppressNextPressRef.current = null
+							return
+						}
 						onInteraction?.()
 						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 						prevLottieRef.current?.play(0, 60)
@@ -194,7 +301,7 @@ export function MainPlaybackControls({
 						speed={2}
 						loop={false}
 					/>
-				</Touchable>
+				</Pressable>
 			)}
 			<Touchable
 				androidRipple={{}}
@@ -250,16 +357,28 @@ export function MainPlaybackControls({
 					onInteraction={onInteraction}
 				/>
 			) : (
-				<Touchable
-					androidRipple={{}}
-					style={{
+				<Pressable
+					style={({ pressed }) => ({
 						width: skipButtonSize,
 						height: skipButtonSize,
 						justifyContent: 'center',
 						alignItems: 'center',
 						borderRadius: 99999,
+						opacity: pressed ? 0.72 : 1,
+						transform: [{ scale: pressed ? 0.92 : 1 }],
+					})}
+					delayLongPress={260}
+					pressRetentionOffset={HOLD_SPEED_RETENTION_OFFSET}
+					onPressIn={() => {
+						suppressNextPressRef.current = null
 					}}
+					onLongPress={() => startHoldSpeed('next')}
+					onPressOut={endHoldSpeed}
 					onPress={() => {
+						if (suppressNextPressRef.current === 'next') {
+							suppressNextPressRef.current = null
+							return
+						}
 						onInteraction?.()
 						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 						nextLottieRef.current?.play(0, 60)
@@ -276,7 +395,7 @@ export function MainPlaybackControls({
 						speed={2}
 						loop={false}
 					/>
-				</Touchable>
+				</Pressable>
 			)}
 		</View>
 	)
@@ -380,9 +499,23 @@ export function SecondaryPlaybackControls({
 
 const styles = StyleSheet.create({
 	mainControlsContainer: {
+		position: 'relative',
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'center',
+		overflow: 'visible',
+	},
+	holdSpeedBadge: {
+		position: 'absolute',
+		top: -28,
+		alignSelf: 'center',
+		paddingHorizontal: 10,
+		paddingVertical: 3,
+		borderRadius: 999,
+		zIndex: 10,
+	},
+	holdSpeedBadgeText: {
+		fontWeight: '700',
 	},
 	secondaryControlsContainer: {
 		marginTop: 12,

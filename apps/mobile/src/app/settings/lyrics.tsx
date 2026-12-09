@@ -61,10 +61,7 @@ export default function LyricsSettingsPage() {
 	const router = useRouter()
 	const colors = useTheme().colors
 	const colorScheme = useColorScheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
-	const isDarkPopover = !pureWhiteBackground && colorScheme === 'dark'
+	const isDarkPopover = colorScheme === 'dark'
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
 	const lyriconConnectionToast = useRef<string | number | null>(null)

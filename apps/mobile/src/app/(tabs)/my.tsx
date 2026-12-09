@@ -70,9 +70,6 @@ function MyPageContent() {
 	const hideBilibiliCard = useAppStore(
 		(state) => state.settings.hideBilibiliCard ?? false,
 	)
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const hasCustomBg = useAppStore((state) =>
 		Boolean(
 			state.settings.customBackgroundSeparateTabs
@@ -151,22 +148,15 @@ function MyPageContent() {
 		})
 	}, [myTabShortcutEnabled, router])
 
-	const hasTranslucentBackdrop =
-		!pureWhiteBackground && Boolean(resolvedHeaderUri || hasCustomBg)
+	const hasTranslucentBackdrop = Boolean(resolvedHeaderUri || hasCustomBg)
 
-	const cardSurfaceStyle = pureWhiteBackground
-		? {
-				backgroundColor: '#FFFFFF',
-				borderWidth: 1,
-				borderColor: colors.outlineVariant,
-			}
-		: {
-				backgroundColor: hasTranslucentBackdrop
-					? Color(colors.elevation.level2).alpha(0.86).rgb().string()
-					: colors.elevation.level2,
-				borderWidth: StyleSheet.hairlineWidth,
-				borderColor: Color(colors.outlineVariant).alpha(0.3).rgb().string(),
-			}
+	const cardSurfaceStyle = {
+		backgroundColor: hasTranslucentBackdrop
+			? Color(colors.elevation.level2).alpha(0.86).rgb().string()
+			: colors.elevation.level2,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: Color(colors.outlineVariant).alpha(0.3).rgb().string(),
+	}
 
 	const bilibiliCardSurfaceStyle =
 		hideBilibiliCard || transparentBilibiliCard
@@ -499,7 +489,7 @@ function MyPageContent() {
 						onPress={() => router.navigate('/following')}
 					/>
 					<List.Item
-						title='下载'
+						title='下载管理'
 						left={(props) => (
 							<List.Icon
 								{...props}

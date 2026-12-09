@@ -38,6 +38,7 @@ import Animated, {
 	withSequence,
 	withSpring,
 	withTiming,
+	type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -163,6 +164,8 @@ export function LandscapePlayer({
 	onLongPressCover,
 	coverAnchorRef,
 	coverHidden = false,
+	immersiveMode = false,
+	immersiveProgress,
 }: {
 	pagerRef: RefObject<PagerView | null>
 	index: number
@@ -176,6 +179,8 @@ export function LandscapePlayer({
 	onLongPressCover?: () => void
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -770,6 +775,8 @@ export function LandscapePlayer({
 												currentIndex={index}
 												onPressBackground={() => jumpTo('main')}
 												externalOpenOffsetSignal={externalOpenOffsetSignal}
+												immersiveMode={immersiveMode}
+												immersiveProgress={immersiveProgress}
 											/>
 										)}
 									</View>,

@@ -46,9 +46,6 @@ export default function AppearanceSettingsPage() {
 	const adaptiveBackground = useAppStore(
 		(state) => state.settings.adaptiveBackground ?? false,
 	)
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const customBgSearch = useAppStore(
 		(state) => state.settings.customBackgroundSearch,
 	)
@@ -245,24 +242,6 @@ export default function AppearanceSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>纯白背景</Text>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							仅用于墨水屏
-						</Text>
-					</View>
-					<UniversalSwitch
-						value={pureWhiteBackground}
-						onValueChange={(value) =>
-							setSettings({ pureWhiteBackground: value })
-						}
-						testID='pure-white-background-switch'
-					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
 						<Text>B站账号卡片透明背景</Text>
 						<Text
 							variant='bodySmall'
@@ -286,7 +265,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							移除「我的」页 BBPlayer 账号卡片底色与边框
+							移除「我的」页 BBPlayer 账号卡片底色
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -304,7 +283,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							使用 MD3 悬浮胶囊底栏，关闭时为液态玻璃底栏
+							使用 Material Design 3 风格的悬浮胶囊底栏，关闭时为液态玻璃底栏
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -320,31 +299,16 @@ export default function AppearanceSettingsPage() {
 				<ThemeColorSection />
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text
-							style={
-								pureWhiteBackground
-									? { color: colors.onSurfaceDisabled }
-									: undefined
-							}
-						>
-							背景色自适应
-						</Text>
+						<Text>背景色自适应</Text>
 						<Text
 							variant='bodySmall'
-							style={{
-								color: pureWhiteBackground
-									? colors.onSurfaceDisabled
-									: colors.onSurfaceVariant,
-							}}
+							style={{ color: colors.onSurfaceVariant }}
 						>
-							{pureWhiteBackground
-								? '墨水屏模式下已禁用'
-								: '背景色随主题色自适应调整'}
+							背景色随主题色自适应调整
 						</Text>
 					</View>
 					<UniversalSwitch
 						value={adaptiveBackground}
-						disabled={pureWhiteBackground}
 						onValueChange={(value) =>
 							setSettings({ adaptiveBackground: value })
 						}
@@ -356,7 +320,6 @@ export default function AppearanceSettingsPage() {
 				<View style={styles.buttonGroup}>
 					<Button
 						mode='outlined'
-						disabled={pureWhiteBackground}
 						onPress={() => setCustomBgModalVisible(true)}
 						testID='custom-background-button'
 					>
@@ -364,12 +327,8 @@ export default function AppearanceSettingsPage() {
 					</Button>
 					<Button
 						mode='outlined'
-						disabled={pureWhiteBackground || !hasCustomBackground}
-						textColor={
-							pureWhiteBackground || !hasCustomBackground
-								? undefined
-								: colors.error
-						}
+						disabled={!hasCustomBackground}
+						textColor={!hasCustomBackground ? undefined : colors.error}
 						onPress={handleResetCustomBackground}
 						testID='reset-background-button'
 					>
@@ -378,7 +337,7 @@ export default function AppearanceSettingsPage() {
 				</View>
 
 				<SettingsSectionTitle title='主题装扮' />
-				<ThemeSection disabled={pureWhiteBackground} />
+				<ThemeSection />
 
 				<SettingsSectionTitle title='个性字体' />
 				<View style={styles.settingRow}>
@@ -510,7 +469,7 @@ export default function AppearanceSettingsPage() {
 			</ScrollView>
 
 			<CustomBackgroundModal
-				visible={!pureWhiteBackground && customBgModalVisible}
+				visible={customBgModalVisible}
 				onDismiss={() => setCustomBgModalVisible(false)}
 			/>
 		</View>

@@ -7,7 +7,6 @@ import ActivityIndicator from '@/components/common/ActivityIndicator'
 import MyThemesContent from '@/features/theme/MyThemesContent'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
-import useAppStore from '@/hooks/stores/useAppStore'
 
 export default function MyThemesPage() {
 	const router = useRouter()
@@ -15,9 +14,6 @@ export default function MyThemesPage() {
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
 	const isReady = useScreenTransitionReady()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -41,7 +37,7 @@ export default function MyThemesPage() {
 						<ActivityIndicator size='small' />
 					</View>
 				) : (
-					<MyThemesContent disabled={pureWhiteBackground} />
+					<MyThemesContent />
 				)}
 			</ScrollView>
 		</View>

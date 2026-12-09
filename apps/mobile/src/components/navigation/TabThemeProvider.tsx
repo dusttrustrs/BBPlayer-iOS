@@ -39,9 +39,6 @@ export default function TabThemeProvider({
 }: TabThemeProviderProps) {
 	const parentTheme = useTheme()
 	const colorScheme = useColorScheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const adaptiveBackground = useAppStore(
 		(state) => state.settings.adaptiveBackground ?? false,
 	)
@@ -52,8 +49,7 @@ export default function TabThemeProvider({
 		getTabSavedBackground(state.settings, tab),
 	)
 
-	const shouldExtract =
-		enableTabBackgroundThemeColor && !pureWhiteBackground && Boolean(savedBg)
+	const shouldExtract = enableTabBackgroundThemeColor && Boolean(savedBg)
 	const extractedPrimary = useExtractedBackgroundThemeColor(
 		savedBg,
 		shouldExtract,

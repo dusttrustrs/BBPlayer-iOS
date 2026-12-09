@@ -125,9 +125,6 @@ export function PlayerSlider({
 		[chapters, nativeDuration, podcast],
 	)
 	const { colors } = useTheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const activeSkin = useActiveSkin()
 	const skinSliderThumbSize = useSkinStore(
 		(state) => state.skinSliderThumbSize ?? 20,
@@ -354,20 +351,12 @@ export function PlayerSlider({
 		() => ({
 			activeTrackColor: colors.primary,
 			bufferedTrackColor: Color(colors.primary).alpha(0.28).rgb().string(),
-			inactiveTrackColor: pureWhiteBackground
-				? colors.outlineVariant
-				: colors.surfaceVariant,
+			inactiveTrackColor: colors.surfaceVariant,
 			thumbColor: colors.primary,
 			activeTickColor: colors.onSurface,
 			inactiveTickColor: colors.onSurface,
 		}),
-		[
-			colors.primary,
-			colors.surfaceVariant,
-			colors.onSurface,
-			colors.outlineVariant,
-			pureWhiteBackground,
-		],
+		[colors.primary, colors.surfaceVariant, colors.onSurface],
 	)
 	const sliderThumb = activeSkin?.sliderThumbs[activePlayIconIndex]
 	const hasSkinSliderThumb = Boolean(sliderThumb?.normal)

@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 import { useColorScheme } from 'react-native'
 import { ThemeProvider, useTheme } from 'react-native-paper'
 
-import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
 
@@ -19,15 +18,12 @@ export default function PlayerQueueThemeScope({
 }) {
 	const parentTheme = useTheme()
 	const colorScheme = useColorScheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const overridePrimaryColor = usePlayerQueueSheetStore(
 		(state) => state.overridePrimaryColor,
 	)
 
 	const scopedTheme = useMemo(() => {
-		if (pureWhiteBackground || !overridePrimaryColor) {
+		if (!overridePrimaryColor) {
 			return parentTheme
 		}
 		return {
@@ -38,7 +34,7 @@ export default function PlayerQueueThemeScope({
 				true,
 			),
 		}
-	}, [pureWhiteBackground, overridePrimaryColor, parentTheme, colorScheme])
+	}, [overridePrimaryColor, parentTheme, colorScheme])
 
 	return <ThemeProvider theme={scopedTheme}>{children}</ThemeProvider>
 }

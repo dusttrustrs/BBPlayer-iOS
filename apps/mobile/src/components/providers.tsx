@@ -13,13 +13,7 @@ import {
 } from 'expo-router'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef } from 'react'
-import {
-	Appearance,
-	Platform,
-	StyleSheet,
-	useColorScheme,
-	View,
-} from 'react-native'
+import { Platform, StyleSheet, useColorScheme, View } from 'react-native'
 import { SystemBars } from 'react-native-edge-to-edge'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
@@ -38,10 +32,7 @@ import {
 	PROFILING_DURATION_MS,
 } from '@/lib/performance'
 import { ensureCustomFontRegisteredSync } from '@/lib/theme/customFont'
-import {
-	buildMaterial3PaperColors,
-	buildPureWhitePaperColors,
-} from '@/lib/theme/material3Colors'
+import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
 import { installPaperAppbarPatch } from '@/lib/ui/patchPaperAppbar'
 import { storage } from '@/utils/mmkv'
 
@@ -139,9 +130,6 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 	const adaptiveBackground = useAppStore(
 		(state) => state.settings.adaptiveBackground,
 	)
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const customFontFileName = useAppStore(
 		(state) => state.settings.customFontFileName,
 	)
@@ -173,52 +161,33 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 		}
 	}, [lyricsCustomFontFileName, lyricsCustomFontFamily])
 
-	useEffect(() => {
-		// 同步原生控件、系统菜单，以及仍读取 useColorScheme 的组件。
-		Appearance.setColorScheme(pureWhiteBackground ? 'light' : 'unspecified')
-		return () => Appearance.setColorScheme('unspecified')
-	}, [pureWhiteBackground])
-
 	const paperTheme = useMemo(() => {
-		const basePaperFonts = pureWhiteBackground
-			? lightPaperFonts
-			: colorScheme === 'dark'
-				? darkPaperFonts
-				: lightPaperFonts
+		const basePaperFonts =
+			colorScheme === 'dark' ? darkPaperFonts : lightPaperFonts
 		const resolvedPaperFonts = activeCustomFontFamily
 			? applyCustomFontFamily(basePaperFonts, activeCustomFontFamily)
 			: basePaperFonts
-		const resolvedColors = pureWhiteBackground
-			? buildPureWhitePaperColors(themeColor)
-			: buildMaterial3PaperColors(colorScheme, themeColor, adaptiveBackground)
+		const resolvedColors = buildMaterial3PaperColors(
+			colorScheme,
+			themeColor,
+			adaptiveBackground,
+		)
 
-		return pureWhiteBackground
+		return colorScheme === 'dark'
 			? {
+					...MD3DarkTheme,
+					fonts: resolvedPaperFonts,
+					colors: resolvedColors,
+				}
+			: {
 					...MD3LightTheme,
 					fonts: resolvedPaperFonts,
 					colors: resolvedColors,
 				}
-			: colorScheme === 'dark'
-				? {
-						...MD3DarkTheme,
-						fonts: resolvedPaperFonts,
-						colors: resolvedColors,
-					}
-				: {
-						...MD3LightTheme,
-						fonts: resolvedPaperFonts,
-						colors: resolvedColors,
-					}
-	}, [
-		colorScheme,
-		pureWhiteBackground,
-		themeColor,
-		adaptiveBackground,
-		activeCustomFontFamily,
-	])
+	}, [colorScheme, themeColor, adaptiveBackground, activeCustomFontFamily])
 
 	const navigationTheme = useMemo(() => {
-		const isDark = !pureWhiteBackground && colorScheme === 'dark'
+		const isDark = colorScheme === 'dark'
 		const base = isDark ? NavDarkTheme : NavDefaultTheme
 		const baseNavFonts = isDark ? darkNavFonts : lightNavFonts
 		return {
@@ -237,7 +206,7 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 				notification: isDark ? '#ff453a' : '#ff3b30',
 			},
 		}
-	}, [colorScheme, pureWhiteBackground, paperTheme, activeCustomFontFamily])
+	}, [colorScheme, paperTheme, activeCustomFontFamily])
 
 	return (
 		<SafeAreaProvider>
@@ -274,7 +243,7 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 							</QueryClientProvider>
 						</GestureHandlerRootView>
 					</Sentry.ErrorBoundary>
-					<SystemBars style={pureWhiteBackground ? 'dark' : 'auto'} />
+					<SystemBars style='auto' />
 				</View>
 			</KeyboardProvider>
 		</SafeAreaProvider>

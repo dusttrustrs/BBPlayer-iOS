@@ -18,9 +18,6 @@ const TabCustomBackground = memo(function TabCustomBackground({
 	tab,
 }: TabCustomBackgroundProps) {
 	const theme = useTheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const savedValue = useAppStore((state) =>
 		getTabSavedBackground(state.settings, tab),
 	)
@@ -30,7 +27,7 @@ const TabCustomBackground = memo(function TabCustomBackground({
 		[savedValue],
 	)
 
-	if (pureWhiteBackground || !resolvedUri) {
+	if (!resolvedUri) {
 		return null
 	}
 

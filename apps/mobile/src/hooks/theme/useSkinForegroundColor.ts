@@ -2,7 +2,6 @@ import Color from 'color'
 import { useTheme } from 'react-native-paper'
 
 import type { HomeTabKey } from '@/components/navigation/TabCustomBackground'
-import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 
 import useActiveSkin from './useActiveSkin'
@@ -33,11 +32,8 @@ export default function useSkinForegroundColor(
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const skinColors = activeSkin?.skins[activeSkinIndex]?.colors
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const { uri: headerUri, isCustom } = useTabHeaderImage(tab)
-	if (pureWhiteBackground || !headerUri || isCustom) return fallback
+	if (!headerUri || isCustom) return fallback
 
 	return getSkinForegroundColor(
 		skinColors?.color,

@@ -160,7 +160,6 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 			: 0
 
 	const nowPlayingBarStyle = useAppStore((s) => s.settings.nowPlayingBarStyle)
-	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
@@ -179,7 +178,6 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 	)
 	const shouldExtractTabColor =
 		enableTabBackgroundThemeColor &&
-		!pureWhiteBackground &&
 		currentHomeTab !== null &&
 		Boolean(activeTabSavedBg)
 	const directTabPrimary = useExtractedBackgroundThemeColor(
@@ -187,25 +185,24 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 		shouldExtractTabColor,
 	)
 
-	const activeTabPrimary =
-		enableTabBackgroundThemeColor && !pureWhiteBackground
-			? (directTabPrimary ??
-				(isOnTabsRoute
-					? tabThemePrimaryColor
-					: isOnModalRoute
-						? retainedTabThemePrimaryColor
-						: null))
-			: null
+	const activeTabPrimary = enableTabBackgroundThemeColor
+		? (directTabPrimary ??
+			(isOnTabsRoute
+				? tabThemePrimaryColor
+				: isOnModalRoute
+					? retainedTabThemePrimaryColor
+					: null))
+		: null
 
 	const effectiveTheme = useMemo(() => {
-		if (pureWhiteBackground || !activeTabPrimary) {
+		if (!activeTabPrimary) {
 			return parentTheme
 		}
 		return {
 			...parentTheme,
 			colors: buildMaterial3PaperColors(colorScheme, activeTabPrimary, true),
 		}
-	}, [pureWhiteBackground, activeTabPrimary, parentTheme, colorScheme])
+	}, [activeTabPrimary, parentTheme, colorScheme])
 	const { colors } = effectiveTheme
 
 	const finalPlayingIndicator = isPlaying ? 'pause' : 'play'
@@ -369,13 +366,9 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 									paddingRight: insets.right + 20,
 								},
 								{
-									backgroundColor: pureWhiteBackground
-										? colors.background
-										: (backgroundColor ?? colors.elevation.level2),
+									backgroundColor: backgroundColor ?? colors.elevation.level2,
 									borderColor: colors.outlineVariant,
-									borderWidth: pureWhiteBackground
-										? StyleSheet.hairlineWidth
-										: 0,
+									borderWidth: 0,
 									paddingBottom: bottomPadding,
 									height:
 										nowPlayingBarStyle === 'bottom'
@@ -505,9 +498,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 										style={styles.nowPlayingBarControlButton}
 										onPress={() =>
 											void usePlayerQueueSheetStore.getState().open({
-												overridePrimaryColor: pureWhiteBackground
-													? null
-													: activeTabPrimary,
+												overridePrimaryColor: activeTabPrimary,
 											})
 										}
 									>

@@ -57,6 +57,7 @@ export interface LyricLineItemProps {
 	enableVerbatimLyrics: boolean
 	preferredLyricType?: 'translation' | 'romaji'
 	fontFamily?: string | null
+	immersiveMode?: boolean
 }
 
 export const ModernLyricLineItem = memo(function ModernLyricLineItem({
@@ -69,6 +70,7 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 	enableVerbatimLyrics,
 	preferredLyricType = 'translation',
 	fontFamily,
+	immersiveMode = false,
 }: LyricLineItemProps) {
 	const theme = useTheme()
 	const lyricsFontStyle = fontFamily ? { fontFamily } : undefined
@@ -185,7 +187,8 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 		<View style={styles.modernItemWrapper}>
 			<Pressable
 				style={StyleSheet.absoluteFill}
-				onPress={onPressBackground}
+				onTouchStart={immersiveMode ? handleTouchStart : undefined}
+				onPress={immersiveMode ? handlePress : onPressBackground}
 			/>
 			<AnimatedPressable
 				style={[styles.modernItemButton, containerAnimatedStyle]}
