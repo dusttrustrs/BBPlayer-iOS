@@ -431,6 +431,10 @@ static int orpheus_interrupt_cb(void *opaque) {
     if (atomic_load(&_ioOpaque.aborted)) {
         return NO;
     }
+    if (_fmtCtx->pb) {
+        _fmtCtx->pb->eof_reached = 0;
+        _fmtCtx->pb->error = 0;
+    }
     double clamped = MAX(0.0, seconds);
     int64_t targetTs = (int64_t)(clamped / av_q2d(_timeBase));
     int ret = av_seek_frame(_fmtCtx, _audioStreamIndex, targetTs, AVSEEK_FLAG_BACKWARD);

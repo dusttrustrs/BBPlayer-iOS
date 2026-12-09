@@ -711,6 +711,12 @@ final class OrpheusFFmpegPlayer {
         return playing
     }
 
+    var hasReachedEOF: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return reachedEOF || hasNotifiedEnded
+    }
+
     var duration: Double {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -981,6 +987,17 @@ final class OrpheusFFmpegPlayer {
             let ok = bridge.seek(toSeconds: target)
             guard self.isGenerationCurrent(gen) else {
                 DispatchQueue.main.async { completion(false) }
+                return
+            }
+
+            if !ok {
+                self.stateLock.lock()
+                self.reachedEOF = true
+                self.hasNotifiedEnded = true
+                self.stateLock.unlock()
+                DispatchQueue.main.async {
+                    completion(false)
+                }
                 return
             }
 

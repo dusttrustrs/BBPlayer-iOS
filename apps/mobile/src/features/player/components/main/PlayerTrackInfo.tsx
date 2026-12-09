@@ -5,6 +5,7 @@ import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
 	type ComponentProps,
+	type RefObject,
 	useEffect,
 	useLayoutEffect,
 	useState,
@@ -48,6 +49,9 @@ import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 export function TrackInfo({
 	onArtistPress,
 	onPressCover,
+	onLongPressCover,
+	coverAnchorRef,
+	coverHidden = false,
 	coverRef,
 	part = 'all',
 	coverMaxSize,
@@ -60,6 +64,9 @@ export function TrackInfo({
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
+	onLongPressCover?: () => void
+	coverAnchorRef?: RefObject<View | null>
+	coverHidden?: boolean
 	coverRef: ImageRef | null
 	/** 横屏时封面和信息分到两列，分别渲染 */
 	part?: 'all' | 'cover' | 'info'
@@ -277,6 +284,7 @@ export function TrackInfo({
 												justifyContent: 'center',
 												overflow: 'visible',
 												zIndex: 0,
+												opacity: coverHidden ? 0 : 1,
 											},
 										]}
 									>
@@ -306,64 +314,76 @@ export function TrackInfo({
 										coverAnimatedStyle,
 									]}
 								>
-									<TouchableOpacity
-										activeOpacity={0.8}
-										onPress={onPressCover}
-										accessibilityRole='button'
-										accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
-										style={{ width: coverSize, height: coverSize }}
-										testID='player-cover'
+									<View
+										ref={coverAnchorRef}
+										collapsable={false}
+										style={{
+											width: coverSize,
+											height: coverSize,
+											opacity: coverHidden ? 0 : 1,
+										}}
 									>
-										<Animated.View
-											style={[
-												{ width: coverSize, height: coverSize },
-												animatedRotateStyle,
-											]}
+										<TouchableOpacity
+											activeOpacity={0.8}
+											onPress={onPressCover}
+											onLongPress={onLongPressCover}
+											delayLongPress={360}
+											accessibilityRole='button'
+											accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
+											style={{ width: coverSize, height: coverSize }}
+											testID='player-cover'
 										>
-											<SquircleView
-												style={{
-													width: coverSize,
-													height: coverSize,
-													borderRadius: coverBorderRadius,
-													overflow: 'hidden',
-												}}
-												cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
+											<Animated.View
+												style={[
+													{ width: coverSize, height: coverSize },
+													animatedRotateStyle,
+												]}
 											>
-												{!coverUri && !coverRef ? (
-													<LinearGradient
-														colors={[color1, color2]}
-														style={[
-															styles.coverGradient,
-															{ borderRadius: coverBorderRadius },
-														]}
-														start={{ x: 0, y: 0 }}
-														end={{ x: 1, y: 1 }}
-													>
-														<Text
+												<SquircleView
+													style={{
+														width: coverSize,
+														height: coverSize,
+														borderRadius: coverBorderRadius,
+														overflow: 'hidden',
+													}}
+													cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
+												>
+													{!coverUri && !coverRef ? (
+														<LinearGradient
+															colors={[color1, color2]}
 															style={[
-																styles.coverPlaceholderText,
-																{ fontSize: coverSize * 0.45 },
+																styles.coverGradient,
+																{ borderRadius: coverBorderRadius },
 															]}
+															start={{ x: 0, y: 0 }}
+															end={{ x: 1, y: 1 }}
 														>
-															{firstChar}
-														</Text>
-													</LinearGradient>
-												) : (
-													<Image
-														source={coverUri ? { uri: coverUri } : coverRef}
-														style={{
-															width: coverSize,
-															height: coverSize,
-															borderRadius: coverBorderRadius,
-														}}
-														contentFit='cover'
-														cachePolicy='memory-disk'
-														transition={0}
-													/>
-												)}
-											</SquircleView>
-										</Animated.View>
-									</TouchableOpacity>
+															<Text
+																style={[
+																	styles.coverPlaceholderText,
+																	{ fontSize: coverSize * 0.45 },
+																]}
+															>
+																{firstChar}
+															</Text>
+														</LinearGradient>
+													) : (
+														<Image
+															source={coverUri ? { uri: coverUri } : coverRef}
+															style={{
+																width: coverSize,
+																height: coverSize,
+																borderRadius: coverBorderRadius,
+															}}
+															contentFit='cover'
+															cachePolicy='memory-disk'
+															transition={0}
+														/>
+													)}
+												</SquircleView>
+											</Animated.View>
+										</TouchableOpacity>
+									</View>
 								</Animated.View>
 							</Pressable>
 						)

@@ -71,7 +71,7 @@ export default function AccountSettingsPage() {
 		}
 		playlistSyncWorker.triggerSync()
 		if (returnTo) {
-			router.replace(returnTo as Parameters<typeof router.replace>[0])
+			router.replace(returnTo)
 		}
 	}
 
@@ -329,7 +329,7 @@ export default function AccountSettingsPage() {
 								variant='bodyMedium'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								登录后可以开启歌单共享、邀请他人协同编辑，并在新设备上自动恢复你的云端共享歌单。
+								登录后可共享协同歌单，并在新设备自动恢复。
 							</Text>
 						</View>
 						<SegmentedControl

@@ -65,6 +65,9 @@ export default function PlaybackSettingsPage() {
 	const enableSplitPlayerLayout = useAppStore(
 		(state) => state.settings.enableSplitPlayerLayout ?? false,
 	)
+	const enableLongPressCoverSwitchLayout = useAppStore(
+		(state) => state.settings.enableLongPressCoverSwitchLayout ?? true,
+	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
 	)
@@ -208,7 +211,7 @@ export default function PlaybackSettingsPage() {
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								当前：{audioQualityLabel}（不可用时自动降档，下载同步生效）
+								当前：{audioQualityLabel}（不可用时自动降档）
 							</Text>
 						</View>
 						<View
@@ -236,8 +239,8 @@ export default function PlaybackSettingsPage() {
 								style={{ color: colors.onSurfaceVariant }}
 							>
 								{equalizerEnabled
-									? '已开启 · 支持 8 套内置预设与自定义调音'
-									: '已关闭 · 内置 8 套预设，支持自定义 10 段调音'}
+									? '已开启 · 8 套预设与自定义调音'
+									: '已关闭 · 支持预设与自定义调音'}
 							</Text>
 						</View>
 						<View
@@ -273,9 +276,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1 }}>
 						<Text>默认播放器</Text>
-						<Text variant='bodySmall'>
-							仅影响之后开始的播放，歌单可单独设置偏好。
-						</Text>
+						<Text variant='bodySmall'>仅影响后续播放，歌单可单独设置</Text>
 					</View>
 					<MenuView {...menuActions}>
 						<IconButton
@@ -287,9 +288,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>点击单曲时直接进入播放界面</Text>
-						<Text variant='bodySmall'>
-							开启后在列表中点击单曲将直接跳转到全屏播放界面，关闭则留在当前列表。
-						</Text>
+						<Text variant='bodySmall'>关闭后点击单曲将留在当前列表</Text>
 					</View>
 					<UniversalSwitch
 						value={openPlayerOnTrackPress}
@@ -301,9 +300,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>系统控制中心与灵动岛联动</Text>
-						<Text variant='bodySmall'>
-							开启后在系统控制中心显示并支持灵动岛动画，与其他音乐软件互斥独占播放（推荐）；关闭后恢复原始模式，可与其他应用同时发声且不占用系统控制中心。
-						</Text>
+						<Text variant='bodySmall'>独占音频输出并支持灵动岛（推荐）</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSystemMediaControl}
@@ -319,9 +316,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>允许与其他软件同时播放</Text>
-						<Text variant='bodySmall'>
-							关闭时启用独占控制中心与灵动岛；开启时可与其他软件同时播放。
-						</Text>
+						<Text variant='bodySmall'>允许混音播放，不占用控制中心</Text>
 					</View>
 					<UniversalSwitch
 						value={allowSimultaneousPlayback}
@@ -388,7 +383,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							在播放器界面显示实时音频频谱（默认原生环形频谱，可切换谐波波浪效果）
+							播放器封面周围显示实时音频频谱
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -403,7 +398,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后，播放界面的圆形歌曲封面将随音乐播放匀速顺时针旋转；关闭则保持静止。
+							播放时顺时针匀速旋转圆形封面
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -415,18 +410,63 @@ export default function PlaybackSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>分栏歌词播放器布局</Text>
+						<View style={styles.settingTitleWithChips}>
+							<Text>分栏歌词播放器布局</Text>
+							<View style={styles.spectrumStyleChipGroup}>
+								{(
+									[
+										{ key: false, label: '原生' },
+										{ key: true, label: '分栏' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = enableSplitPlayerLayout === key
+									return (
+										<Pressable
+											key={label}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() =>
+												setSettings({ enableSplitPlayerLayout: key })
+											}
+											style={[
+												styles.spectrumStyleChip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后切换为左控右词布局：左上角为圆形封面，左下角集成播放控制与独立音量条，右侧常驻歌词并支持快捷切换歌词源
+							开启后长按歌曲封面可快捷切换原生与分栏布局
 						</Text>
 					</View>
 					<UniversalSwitch
-						value={enableSplitPlayerLayout}
+						value={enableLongPressCoverSwitchLayout}
 						onValueChange={(value) =>
-							setSettings({ enableSplitPlayerLayout: value })
+							setSettings({ enableLongPressCoverSwitchLayout: value })
 						}
 						testID='split-player-layout-switch'
 					/>
@@ -456,10 +496,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>Google 波浪进度条</Text>
-						<Text variant='bodySmall'>
-							开启后播放界面的进度条将采用 Google
-							原生波浪样式，关闭则恢复为普通平直进度条。
-						</Text>
+						<Text variant='bodySmall'>开启为波浪样式，关闭为平直样式</Text>
 					</View>
 					<UniversalSwitch
 						value={enableWavyProgressBar}
@@ -473,9 +510,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>清空时保留当前播放</Text>
-						<Text variant='bodySmall'>
-							开启后清空播放列表不会中断正在播放的歌曲。
-						</Text>
+						<Text variant='bodySmall'>清空列表时不中断当前歌曲</Text>
 					</View>
 					<UniversalSwitch
 						value={clearQueueKeepPlaying}
@@ -489,9 +524,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 12 }}>
 						<Text>底部上滑开启评论区</Text>
-						<Text variant='bodySmall'>
-							开启后从音乐播放器底部向上滑动可开启卡片样式评论区，支持向上拉伸为完整评论区（横屏仅占用右侧播放控制区域）。
-						</Text>
+						<Text variant='bodySmall'>在播放页底部上滑呼出评论区</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSwipeToOpenComments}
@@ -503,9 +536,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 12 }}>
 						<Text>上下滑动切换歌曲</Text>
-						<Text variant='bodySmall'>
-							开启后在歌曲播放界面上下滑动直接进入上一首/下一首歌曲（仿抖音滑动切歌动效）；关闭后禁用切歌滑动手势。
-						</Text>
+						<Text variant='bodySmall'>在播放页上下滑动切换上/下一首</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSwipeToSwitchTrack}

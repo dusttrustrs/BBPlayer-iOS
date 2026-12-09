@@ -7,6 +7,7 @@ import { Computed, Show, useValue } from '@legendapp/state/react'
 import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
 import {
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -47,6 +48,7 @@ import {
 } from '@/hooks/player/usePlaybackOptions'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
@@ -64,12 +66,20 @@ export function SplitLyricsPlayer({
 	externalTrackSwitchSignal,
 	externalThumbUpBurstSignal,
 	externalOpenOffsetSignal,
+	onLongPressCover,
+	coverAnchorRef,
+	coverHidden = false,
+	suppressEntranceAnimation = false,
 }: {
 	imageRef: ImageRef | null
 	isFocused: boolean
 	externalTrackSwitchSignal?: TrackSwitchRequest | null
 	externalThumbUpBurstSignal?: number
 	externalOpenOffsetSignal?: number
+	onLongPressCover?: () => void
+	coverAnchorRef?: RefObject<View | null>
+	coverHidden?: boolean
+	suppressEntranceAnimation?: boolean
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -81,6 +91,7 @@ export function SplitLyricsPlayer({
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
+	const setSettings = useAppStore((state) => state.setSettings)
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
 	const activeSkin = useActiveSkin()
 
@@ -185,15 +196,19 @@ export function SplitLyricsPlayer({
 		setIsTitleExpanded(false)
 	}, [currentTrack?.uniqueKey])
 
-	const entrance = useSharedValue(0)
+	const entrance = useSharedValue(suppressEntranceAnimation ? 1 : 0)
 	useEffect(() => {
+		if (suppressEntranceAnimation) {
+			entrance.set(1)
+			return
+		}
 		entrance.set(
 			withTiming(1, {
 				duration: 360,
 				easing: Easing.bezier(0.2, 0.8, 0.2, 1),
 			}),
 		)
-	}, [entrance])
+	}, [entrance, suppressEntranceAnimation])
 
 	const leftAnimStyle = useAnimatedStyle(() => ({
 		opacity: 0.4 + 0.6 * entrance.value,
@@ -237,25 +252,31 @@ export function SplitLyricsPlayer({
 	const handleCyclePlayMode = useCallback(async () => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
 		try {
-			// 循环顺序：列表循环 -> 随机播放 -> 单曲循环 -> 顺序播放 -> 列表循环
-			if (shuffleMode) {
+			// 循环顺序：顺序播放 -> 随机播放 -> 列表循环 -> 单曲循环 -> 顺序播放
+			if (repeatMode === RepeatMode.TRACK) {
+				await setPlayerShuffleMode(false)
+				await setPlayerRepeatMode(RepeatMode.OFF)
+				setSettings({ listPlayOrderMode: 'sequential' })
+				toast.show('顺序播放')
+			} else if (shuffleMode) {
+				await setPlayerShuffleMode(false)
+				await setPlayerRepeatMode(RepeatMode.QUEUE)
+				setSettings({ listPlayOrderMode: 'loop' })
+				toast.show('列表循环')
+			} else if (repeatMode === RepeatMode.QUEUE) {
 				await setPlayerShuffleMode(false)
 				await setPlayerRepeatMode(RepeatMode.TRACK)
 				toast.show('单曲循环')
-			} else if (repeatMode === RepeatMode.QUEUE) {
-				await setPlayerShuffleMode(true)
-				toast.show('随机播放')
-			} else if (repeatMode === RepeatMode.TRACK) {
-				await setPlayerRepeatMode(RepeatMode.OFF)
-				toast.show('顺序播放')
 			} else {
+				await setPlayerShuffleMode(true)
 				await setPlayerRepeatMode(RepeatMode.QUEUE)
-				toast.show('列表循环')
+				setSettings({ listPlayOrderMode: 'shuffle' })
+				toast.show('随机播放')
 			}
 		} catch (error) {
 			toastAndLogError('切换播放模式失败', error, 'SplitPlayer.Controls')
 		}
-	}, [shuffleMode, repeatMode])
+	}, [shuffleMode, repeatMode, setSettings])
 
 	const handleOpenQueue = useCallback(() => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
@@ -271,13 +292,14 @@ export function SplitLyricsPlayer({
 	const isLargeIPadPortrait = isIPadPortrait && Math.min(width, height) >= 900
 	const isPhoneLandscape = !isIPad && width > height
 
-	const playModeIcon = shuffleMode
-		? 'shuffle-variant'
-		: repeatMode === RepeatMode.TRACK
+	const playModeIcon =
+		repeatMode === RepeatMode.TRACK
 			? 'repeat-once'
-			: repeatMode === RepeatMode.QUEUE
-				? 'repeat'
-				: 'repeat-off'
+			: shuffleMode
+				? 'shuffle-variant'
+				: repeatMode === RepeatMode.QUEUE
+					? 'repeat'
+					: 'playlist-play'
 	const playModeActive = shuffleMode || repeatMode !== RepeatMode.OFF
 
 	const actionCircleBg = isDark
@@ -519,6 +541,9 @@ export function SplitLyricsPlayer({
 								coverMaxSize={coverSize}
 								onArtistPress={() => void 0}
 								onPressCover={() => void 0}
+								onLongPressCover={onLongPressCover}
+								coverAnchorRef={coverAnchorRef}
+								coverHidden={coverHidden}
 								coverRef={imageRef}
 								coverAnimatedStyle={coverSwipeStyle}
 							/>
@@ -673,6 +698,9 @@ export function SplitLyricsPlayer({
 									coverMaxSize={coverSize}
 									onArtistPress={() => void 0}
 									onPressCover={() => void 0}
+									onLongPressCover={onLongPressCover}
+									coverAnchorRef={coverAnchorRef}
+									coverHidden={coverHidden}
 									coverRef={imageRef}
 									coverAnimatedStyle={coverSwipeStyle}
 								/>
@@ -824,6 +852,9 @@ export function SplitLyricsPlayer({
 					spectrumVisibleHeight={Math.max(coverSize + 90, availHeight * 0.56)}
 					onArtistPress={() => void 0}
 					onPressCover={() => void 0}
+					onLongPressCover={onLongPressCover}
+					coverAnchorRef={coverAnchorRef}
+					coverHidden={coverHidden}
 					coverRef={imageRef}
 					coverAnimatedStyle={coverSwipeStyle}
 				/>

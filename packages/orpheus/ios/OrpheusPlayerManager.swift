@@ -86,8 +86,21 @@ class OrpheusPlayerManager: NSObject {
         }
 
         if repeatMode == .track {
-            player.seek(to: .zero)
-            player.play()
+            let currentIndex = getCurrentIndex()
+            if player.currentItem == nil {
+                if currentIndex >= 0 {
+                    playTrack(at: currentIndex, reason: .repeatMode, startPosition: 0)
+                }
+                return
+            }
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                guard let self = self else { return }
+                if finished {
+                    self.player.play()
+                } else if currentIndex >= 0 {
+                    self.playTrack(at: currentIndex, reason: .repeatMode, startPosition: 0)
+                }
+            }
             return
         }
         

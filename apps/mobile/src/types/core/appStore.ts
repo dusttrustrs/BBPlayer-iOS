@@ -48,7 +48,12 @@ interface Settings {
 	lyricsCustomFontFamily?: string | null
 	lyricsCustomFontDisplayName?: string | null
 	lyricControlButtonMode?: 'always' | 'auto-hide' | 'never'
+	separateCustomFonts?: boolean
+	enableLongPressCoverSwitchLayout?: boolean
+	listPlayOrderMode?: ListPlayOrderMode
 }
+
+type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
 
 interface BilibiliUserSummary {
 	mid?: number
@@ -91,4 +96,10 @@ interface AppState {
 	setEnableDataCollection: (value: boolean) => void
 }
 
-export type { AppState, BBPlayerAccount, BilibiliUserSummary, Settings }
+export type {
+	AppState,
+	BBPlayerAccount,
+	BilibiliUserSummary,
+	ListPlayOrderMode,
+	Settings,
+}

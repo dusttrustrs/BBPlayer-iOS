@@ -374,7 +374,7 @@ export default function StorageSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							为本地音乐补全缺失的封面图
+							为本地音乐补全封面图
 						</Text>
 					</View>
 					<IconButton
@@ -589,7 +589,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										清理封面图片缓存与临时文件，不影响歌单、歌词及已缓存歌曲（点击即刻清理）
+										清理图片缓存与临时文件，不影响歌单与歌曲
 									</Text>
 								</View>
 								<Button
@@ -624,7 +624,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										删除所有已缓存在本地的歌词文件，播放时将重新在线匹配获取
+										删除本地缓存歌词，播放时重新获取
 									</Text>
 								</View>
 								<Button
@@ -659,7 +659,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										永久删除全部已下载的离线音频文件以释放空间，操作前需两次确认
+										永久删除所有离线音频文件，需两次确认
 									</Text>
 								</View>
 								<Button

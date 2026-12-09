@@ -237,8 +237,7 @@ export default function BackupSettingsPage() {
 							variant='bodySmall'
 							style={[styles.loginHintText, { color: colors.onSurfaceVariant }]}
 						>
-							导入备份数据前需先登录 BBPlayer
-							账号，以确保本地数据库与云端共享歌单正常恢复。
+							导入前需先登录 BBPlayer 账号。
 						</Text>
 						<Button
 							mode='text'
