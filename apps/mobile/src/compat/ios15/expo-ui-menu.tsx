@@ -28,13 +28,7 @@ import {
 	type StyleProp,
 	type ViewStyle,
 } from 'react-native'
-import {
-	Divider,
-	Icon as PaperIcon,
-	Surface,
-	Text,
-	useTheme,
-} from 'react-native-paper'
+import { Divider, Icon as PaperIcon, Text, useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
 	Easing,
@@ -46,8 +40,6 @@ import Animated, {
 	withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
-
-import useAppStore from '@/hooks/stores/useAppStore'
 
 import { resolveSfSymbolToMdi } from './sfSymbols'
 
@@ -312,9 +304,6 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 	) {
 		const theme = useTheme()
 		const { colors } = theme
-		const pureWhiteBackground = useAppStore(
-			(state) => state.settings.pureWhiteBackground,
-		)
 		const isDark =
 			themeVariant === 'dark'
 				? true
@@ -899,42 +888,22 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 									menuAnimatedStyle,
 								]}
 							>
-								{pureWhiteBackground ? (
-									<Surface
-										elevation={4}
-										style={[
-											styles.menuSurface,
-											{
-												backgroundColor: colors.background,
-												borderWidth: 1,
-												borderColor: colors.outlineVariant,
-											},
-										]}
+								<NativeLiquidGlassView
+									glassStyle='menu'
+									cornerRadius={MENU_RADIUS}
+									isDark={isDark}
+									blurRadius={6}
+									tintColor={menuTintColor}
+									refractionEnabled
+									shadowEnabled
+									style={styles.menuGlass}
+								>
+									<Animated.View
+										style={[styles.menuInner, contentAnimatedStyle]}
 									>
-										<Animated.View
-											style={[styles.menuContentWrapper, contentAnimatedStyle]}
-										>
-											{menuInnerContent}
-										</Animated.View>
-									</Surface>
-								) : (
-									<NativeLiquidGlassView
-										glassStyle='menu'
-										cornerRadius={MENU_RADIUS}
-										isDark={isDark}
-										blurRadius={6}
-										tintColor={menuTintColor}
-										refractionEnabled
-										shadowEnabled
-										style={styles.menuGlass}
-									>
-										<Animated.View
-											style={[styles.menuInner, contentAnimatedStyle]}
-										>
-											{menuInnerContent}
-										</Animated.View>
-									</NativeLiquidGlassView>
-								)}
+										{menuInnerContent}
+									</Animated.View>
+								</NativeLiquidGlassView>
 							</Animated.View>
 						</View>
 					</Modal>
@@ -957,12 +926,6 @@ const styles = StyleSheet.create({
 	menuPositioner: {
 		position: 'absolute',
 	},
-	menuSurface: {
-		flexShrink: 1,
-		borderRadius: MENU_RADIUS,
-		overflow: 'hidden',
-		paddingVertical: 6,
-	},
 	menuGlass: {
 		flexShrink: 1,
 		borderRadius: MENU_RADIUS,
@@ -970,9 +933,6 @@ const styles = StyleSheet.create({
 	menuInner: {
 		flexShrink: 1,
 		paddingVertical: 6,
-	},
-	menuContentWrapper: {
-		flexShrink: 1,
 	},
 	headerRow: {
 		paddingHorizontal: 14,

@@ -90,7 +90,6 @@ export function LiquidGlassTabBar({
 	const insets = useSafeAreaInsets()
 	const { width: windowWidth } = useWindowDimensions()
 
-	const pureWhiteBackground = useAppStore((s) => s.settings.pureWhiteBackground)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
@@ -111,9 +110,7 @@ export function LiquidGlassTabBar({
 		getTabSavedBackground(s.settings, activeTabKey),
 	)
 	const shouldExtract =
-		enableTabBackgroundThemeColor &&
-		!pureWhiteBackground &&
-		Boolean(activeTabSavedBg)
+		enableTabBackgroundThemeColor && Boolean(activeTabSavedBg)
 	const extractedPrimary = useExtractedBackgroundThemeColor(
 		activeTabSavedBg,
 		shouldExtract,
@@ -358,35 +355,25 @@ export function LiquidGlassTabBar({
 		opacity: interpolate(lensLift.value, [0, 1], [0.55, 1]),
 	}))
 
-	const capsuleTint = pureWhiteBackground
-		? colors.background
-		: shouldExtract
-			? isDark
-				? Color('#1a1a1e')
-						.mix(Color(colors.elevation.level2), 0.06)
-						.alpha(0.22)
-						.rgb()
-						.string()
-				: Color('#ffffff')
-						.mix(Color(colors.surface), 0.06)
-						.alpha(0.24)
-						.rgb()
-						.string()
-			: isDark
-				? 'rgba(26, 26, 30, 0.22)'
-				: 'rgba(255, 255, 255, 0.24)'
-
-	const restingLensBg = pureWhiteBackground
-		? Color(colors.primary).alpha(0.12).rgb().string()
+	const capsuleTint = shouldExtract
+		? isDark
+			? Color('#1a1a1e')
+					.mix(Color(colors.elevation.level2), 0.06)
+					.alpha(0.22)
+					.rgb()
+					.string()
+			: Color('#ffffff')
+					.mix(Color(colors.surface), 0.06)
+					.alpha(0.24)
+					.rgb()
+					.string()
 		: isDark
-			? 'rgba(255, 255, 255, 0.14)'
-			: 'rgba(0, 0, 0, 0.065)'
+			? 'rgba(26, 26, 30, 0.22)'
+			: 'rgba(255, 255, 255, 0.24)'
 
-	const restingLensBorder = pureWhiteBackground
-		? Color(colors.primary).alpha(0.25).rgb().string()
-		: isDark
-			? 'rgba(255, 255, 255, 0.22)'
-			: 'rgba(255, 255, 255, 0.72)'
+	const restingLensBg = isDark
+		? 'rgba(255, 255, 255, 0.14)'
+		: 'rgba(0, 0, 0, 0.065)'
 
 	const bottomOffset = Math.max(insets.bottom, 10) + 6
 	const effectiveActiveIndex = scrubHoveredIndex ?? activeVisibleIndex
@@ -398,33 +385,21 @@ export function LiquidGlassTabBar({
 					pointerEvents='none'
 					style={[styles.lensWrapper, { width: slotWidth }, lensAnimatedStyle]}
 				>
-					{pureWhiteBackground ? (
-						<View
-							style={[
-								styles.lensFallback,
-								{
-									backgroundColor: restingLensBg,
-									borderColor: restingLensBorder,
-								},
-							]}
+					<Animated.View
+						style={[styles.lensGlassFill, lensOverlayAnimatedStyle]}
+					>
+						<NativeLiquidGlassView
+							glassStyle='lens'
+							cornerRadius={-1}
+							isDark={isDark}
+							blurRadius={1.2}
+							tintColor={restingLensBg}
+							refractionEnabled
+							shadowEnabled={false}
+							isInteractive={false}
+							style={styles.lensGlassFill}
 						/>
-					) : (
-						<Animated.View
-							style={[styles.lensGlassFill, lensOverlayAnimatedStyle]}
-						>
-							<NativeLiquidGlassView
-								glassStyle='lens'
-								cornerRadius={-1}
-								isDark={isDark}
-								blurRadius={1.2}
-								tintColor={restingLensBg}
-								refractionEnabled
-								shadowEnabled={false}
-								isInteractive={false}
-								style={styles.lensGlassFill}
-							/>
-						</Animated.View>
-					)}
+					</Animated.View>
 				</Animated.View>
 
 				{visibleRoutes.map((route, visibleIdx) => {
@@ -538,39 +513,21 @@ export function LiquidGlassTabBar({
 				},
 			]}
 		>
-			{pureWhiteBackground ? (
-				<View
-					style={[
-						styles.capsule,
-						styles.pureWhiteCapsule,
-						{
-							width: pillWidth,
-							backgroundColor: colors.background,
-							borderColor: colors.outlineVariant,
-						},
-					]}
-					accessibilityRole='tablist'
-					testID='liquid-glass-tab-bar'
-				>
-					{pillInnerContent}
-				</View>
-			) : (
-				<NativeLiquidGlassView
-					glassStyle='clear'
-					cornerRadius={-1}
-					isDark={isDark}
-					blurRadius={2.2}
-					tintColor={capsuleTint}
-					refractionEnabled
-					shadowEnabled
-					isInteractive={false}
-					style={[styles.capsule, { width: pillWidth }]}
-					accessibilityRole='tablist'
-					testID='liquid-glass-tab-bar'
-				>
-					{pillInnerContent}
-				</NativeLiquidGlassView>
-			)}
+			<NativeLiquidGlassView
+				glassStyle='clear'
+				cornerRadius={-1}
+				isDark={isDark}
+				blurRadius={2.2}
+				tintColor={capsuleTint}
+				refractionEnabled
+				shadowEnabled
+				isInteractive={false}
+				style={[styles.capsule, { width: pillWidth }]}
+				accessibilityRole='tablist'
+				testID='liquid-glass-tab-bar'
+			>
+				{pillInnerContent}
+			</NativeLiquidGlassView>
 		</View>
 	)
 }
@@ -584,14 +541,6 @@ const styles = StyleSheet.create({
 		height: PILL_HEIGHT,
 		borderRadius: PILL_HEIGHT / 2,
 		padding: PILL_INNER_PADDING,
-	},
-	pureWhiteCapsule: {
-		borderWidth: 1,
-		shadowColor: '#000',
-		shadowOffset: { width: 0, height: 6 },
-		shadowOpacity: 0.08,
-		shadowRadius: 16,
-		elevation: 8,
 	},
 	pillInnerRow: {
 		flex: 1,
@@ -610,11 +559,6 @@ const styles = StyleSheet.create({
 	lensGlassFill: {
 		flex: 1,
 		borderRadius: (PILL_HEIGHT - PILL_INNER_PADDING * 2) / 2,
-	},
-	lensFallback: {
-		flex: 1,
-		borderRadius: (PILL_HEIGHT - PILL_INNER_PADDING * 2) / 2,
-		borderWidth: 1,
 	},
 	tabItem: {
 		flex: 1,

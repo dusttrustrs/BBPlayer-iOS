@@ -13,7 +13,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { storage } from '@/utils/mmkv'
@@ -112,9 +111,6 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 	const insets = useSafeAreaInsets()
 	const activeSkin = useActiveSkin()
 	const activeSkinId = useSkinStore((state) => state.activeSkinId)
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const selectedAssetId = useSkinStore(
 		(state) => state.selectedSkinBootSplashAssetId,
 	)
@@ -131,14 +127,11 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 	const preloaded = readBootSplashPreload(activeSkinId)
 
 	// 优先保留预加载路径以保证播放中 URI 稳定不重启，缺失时无缝回退至 activeSkin 资产
-	const bootSplashVideo = pureWhiteBackground
-		? null
-		: selectedMode === 'video'
+	const bootSplashVideo =
+		selectedMode === 'video'
 			? (preloaded.video ?? bootSplashAsset?.video ?? null)
 			: null
-	const bootSplashAssetCard = pureWhiteBackground
-		? null
-		: (preloaded.card ?? bootSplashAsset?.card ?? null)
+	const bootSplashAssetCard = preloaded.card ?? bootSplashAsset?.card ?? null
 
 	const [visible, setVisible] = useState(true)
 	const [introFinished, setIntroFinished] = useState(false)
@@ -173,7 +166,6 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 	])
 
 	const waitingForAsyncSkinVideo = Boolean(
-		!pureWhiteBackground &&
 		activeSkinId &&
 		selectedMode === 'video' &&
 		playFullAnimation &&
@@ -285,7 +277,6 @@ const AnimatedBootSplash = memo(function AnimatedBootSplash({
 				container.style,
 				styles.container,
 				isDarkMode && styles.containerDark,
-				pureWhiteBackground && { backgroundColor: '#FFFFFF' },
 				containerStyle,
 			]}
 		>

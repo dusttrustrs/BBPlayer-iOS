@@ -12,14 +12,17 @@ import { Icon, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
 	Easing,
+	Extrapolation,
 	FadeInDown,
 	FadeOutDown,
+	interpolate,
 	LinearTransition,
 	useAnimatedStyle,
 	useSharedValue,
 	withSequence,
 	withSpring,
 	withTiming,
+	type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -59,6 +62,8 @@ interface LyricSourcePickerProps {
 	bottomOffset?: number
 	rightOffset?: number
 	compact?: boolean
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
 }
 
 export const LyricSourcePicker = memo(function LyricSourcePicker({
@@ -72,6 +77,8 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	bottomOffset: customBottomOffset,
 	rightOffset = 12,
 	compact = false,
+	immersiveMode = false,
+	immersiveProgress,
 }: LyricSourcePickerProps) {
 	const { colors } = useTheme()
 	const isDark = useColorScheme() === 'dark'
@@ -190,6 +197,24 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 		}),
 		[fabOpacity, fabScale],
 	)
+
+	const immersiveContainerStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{
+					scale: interpolate(p, [0, 1], [1, 0.88], Extrapolation.CLAMP),
+				},
+			],
+		}
+	})
+
+	useEffect(() => {
+		if (immersiveMode) {
+			setExpanded(false)
+		}
+	}, [immersiveMode])
 
 	const {
 		data: candidates = [],
@@ -322,7 +347,7 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	return (
 		<View
 			style={[StyleSheet.absoluteFill, { zIndex: 30 }]}
-			pointerEvents='box-none'
+			pointerEvents={immersiveMode ? 'none' : 'box-none'}
 			onLayout={handleContainerLayout}
 		>
 			{expanded && (
@@ -643,16 +668,9 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 			)}
 
 			{/* 右下角圆形歌词源切换按钮 */}
-			<Pressable
-				onPressIn={() => {
-					longPressTriggeredRef.current = false
-				}}
-				onPress={handleToggleExpanded}
-				onLongPress={
-					lyricControlButtonMode === 'auto-hide' ? undefined : handleLongPress
-				}
-				delayLongPress={420}
-				style={({ pressed }) => [
+			<Animated.View
+				pointerEvents={immersiveMode ? 'none' : 'auto'}
+				style={[
 					styles.fab,
 					{
 						right: rightOffset,
@@ -660,33 +678,52 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 						width: fabSize,
 						height: fabSize,
 						borderRadius: fabSize / 2,
-						transform: [{ scale: pressed ? 0.94 : 1 }],
 					},
+					immersiveContainerStyle,
 				]}
-				accessibilityRole='button'
-				accessibilityLabel='选择歌词源'
-				testID='lyric-source-picker-button'
 			>
-				<Animated.View
-					pointerEvents='none'
-					style={[
+				<Pressable
+					onPressIn={() => {
+						longPressTriggeredRef.current = false
+					}}
+					onPress={handleToggleExpanded}
+					onLongPress={
+						lyricControlButtonMode === 'auto-hide' ? undefined : handleLongPress
+					}
+					delayLongPress={420}
+					disabled={immersiveMode}
+					style={({ pressed }) => [
 						StyleSheet.absoluteFill,
-						styles.fabVisual,
 						{
 							borderRadius: fabSize / 2,
-							backgroundColor: fabBg,
-							borderColor: fabBorder,
+							transform: [{ scale: pressed ? 0.94 : 1 }],
 						},
-						fabVisualAnimatedStyle,
 					]}
+					accessibilityRole='button'
+					accessibilityLabel='选择歌词源'
+					testID='lyric-source-picker-button'
 				>
-					<Icon
-						source={expanded ? 'close' : 'script-text-outline'}
-						size={fabIconSize}
-						color={fabIconColor}
-					/>
-				</Animated.View>
-			</Pressable>
+					<Animated.View
+						pointerEvents='none'
+						style={[
+							StyleSheet.absoluteFill,
+							styles.fabVisual,
+							{
+								borderRadius: fabSize / 2,
+								backgroundColor: fabBg,
+								borderColor: fabBorder,
+							},
+							fabVisualAnimatedStyle,
+						]}
+					>
+						<Icon
+							source={expanded ? 'close' : 'script-text-outline'}
+							size={fabIconSize}
+							color={fabIconColor}
+						/>
+					</Animated.View>
+				</Pressable>
+			</Animated.View>
 		</View>
 	)
 })

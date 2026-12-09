@@ -18,8 +18,9 @@ import {
 import { Text, useTheme } from 'react-native-paper'
 import Animated, {
 	useAnimatedScrollHandler,
-	useSharedValue,
 	useDerivedValue,
+	useSharedValue,
+	type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -75,18 +76,23 @@ const Lyrics = memo(function Lyrics({
 	onPressBackground,
 	splitMode = false,
 	externalOpenOffsetSignal,
+	immersiveMode = false,
+	immersiveProgress,
 }: {
 	currentIndex: number
 	onPressBackground?: () => void
 	splitMode?: boolean
 	externalOpenOffsetSignal?: number
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
 }) {
 	const insets = useSafeAreaInsets()
 	const dimensions = useWindowDimensions()
 	const windowHeight = dimensions.height
 	const isLandscape = dimensions.width > dimensions.height
 	const isTabletPortrait = dimensions.width >= 600 && !isLandscape && !splitMode
-	const useSimpleFade = isLandscape || splitMode
+	const isPortraitImmersive = immersiveMode && !isLandscape
+	const useSimpleFade = isLandscape || splitMode || isPortraitImmersive
 	const portraitControlsPaddingBottom = Math.max(insets.bottom + 14, 24)
 	const portraitBottomClearance = portraitControlsPaddingBottom + 136
 	const portraitBottomFadeHeight = 28
@@ -96,9 +102,6 @@ const Lyrics = memo(function Lyrics({
 	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const useNativeLyrics = useAppStore(
 		(state) =>
 			isNativeLyricsViewSupported &&
@@ -125,6 +128,12 @@ const Lyrics = memo(function Lyrics({
 	const closeOffsetMenuRef = useRef<() => void>(() => void 0)
 
 	useEffect(() => {
+		if (immersiveMode && offsetMenuVisible) {
+			closeOffsetMenuRef.current()
+		}
+	}, [immersiveMode, offsetMenuVisible])
+
+	useEffect(() => {
 		if (
 			externalOpenOffsetSignal !== undefined &&
 			externalOpenOffsetSignal > lastHandledOffsetSignalRef.current
@@ -132,11 +141,11 @@ const Lyrics = memo(function Lyrics({
 			lastHandledOffsetSignalRef.current = externalOpenOffsetSignal
 			if (offsetMenuVisible) {
 				closeOffsetMenuRef.current()
-			} else if (currentIndex === 1) {
+			} else if (currentIndex === 1 && !immersiveMode) {
 				setOffsetMenuVisible(true)
 			}
 		}
-	}, [externalOpenOffsetSignal, currentIndex, offsetMenuVisible])
+	}, [externalOpenOffsetSignal, currentIndex, offsetMenuVisible, immersiveMode])
 	const track = useCurrentTrack()
 	const enableVerbatimLyrics = useAppStore(
 		(state) => state.settings.enableVerbatimLyrics,
@@ -371,6 +380,8 @@ const Lyrics = memo(function Lyrics({
 				isPhonePortraitSplit ||
 				(!splitMode && !isTabletPortrait)
 			}
+			immersiveMode={immersiveMode}
+			immersiveProgress={immersiveProgress}
 		/>
 	)
 
@@ -425,9 +436,13 @@ const Lyrics = memo(function Lyrics({
 					contentContainerStyle={[
 						styles.rawLyricsScrollViewContainer,
 						{
-							paddingTop: windowHeight * 0.05,
+							paddingTop: isPortraitImmersive
+								? Math.max(insets.top + 28, windowHeight * 0.06)
+								: windowHeight * 0.05,
 							paddingBottom: useSimpleFade
-								? Math.max(windowHeight * 0.25, 120)
+								? isPortraitImmersive
+									? Math.max(insets.bottom + 24, 48)
+									: Math.max(windowHeight * 0.25, 120)
 								: Math.max(windowHeight * 0.56, portraitBottomScrollPadding),
 						},
 					]}
@@ -460,7 +475,11 @@ const Lyrics = memo(function Lyrics({
 				contentContainerStyle={{
 					justifyContent: 'center',
 					pointerEvents: offsetMenuVisible ? 'none' : 'auto',
-					paddingTop: splitMode ? windowHeight * 0.08 : windowHeight * 0.04,
+					paddingTop: isPortraitImmersive
+						? Math.max(insets.top + 24, windowHeight * 0.05)
+						: splitMode
+							? windowHeight * 0.08
+							: windowHeight * 0.04,
 					paddingHorizontal: isTabletPortrait ? 56 : 0,
 				}}
 				showsVerticalScrollIndicator={false}
@@ -473,16 +492,18 @@ const Lyrics = memo(function Lyrics({
 							<Pressable
 								key='padding_item'
 								style={{
-									height: splitMode
-										? Math.max(windowHeight * 0.36, 160)
-										: isLandscape
-											? 80
-											: Math.max(
-													windowHeight * 0.56,
-													portraitBottomScrollPadding,
-												),
+									height: isPortraitImmersive
+										? Math.max(insets.bottom + 40, 80)
+										: splitMode
+											? Math.max(windowHeight * 0.36, 160)
+											: isLandscape
+												? 80
+												: Math.max(
+														windowHeight * 0.56,
+														portraitBottomScrollPadding,
+													),
 								}}
-								onPress={onPressBackground}
+								onPress={immersiveMode ? undefined : onPressBackground}
 							/>
 						)
 					}
@@ -500,11 +521,14 @@ const Lyrics = memo(function Lyrics({
 								currentHighlightIndex={currentLyricIndex}
 								index={index}
 								jumpToThisLyric={handleJumpToLyric}
-								onPressBackground={onPressBackground}
+								onPressBackground={
+									immersiveMode ? undefined : onPressBackground
+								}
 								currentTime={adjustedCurrentTime}
 								enableVerbatimLyrics={enableVerbatimLyrics}
 								preferredLyricType={preferredLyricType}
 								fontFamily={lyricsFontFamily}
+								immersiveMode={immersiveMode}
 							/>
 						</View>
 					)
@@ -513,7 +537,7 @@ const Lyrics = memo(function Lyrics({
 		)
 	}
 
-	const isDarkLyricsSurface = theme.dark && !pureWhiteBackground
+	const isDarkLyricsSurface = theme.dark
 	const showNativeLyrics =
 		useNativeLyrics && !lyrics.errorMessage && !!lyrics.lrc && !!finalLyrics
 
@@ -532,14 +556,14 @@ const Lyrics = memo(function Lyrics({
 						: 35
 					: undefined
 			}
-			fadeTop={60}
-			fadeBottom={60}
+			fadeTop={isPortraitImmersive ? Math.max(insets.top + 28, 56) : 60}
+			fadeBottom={isPortraitImmersive ? Math.max(insets.bottom + 28, 56) : 60}
 			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}
 			fontFamily={lyricsFontFamily ?? ''}
 			onLinePress={({ nativeEvent }) => {
 				void handleJumpToLyric(nativeEvent.index)
 			}}
-			onBackgroundPress={onPressBackground}
+			onBackgroundPress={immersiveMode ? undefined : onPressBackground}
 		/>
 	)
 
@@ -608,14 +632,19 @@ const Lyrics = memo(function Lyrics({
 			</View>
 
 			{/* 播放器控件覆盖层（分栏模式由左侧控制区接管，不再重复渲染） */}
-			{!splitMode && <LyricsControlOverlay />}
+			{!splitMode && (
+				<LyricsControlOverlay
+					immersiveMode={immersiveMode}
+					immersiveProgress={immersiveProgress}
+				/>
+			)}
 
 			{/* 分栏模式右下角圆形歌词源切换按钮与浮层 */}
 			{sourcePickerNode}
 
 			{/* 歌词偏移量调整面板 */}
 			<LyricsOffsetControl
-				visible={offsetMenuVisible}
+				visible={!immersiveMode && offsetMenuVisible}
 				offset={tempOffset}
 				onChangeOffset={handleChangeOffset}
 				onClose={handleCloseOffsetMenu}

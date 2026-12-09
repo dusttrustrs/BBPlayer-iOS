@@ -43,7 +43,10 @@ import {
 	type CoverRect,
 	PlayerCoverMorphOverlay,
 } from '@/features/player/components/main/PlayerCoverMorphOverlay'
-import { PlayerHeader } from '@/features/player/components/main/PlayerHeader'
+import {
+	getPlayerHeaderHeight,
+	PlayerHeader,
+} from '@/features/player/components/main/PlayerHeader'
 import PlayerMainTab from '@/features/player/components/main/PlayerMainTab'
 import { SplitLyricsPlayer } from '@/features/player/components/main/SplitLyricsPlayer'
 import { PlayerFunctionalMenu } from '@/features/player/components/menu/PlayerFunctionalMenu'
@@ -168,21 +171,19 @@ export default function PlayerPage() {
 			? currentTrack.bilibiliMetadata.bvid
 			: undefined
 	const colorScheme = useColorScheme()
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const enableSplitPlayerLayout = useAppStore(
 		(state) => state.settings.enableSplitPlayerLayout ?? false,
 	)
 	const enableLongPressCoverSwitchLayout = useAppStore(
 		(state) => state.settings.enableLongPressCoverSwitchLayout ?? true,
 	)
+	const enableImmersivePlayback = useAppStore(
+		(state) => state.settings.enableImmersivePlayback ?? false,
+	)
 	const setSettings = useAppStore((state) => state.setSettings)
 	// 旧版 md3 / streamer 等存量值也回落到普通渐变。
 	const isFluidBackground = useAppStore(
-		(state) =>
-			!state.settings.pureWhiteBackground &&
-			state.settings.playerBackgroundStyle === 'fluid',
+		(state) => state.settings.playerBackgroundStyle === 'fluid',
 	)
 	const isFocused = useIsFocused()
 	const isPlaying = useIsPlaying()
@@ -211,6 +212,8 @@ export default function PlayerPage() {
 	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
 
 	const [index, setIndex] = useState(0)
+	const [isImmersiveActive, setIsImmersiveActive] = useState(false)
+	const immersiveProgress = useSharedValue(0)
 	const hasPlayerOverlayOrLyrics =
 		commentImageViewerVisible ||
 		menuVisible ||
@@ -407,7 +410,7 @@ export default function PlayerPage() {
 	})
 
 	useEffect(() => {
-		if (!loadedCoverUrl || pureWhiteBackground) return
+		if (!loadedCoverUrl) return
 
 		const cached = readCachedPalette(loadedCoverUrl)
 
@@ -437,7 +440,7 @@ export default function PlayerPage() {
 		return () => {
 			cancelled = true
 		}
-	}, [coverRef, loadedCoverUrl, isForeground, pureWhiteBackground])
+	}, [coverRef, loadedCoverUrl, isForeground])
 
 	const gradientMainColor = useSharedValue(colors.background)
 	const gradientColors = useDerivedValue(() => [
@@ -445,7 +448,7 @@ export default function PlayerPage() {
 		colors.background,
 	])
 	useEffect(() => {
-		if (isFluidBackground || pureWhiteBackground) return
+		if (isFluidBackground) return
 		const topColor =
 			colorScheme === 'light'
 				? (palette?.lightMuted?.hex ?? palette?.muted?.hex ?? colors.background)
@@ -462,7 +465,6 @@ export default function PlayerPage() {
 		colorScheme,
 		colors.background,
 		isFluidBackground,
-		pureWhiteBackground,
 		isForeground,
 		isFocused,
 		gradientMainColor,
@@ -620,6 +622,7 @@ export default function PlayerPage() {
 		) {
 			return
 		}
+		setIsImmersiveActive(false)
 		if (usePlayerCommentsStore.getState().isOpen) {
 			usePlayerCommentsStore.getState().close()
 		}
@@ -776,6 +779,49 @@ export default function PlayerPage() {
 	const effectiveSplitMode = transition
 		? transition.to === 'split'
 		: enableSplitPlayerLayout
+	const canUseImmersive =
+		enableImmersivePlayback && (effectiveSplitMode || index === 1)
+
+	useEffect(() => {
+		if (!canUseImmersive || commentsOpen) {
+			setIsImmersiveActive(false)
+		}
+	}, [canUseImmersive, commentsOpen])
+
+	useEffect(() => {
+		immersiveProgress.set(
+			withTiming(isImmersiveActive ? 1 : 0, {
+				duration: 300,
+				easing: Easing.out(Easing.cubic),
+			}),
+		)
+	}, [isImmersiveActive, immersiveProgress])
+
+	const handleToggleImmersive = useCallback(() => {
+		if (!canUseImmersive) return
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		if (!isImmersiveActive && usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+		setIsImmersiveActive((prev) => !prev)
+	}, [canUseImmersive, isImmersiveActive])
+
+	const shortSide = Math.min(width, height)
+	const headerTotalTop = insets.top + getPlayerHeaderHeight(shortSide)
+	const stagePaddingStyle = useAnimatedStyle(() => {
+		if (isLandscape) {
+			return { marginTop: headerTotalTop }
+		}
+		return {
+			marginTop: interpolate(
+				immersiveProgress.value,
+				[0, 1],
+				[headerTotalTop, 0],
+				Extrapolation.CLAMP,
+			),
+		}
+	}, [headerTotalTop, isLandscape])
+
 	const showNormal = !enableSplitPlayerLayout || transition !== null
 	const showSplit = enableSplitPlayerLayout || transition !== null
 	const coverHidden = Boolean(transition?.toRect)
@@ -796,25 +842,11 @@ export default function PlayerPage() {
 						paused={!isFocused || !isPlaying}
 					/>
 				)}
-				{!pureWhiteBackground && (
-					<Canvas
-						style={StyleSheet.absoluteFill}
-						pointerEvents='none'
-					>
-						{!isFluidBackground && (
-							<Rect
-								x={0}
-								y={0}
-								width={width}
-								height={height}
-							>
-								<LinearGradient
-									start={vec(0, 0)}
-									end={vec(0, height)}
-									colors={gradientColors}
-								/>
-							</Rect>
-						)}
+				<Canvas
+					style={StyleSheet.absoluteFill}
+					pointerEvents='none'
+				>
+					{!isFluidBackground && (
 						<Rect
 							x={0}
 							y={0}
@@ -823,21 +855,26 @@ export default function PlayerPage() {
 						>
 							<LinearGradient
 								start={vec(0, 0)}
-								end={scrimEndVec}
-								colors={scrimColors}
+								end={vec(0, height)}
+								colors={gradientColors}
 							/>
 						</Rect>
-					</Canvas>
-				)}
+					)}
+					<Rect
+						x={0}
+						y={0}
+						width={width}
+						height={height}
+					>
+						<LinearGradient
+							start={vec(0, 0)}
+							end={scrimEndVec}
+							colors={scrimColors}
+						/>
+					</Rect>
+				</Canvas>
 
-				<View
-					style={[
-						styles.container,
-						{
-							paddingTop: insets.top,
-						},
-					]}
-				>
+				<View style={styles.container}>
 					<View
 						collapsable={false}
 						style={[
@@ -845,18 +882,10 @@ export default function PlayerPage() {
 							{ pointerEvents: menuVisible ? 'none' : 'auto' },
 						]}
 					>
-						<Computed>
-							<PlayerHeader
-								onMorePress={() => setMenuVisible(true)}
-								onBack={handleDismiss}
-								index={effectiveSplitMode ? 0 : index}
-								scrollX={effectiveSplitMode ? undefined : scrollX}
-							/>
-						</Computed>
-						<View
+						<Animated.View
 							ref={stageContainerRef}
 							collapsable={false}
-							style={styles.stageContainer}
+							style={[styles.stageContainer, stagePaddingStyle]}
 						>
 							{showNormal && (
 								<Animated.View
@@ -877,6 +906,8 @@ export default function PlayerPage() {
 											onLongPressCover={longPressCoverHandler}
 											coverAnchorRef={normalCoverRef}
 											coverHidden={coverHidden}
+											immersiveMode={isImmersiveActive}
+											immersiveProgress={immersiveProgress}
 										/>
 									) : (
 										<Computed>
@@ -929,6 +960,8 @@ export default function PlayerPage() {
 																externalOpenOffsetSignal={
 																	externalOpenOffsetSignal
 																}
+																immersiveMode={isImmersiveActive}
+																immersiveProgress={immersiveProgress}
 															/>
 														)}
 													</View>,
@@ -955,6 +988,8 @@ export default function PlayerPage() {
 										suppressEntranceAnimation={
 											transition !== null || suppressSplitEntranceRef.current
 										}
+										immersiveMode={isImmersiveActive}
+										immersiveProgress={immersiveProgress}
 									/>
 								</Animated.View>
 							)}
@@ -968,6 +1003,24 @@ export default function PlayerPage() {
 									fallbackTitle={currentTrack?.title ?? ''}
 								/>
 							)}
+						</Animated.View>
+
+						<View
+							pointerEvents='box-none'
+							style={[styles.headerOverlay, { top: insets.top }]}
+						>
+							<Computed>
+								<PlayerHeader
+									onMorePress={() => setMenuVisible(true)}
+									onBack={handleDismiss}
+									index={effectiveSplitMode ? 0 : index}
+									scrollX={effectiveSplitMode ? undefined : scrollX}
+									showImmersiveToggle={canUseImmersive}
+									isImmersiveActive={isImmersiveActive}
+									onToggleImmersive={handleToggleImmersive}
+									immersiveProgress={immersiveProgress}
+								/>
+							</Computed>
 						</View>
 					</View>
 
@@ -997,6 +1050,13 @@ const styles = StyleSheet.create({
 	},
 	innerContainer: {
 		flex: 1,
+		position: 'relative',
+	},
+	headerOverlay: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		zIndex: 30,
 	},
 	stageContainer: {
 		flex: 1,

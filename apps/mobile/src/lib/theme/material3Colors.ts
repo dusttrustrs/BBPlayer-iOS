@@ -5,29 +5,6 @@ import { MD3DarkTheme, MD3LightTheme } from 'react-native-paper'
 import type { MD3Colors } from 'react-native-paper/lib/typescript/types'
 
 /**
- * 使用固定纯白背景，同时融入用户主题色，保证纯白对比度与主题色彩协调一致。
- */
-export function buildPureWhitePaperColors(
-	customPrimaryColor?: string,
-): MD3Colors {
-	const base = buildMaterial3PaperColors('light', customPrimaryColor, false)
-	return {
-		...base,
-		background: '#FFFFFF',
-		surface: '#FFFFFF',
-		surfaceVariant: '#FFFFFF',
-		elevation: {
-			level0: 'transparent',
-			level1: '#FFFFFF',
-			level2: '#FFFFFF',
-			level3: '#FFFFFF',
-			level4: '#FFFFFF',
-			level5: '#FFFFFF',
-		},
-	}
-}
-
-/**
  * Build a React Native Paper MD3Colors object with custom primary color and adaptive background support.
  * When customPrimaryColor is undefined, adaptiveBackground seeds from the default lavender primary
  * instead of a hardcoded teal fallback.

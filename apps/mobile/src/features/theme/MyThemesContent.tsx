@@ -87,11 +87,7 @@ function localAssetUri(rootUri: string, path: string | null | undefined) {
 	return `${rootUri.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
 }
 
-export default function MyThemesContent({
-	disabled = false,
-}: {
-	disabled?: boolean
-}) {
+export default function MyThemesContent() {
 	const router = useRouter()
 	const colors = useTheme().colors
 	const activeSkin = useActiveSkin()
@@ -229,24 +225,6 @@ export default function MyThemesContent({
 				...patch,
 			},
 		})
-	}
-
-	if (disabled) {
-		return (
-			<View style={styles.emptyContainer}>
-				<Icon
-					source='palette-outline'
-					size={40}
-					color={colors.onSurfaceVariant}
-				/>
-				<Text
-					variant='bodyMedium'
-					style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}
-				>
-					纯白背景（墨水屏）模式下暂不支持管理主题装扮
-				</Text>
-			</View>
-		)
 	}
 
 	if (installedSkins.length === 0) {

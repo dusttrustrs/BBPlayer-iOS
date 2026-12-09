@@ -68,6 +68,9 @@ export default function PlaybackSettingsPage() {
 	const enableLongPressCoverSwitchLayout = useAppStore(
 		(state) => state.settings.enableLongPressCoverSwitchLayout ?? true,
 	)
+	const enableImmersivePlayback = useAppStore(
+		(state) => state.settings.enableImmersivePlayback ?? false,
+	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
 	)
@@ -411,7 +414,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
 						<View style={styles.settingTitleWithChips}>
-							<Text>分栏歌词播放器布局</Text>
+							<Text>播放器布局控制</Text>
 							<View style={styles.spectrumStyleChipGroup}>
 								{(
 									[
@@ -460,7 +463,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后长按歌曲封面可快捷切换原生与分栏布局
+							开启后长按歌曲封面可切换原生与分栏布局
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -469,6 +472,24 @@ export default function PlaybackSettingsPage() {
 							setSettings({ enableLongPressCoverSwitchLayout: value })
 						}
 						testID='split-player-layout-switch'
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>沉浸式播放</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							在歌词与分栏页显示沉浸按钮，隐藏控件并全屏展示歌词
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableImmersivePlayback}
+						onValueChange={(value) =>
+							setSettings({ enableImmersivePlayback: value })
+						}
+						testID='immersive-playback-switch'
 					/>
 				</View>
 				{Platform.OS === 'android' && (

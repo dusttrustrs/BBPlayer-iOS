@@ -2,13 +2,10 @@ import { NativeLiquidGlassView } from '@bbplayer/orpheus'
 import {
 	Pressable,
 	StyleSheet,
-	View,
 	type StyleProp,
 	type ViewStyle,
 } from 'react-native'
 import { Text, useTheme } from 'react-native-paper'
-
-import useAppStore from '@/hooks/stores/useAppStore'
 
 export type NativeSegmentedControlIOSChangeEvent = {
 	nativeEvent: {
@@ -45,9 +42,6 @@ export function SegmentedControl({
 }: SegmentedControlProps) {
 	const theme = useTheme()
 	const { colors } = theme
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 
 	const trackTint = backgroundColor
 		? backgroundColor
@@ -89,12 +83,8 @@ export function SegmentedControl({
 					isSelected && [
 						styles.selectedSegment,
 						{
-							backgroundColor: pureWhiteBackground
-								? (tintColor ?? colors.elevation.level2)
-								: selectedPillBg,
-							borderColor: pureWhiteBackground
-								? colors.outlineVariant
-								: selectedPillBorder,
+							backgroundColor: selectedPillBg,
+							borderColor: selectedPillBorder,
 							borderWidth: StyleSheet.hairlineWidth,
 						},
 					],
@@ -113,24 +103,6 @@ export function SegmentedControl({
 			</Pressable>
 		)
 	})
-
-	if (pureWhiteBackground) {
-		return (
-			<View
-				style={[
-					styles.container,
-					{
-						backgroundColor: backgroundColor ?? colors.surfaceVariant,
-						opacity: enabled ? 1 : 0.5,
-					},
-					style,
-				]}
-				testID={testID}
-			>
-				{segmentsContent}
-			</View>
-		)
-	}
 
 	return (
 		<NativeLiquidGlassView

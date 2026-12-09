@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore, {
 	EMPTY_SKIN_MIX_OVERRIDES,
 	type SkinMixOverrides,
@@ -251,9 +250,6 @@ export function useAllInstalledSkins(enabled = true): Record<string, AppSkin> {
 }
 
 export default function useActiveSkin(): AppSkin | null {
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const activeSkinId = useSkinStore((state) => state.activeSkinId)
 	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const activePlayIconIndex = useSkinStore((state) => state.activePlayIconIndex)
@@ -311,7 +307,7 @@ export default function useActiveSkin(): AppSkin | null {
 		}
 	}, [referencedIdsKey, installedSkins])
 
-	const composedSkin = useMemo(() => {
+	return useMemo(() => {
 		if (!activeSkinId) return null
 		const baseSkin = loadedSkins[activeSkinId]
 		if (!baseSkin) return null
@@ -332,8 +328,6 @@ export default function useActiveSkin(): AppSkin | null {
 		activeLoadingIndex,
 		activeAvatarFrameIndex,
 	])
-
-	return pureWhiteBackground ? null : composedSkin
 }
 
 export { invalidateSkinCache }

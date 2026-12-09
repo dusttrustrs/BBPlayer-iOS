@@ -129,9 +129,6 @@ export default function TabLayout() {
 		})
 	}, [homeTabShortcutsEnabled])
 
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const enableTabBackgroundThemeColor = useAppStore(
 		(state) => state.settings.enableTabBackgroundThemeColor ?? false,
 	)
@@ -148,21 +145,18 @@ export default function TabLayout() {
 		getTabSavedBackground(state.settings, activeHomeTab),
 	)
 	const shouldExtract =
-		enableTabBackgroundThemeColor &&
-		!pureWhiteBackground &&
-		Boolean(activeTabSavedBg)
+		enableTabBackgroundThemeColor && Boolean(activeTabSavedBg)
 	const directExtractedPrimary = useExtractedBackgroundThemeColor(
 		activeTabSavedBg,
 		shouldExtract,
 	)
 
-	const effectiveTabPrimary =
-		enableTabBackgroundThemeColor && !pureWhiteBackground
-			? (directExtractedPrimary ??
-				(activeOwner !== null
-					? tabThemePrimaryColor
-					: retainedTabThemePrimaryColor))
-			: null
+	const effectiveTabPrimary = enableTabBackgroundThemeColor
+		? (directExtractedPrimary ??
+			(activeOwner !== null
+				? tabThemePrimaryColor
+				: retainedTabThemePrimaryColor))
+		: null
 
 	const themes = useMemo(() => {
 		if (!effectiveTabPrimary) {

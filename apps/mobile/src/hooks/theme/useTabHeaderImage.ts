@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 
 import type { HomeTabKey } from '@/components/navigation/TabCustomBackground'
-import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { resolveCustomHeaderUri } from '@/lib/theme/customHeader'
@@ -14,12 +13,9 @@ export interface ResolvedTabHeader {
 
 /**
  * 解析指定主页（「搜索」「音乐库」「我的」）当前应当展示的头图 URI。
- * 优先级：纯白模式禁用 > 主页头图独立开关 > 自定义头图（统一/分主页） > 装扮默认头图。
+ * 优先级：主页头图独立开关 > 自定义头图（统一/分主页） > 装扮默认头图。
  */
 export function useTabHeaderImage(tab: HomeTabKey): ResolvedTabHeader {
-	const pureWhiteBackground = useAppStore(
-		(state) => state.settings.pureWhiteBackground,
-	)
 	const activeSkin = useActiveSkin()
 	const activeSkinIndex = useSkinStore((state) => state.activeSkinIndex)
 	const headerEnabled = useSkinStore(
@@ -45,7 +41,7 @@ export function useTabHeaderImage(tab: HomeTabKey): ResolvedTabHeader {
 			: null
 
 	return useMemo(() => {
-		if (pureWhiteBackground || !headerEnabled) {
+		if (!headerEnabled) {
 			return { uri: null, isCustom: false, isEnabled: false }
 		}
 
@@ -67,7 +63,6 @@ export function useTabHeaderImage(tab: HomeTabKey): ResolvedTabHeader {
 			isEnabled: Boolean(skinHead),
 		}
 	}, [
-		pureWhiteBackground,
 		headerEnabled,
 		headerSourceMode,
 		savedCustomHeader,
