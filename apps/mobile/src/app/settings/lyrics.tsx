@@ -327,7 +327,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							逐行弹簧缩放、逐字浮动高亮与间奏呼吸点效果，关闭后使用默认歌词样式
+							弹簧缩放、逐字高亮与间奏呼吸点效果
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -387,7 +387,7 @@ export default function LyricsSettingsPage() {
 										marginTop: 4,
 									}}
 								>
-									启用后会把当前歌词显示到媒体信息的标题部分
+									将当前歌词显示在媒体标题栏
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -513,7 +513,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							{`当前：${lyricControlModeLabel}。隐藏后仅将按钮设为透明，点击原位置仍可展开；在「保持显示」与「永不显示」模式下长按按钮可快捷切换`}
+							{`当前：${lyricControlModeLabel}。隐藏后仍可点击原位，长按可在常显/隐藏间切换`}
 						</Text>
 					</View>
 					{Platform.OS === 'ios' ? (
