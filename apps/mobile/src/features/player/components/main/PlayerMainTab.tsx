@@ -8,6 +8,7 @@ import { Image, type ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
 import {
 	memo,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -65,6 +66,9 @@ interface PlayerMainTabProps {
 	onPresent: () => void
 	externalTrackSwitchSignal?: TrackSwitchRequest | null
 	externalThumbUpBurstSignal?: number
+	onLongPressCover?: () => void
+	coverAnchorRef?: RefObject<View | null>
+	coverHidden?: boolean
 }
 
 const SUBTITLES_HINT_DELAY = 600
@@ -128,6 +132,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	onPresent,
 	externalTrackSwitchSignal,
 	externalThumbUpBurstSignal,
+	onLongPressCover,
+	coverAnchorRef,
+	coverHidden = false,
 }: PlayerMainTabProps) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -185,7 +192,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		if (currentIndex + 1 < queueTracks.length) {
 			return queueTracks[currentIndex + 1]
 		}
-		if (repeatMode === RepeatMode.QUEUE && queueTracks.length > 1) {
+		if (
+			(repeatMode === RepeatMode.QUEUE || repeatMode === RepeatMode.TRACK) &&
+			queueTracks.length > 1
+		) {
 			return queueTracks[0]
 		}
 		return null
@@ -196,7 +206,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		if (currentIndex > 0) {
 			return queueTracks[currentIndex - 1]
 		}
-		if (repeatMode === RepeatMode.QUEUE && queueTracks.length > 1) {
+		if (
+			(repeatMode === RepeatMode.QUEUE || repeatMode === RepeatMode.TRACK) &&
+			queueTracks.length > 1
+		) {
 			return queueTracks[queueTracks.length - 1]
 		}
 		return null
@@ -577,6 +590,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									)
 									jumpTo('lyrics')
 								}}
+								onLongPressCover={onLongPressCover}
+								coverAnchorRef={coverAnchorRef}
+								coverHidden={coverHidden}
 								coverRef={imageRef}
 							/>
 						</Animated.View>
@@ -662,6 +678,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									)
 									jumpTo('lyrics')
 								}}
+								onLongPressCover={onLongPressCover}
+								coverAnchorRef={coverAnchorRef}
+								coverHidden={coverHidden}
 								coverRef={imageRef}
 								coverAnimatedStyle={outgoingCoverFadeStyle}
 								externalThumbUpBurstSignal={externalThumbUpBurstSignal}

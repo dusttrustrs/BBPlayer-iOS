@@ -18,10 +18,13 @@ import {
 } from 'react-native'
 import PagerView from 'react-native-pager-view'
 import { useTheme } from 'react-native-paper'
-import {
+import Animated, {
 	cancelAnimation,
 	createAnimatedComponent,
 	Easing,
+	Extrapolation,
+	interpolate,
+	useAnimatedStyle,
 	useDerivedValue,
 	useEvent,
 	useHandler,
@@ -29,12 +32,17 @@ import {
 	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import { LandscapePlayer } from '@/features/player/components/main/LandscapePlayer'
 import { PlayerChaptersSheet } from '@/features/player/components/main/PlayerChaptersSheet'
+import {
+	type CoverRect,
+	PlayerCoverMorphOverlay,
+} from '@/features/player/components/main/PlayerCoverMorphOverlay'
 import { PlayerHeader } from '@/features/player/components/main/PlayerHeader'
 import PlayerMainTab from '@/features/player/components/main/PlayerMainTab'
 import { SplitLyricsPlayer } from '@/features/player/components/main/SplitLyricsPlayer'
@@ -59,6 +67,8 @@ import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersShe
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { enterPlayerOrientationScope } from '@/lib/player/orientation'
+import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
+import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 import log, { reportErrorToSentry } from '@/utils/log'
 
@@ -164,6 +174,10 @@ export default function PlayerPage() {
 	const enableSplitPlayerLayout = useAppStore(
 		(state) => state.settings.enableSplitPlayerLayout ?? false,
 	)
+	const enableLongPressCoverSwitchLayout = useAppStore(
+		(state) => state.settings.enableLongPressCoverSwitchLayout ?? true,
+	)
+	const setSettings = useAppStore((state) => state.setSettings)
 	// 旧版 md3 / streamer 等存量值也回落到普通渐变。
 	const isFluidBackground = useAppStore(
 		(state) =>
@@ -524,6 +538,253 @@ export default function PlayerPage() {
 		},
 	})
 
+	const stageContainerRef = useRef<View | null>(null)
+	const normalCoverRef = useRef<View | null>(null)
+	const splitCoverRef = useRef<View | null>(null)
+	const suppressSplitEntranceRef = useRef(false)
+	const transitionProgress = useSharedValue(0)
+	const transitionDirSV = useSharedValue(0)
+	const [transition, setTransition] = useState<{
+		from: 'normal' | 'split'
+		to: 'normal' | 'split'
+		fromRect: CoverRect
+		toRect: CoverRect | null
+	} | null>(null)
+
+	const measureCoverRelativeToStage = useCallback(
+		async (
+			targetRef: { current: View | null },
+			mode: 'normal' | 'split',
+		): Promise<CoverRect | null> => {
+			const stageNode = stageContainerRef.current
+			const targetNode = targetRef.current
+			if (!stageNode || !targetNode) return null
+
+			const measureBox = (node: View) =>
+				new Promise<{
+					x: number
+					y: number
+					width: number
+					height: number
+				} | null>((resolve) => {
+					node.measureInWindow((x, y, w, h) => {
+						if (w > 0 && h > 0) {
+							resolve({ x, y, width: w, height: h })
+						} else {
+							resolve(null)
+						}
+					})
+				})
+
+			const [stageBox, coverBox] = await Promise.all([
+				measureBox(stageNode),
+				measureBox(targetNode),
+			])
+			if (!stageBox || !coverBox) return null
+
+			const isPodcast = playbackContextStore$.context.mode.peek() === 'podcast'
+			const borderRadius =
+				isPodcast && mode === 'normal'
+					? coverBox.width * SQUIRCLE_RADIUS_RATIO
+					: coverBox.width / 2
+
+			return {
+				x: coverBox.x - stageBox.x,
+				y: coverBox.y - stageBox.y,
+				width: coverBox.width,
+				height: coverBox.height,
+				borderRadius,
+			}
+		},
+		[],
+	)
+
+	const finishLayoutTransition = useCallback(
+		(toMode: 'normal' | 'split') => {
+			setSettings({ enableSplitPlayerLayout: toMode === 'split' })
+			transitionDirSV.set(0)
+			transitionProgress.set(0)
+			setTransition(null)
+			requestAnimationFrame(() => {
+				suppressSplitEntranceRef.current = false
+			})
+		},
+		[setSettings, transitionDirSV, transitionProgress],
+	)
+
+	const handleLongPressCover = useCallback(async () => {
+		if (
+			!enableLongPressCoverSwitchLayout ||
+			transition !== null ||
+			!currentTrack
+		) {
+			return
+		}
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+
+		const fromMode: 'normal' | 'split' = enableSplitPlayerLayout
+			? 'split'
+			: 'normal'
+		const toMode: 'normal' | 'split' = enableSplitPlayerLayout
+			? 'normal'
+			: 'split'
+
+		if (toMode === 'split') {
+			suppressSplitEntranceRef.current = true
+		}
+
+		const fromRect = await measureCoverRelativeToStage(
+			fromMode === 'split' ? splitCoverRef : normalCoverRef,
+			fromMode,
+		)
+		if (!fromRect) {
+			finishLayoutTransition(toMode)
+			return
+		}
+
+		transitionProgress.set(0)
+		transitionDirSV.set(toMode === 'split' ? 1 : -1)
+		setTransition({
+			from: fromMode,
+			to: toMode,
+			fromRect,
+			toRect: null,
+		})
+	}, [
+		enableLongPressCoverSwitchLayout,
+		transition,
+		currentTrack,
+		enableSplitPlayerLayout,
+		measureCoverRelativeToStage,
+		finishLayoutTransition,
+		transitionProgress,
+		transitionDirSV,
+	])
+
+	useEffect(() => {
+		if (!transition || transition.toRect) return
+		let cancelled = false
+		let raf1 = 0
+		let raf2 = 0
+
+		raf1 = requestAnimationFrame(() => {
+			raf2 = requestAnimationFrame(() => {
+				if (cancelled) return
+				void measureCoverRelativeToStage(
+					transition.to === 'split' ? splitCoverRef : normalCoverRef,
+					transition.to,
+				).then((toRect) => {
+					if (cancelled) return
+					if (!toRect) {
+						finishLayoutTransition(transition.to)
+						return
+					}
+					const targetTo = transition.to
+					setTransition((prev) =>
+						prev && !prev.toRect ? { ...prev, toRect } : prev,
+					)
+					transitionProgress.set(
+						withTiming(
+							1,
+							{ duration: 420, easing: Easing.inOut(Easing.cubic) },
+							(finished) => {
+								if (finished) {
+									scheduleOnRN(finishLayoutTransition, targetTo)
+								}
+							},
+						),
+					)
+				})
+			})
+		})
+
+		return () => {
+			cancelled = true
+			cancelAnimationFrame(raf1)
+			cancelAnimationFrame(raf2)
+		}
+	}, [
+		transition,
+		measureCoverRelativeToStage,
+		finishLayoutTransition,
+		transitionProgress,
+	])
+
+	useEffect(() => {
+		if (!transition) return
+		const targetTo = transition.to
+		const safetyTimer = setTimeout(() => {
+			cancelAnimation(transitionProgress)
+			finishLayoutTransition(targetTo)
+		}, 900)
+		return () => clearTimeout(safetyTimer)
+	}, [transition, transitionProgress, finishLayoutTransition])
+
+	const normalLayerStyle = useAnimatedStyle(() => {
+		const dir = transitionDirSV.value
+		if (dir === 0) {
+			return { opacity: 1 }
+		}
+		if (dir === 1) {
+			return {
+				opacity: interpolate(
+					transitionProgress.value,
+					[0, 0.42],
+					[1, 0],
+					Extrapolation.CLAMP,
+				),
+			}
+		}
+		return {
+			opacity: interpolate(
+				transitionProgress.value,
+				[0.34, 1],
+				[0, 1],
+				Extrapolation.CLAMP,
+			),
+		}
+	})
+
+	const splitLayerStyle = useAnimatedStyle(() => {
+		const dir = transitionDirSV.value
+		if (dir === 0) {
+			return { opacity: 1 }
+		}
+		if (dir === 1) {
+			return {
+				opacity: interpolate(
+					transitionProgress.value,
+					[0.34, 1],
+					[0, 1],
+					Extrapolation.CLAMP,
+				),
+			}
+		}
+		return {
+			opacity: interpolate(
+				transitionProgress.value,
+				[0, 0.42],
+				[1, 0],
+				Extrapolation.CLAMP,
+			),
+		}
+	})
+
+	const effectiveSplitMode = transition
+		? transition.to === 'split'
+		: enableSplitPlayerLayout
+	const showNormal = !enableSplitPlayerLayout || transition !== null
+	const showSplit = enableSplitPlayerLayout || transition !== null
+	const coverHidden = Boolean(transition?.toRect)
+	const longPressCoverHandler = enableLongPressCoverSwitchLayout
+		? () => {
+				void handleLongPressCover()
+			}
+		: undefined
+
 	return (
 		<View style={[styles.fullScreen, { backgroundColor: colors.background }]}>
 			<View style={styles.fullScreen}>
@@ -588,81 +849,130 @@ export default function PlayerPage() {
 							<PlayerHeader
 								onMorePress={() => setMenuVisible(true)}
 								onBack={handleDismiss}
-								index={enableSplitPlayerLayout ? 0 : index}
-								scrollX={enableSplitPlayerLayout ? undefined : scrollX}
+								index={effectiveSplitMode ? 0 : index}
+								scrollX={effectiveSplitMode ? undefined : scrollX}
 							/>
 						</Computed>
-						{enableSplitPlayerLayout ? (
-							<SplitLyricsPlayer
-								imageRef={coverRef}
-								isFocused={isFocused}
-								externalTrackSwitchSignal={externalTrackSwitchSignal}
-								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-								externalOpenOffsetSignal={externalOpenOffsetSignal}
-							/>
-						) : width > height ? (
-							<LandscapePlayer
-								pagerRef={pagerRef}
-								index={index}
-								setIndex={setIndex}
-								jumpTo={jumpTo}
-								imageRef={coverRef}
-								onPageScroll={pageScrollHandler}
-								externalOpenOffsetSignal={externalOpenOffsetSignal}
-								externalTrackSwitchSignal={externalTrackSwitchSignal}
-								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-							/>
-						) : (
-							<Computed>
-								<AnimatedPagerView
-									key={
-										playbackContextStore$.context.mode.get() === 'podcast'
-											? 'podcast'
-											: 'music'
-									}
-									scrollEnabled={!playerSliderDragging$.get()}
-									ref={pagerRef}
-									style={styles.tabView}
-									initialPage={index}
-									onPageScroll={pageScrollHandler}
-									onPageSelected={(e) => setIndex(e.nativeEvent.position)}
+						<View
+							ref={stageContainerRef}
+							collapsable={false}
+							style={styles.stageContainer}
+						>
+							{showNormal && (
+								<Animated.View
+									style={[styles.layoutLayer, normalLayerStyle]}
+									pointerEvents={transition ? 'none' : 'auto'}
 								>
-									{[
-										<View
-											key='main'
-											style={styles.tabView}
-										>
-											<PlayerMainTab
-												jumpTo={jumpTo}
-												imageRef={coverRef}
-												onPresent={() => {}}
-												externalTrackSwitchSignal={externalTrackSwitchSignal}
-												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-											/>
-										</View>,
-										<View
-											key='lyrics'
-											style={styles.tabView}
-										>
-											{playbackContextStore$.context.mode.get() ===
-											'podcast' ? (
-												<PodcastSubtitles active={index === 1 && isFocused} />
-											) : (
-												<Lyrics
-													currentIndex={index}
-													onPressBackground={() => jumpTo('main')}
-													externalOpenOffsetSignal={externalOpenOffsetSignal}
-												/>
-											)}
-										</View>,
-									]}
-								</AnimatedPagerView>
-							</Computed>
-						)}
+									{width > height ? (
+										<LandscapePlayer
+											pagerRef={pagerRef}
+											index={index}
+											setIndex={setIndex}
+											jumpTo={jumpTo}
+											imageRef={coverRef}
+											onPageScroll={pageScrollHandler}
+											externalOpenOffsetSignal={externalOpenOffsetSignal}
+											externalTrackSwitchSignal={externalTrackSwitchSignal}
+											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+											onLongPressCover={longPressCoverHandler}
+											coverAnchorRef={normalCoverRef}
+											coverHidden={coverHidden}
+										/>
+									) : (
+										<Computed>
+											<AnimatedPagerView
+												key={
+													playbackContextStore$.context.mode.get() === 'podcast'
+														? 'podcast'
+														: 'music'
+												}
+												scrollEnabled={!playerSliderDragging$.get()}
+												ref={pagerRef}
+												style={styles.tabView}
+												initialPage={index}
+												onPageScroll={pageScrollHandler}
+												onPageSelected={(e) => setIndex(e.nativeEvent.position)}
+											>
+												{[
+													<View
+														key='main'
+														style={styles.tabView}
+													>
+														<PlayerMainTab
+															jumpTo={jumpTo}
+															imageRef={coverRef}
+															onPresent={() => {}}
+															externalTrackSwitchSignal={
+																externalTrackSwitchSignal
+															}
+															externalThumbUpBurstSignal={
+																externalThumbUpBurstSignal
+															}
+															onLongPressCover={longPressCoverHandler}
+															coverAnchorRef={normalCoverRef}
+															coverHidden={coverHidden}
+														/>
+													</View>,
+													<View
+														key='lyrics'
+														style={styles.tabView}
+													>
+														{playbackContextStore$.context.mode.get() ===
+														'podcast' ? (
+															<PodcastSubtitles
+																active={index === 1 && isFocused}
+															/>
+														) : (
+															<Lyrics
+																currentIndex={index}
+																onPressBackground={() => jumpTo('main')}
+																externalOpenOffsetSignal={
+																	externalOpenOffsetSignal
+																}
+															/>
+														)}
+													</View>,
+												]}
+											</AnimatedPagerView>
+										</Computed>
+									)}
+								</Animated.View>
+							)}
+							{showSplit && (
+								<Animated.View
+									style={[styles.layoutLayer, splitLayerStyle]}
+									pointerEvents={transition ? 'none' : 'auto'}
+								>
+									<SplitLyricsPlayer
+										imageRef={coverRef}
+										isFocused={isFocused}
+										externalTrackSwitchSignal={externalTrackSwitchSignal}
+										externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+										externalOpenOffsetSignal={externalOpenOffsetSignal}
+										onLongPressCover={longPressCoverHandler}
+										coverAnchorRef={splitCoverRef}
+										coverHidden={coverHidden}
+										suppressEntranceAnimation={
+											transition !== null || suppressSplitEntranceRef.current
+										}
+									/>
+								</Animated.View>
+							)}
+							{transition?.toRect && (
+								<PlayerCoverMorphOverlay
+									fromRect={transition.fromRect}
+									toRect={transition.toRect}
+									progress={transitionProgress}
+									coverUri={currentTrackCover}
+									coverRef={coverRef}
+									fallbackTitle={currentTrack?.title ?? ''}
+								/>
+							)}
+						</View>
 					</View>
 
 					{chaptersSheetMounted && <PlayerChaptersSheet />}
-					{!isLandscape && !enableSplitPlayerLayout && (
+					{!isLandscape && !effectiveSplitMode && (
 						<PlayerCommentsCard
 							bvid={bvid}
 							isLandscape={false}
@@ -687,6 +997,17 @@ const styles = StyleSheet.create({
 	},
 	innerContainer: {
 		flex: 1,
+	},
+	stageContainer: {
+		flex: 1,
+		position: 'relative',
+	},
+	layoutLayer: {
+		position: 'absolute',
+		top: 0,
+		right: 0,
+		bottom: 0,
+		left: 0,
 	},
 	tabView: {
 		flex: 1,

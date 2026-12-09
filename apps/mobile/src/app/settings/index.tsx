@@ -39,7 +39,7 @@ export default function SettingsPage() {
 					/>
 					<List.Item
 						title='外观与主题'
-						description='显示、主题色、背景图片、主题装扮'
+						description='显示、主题色、背景、字体'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -57,7 +57,7 @@ export default function SettingsPage() {
 					<Divider style={styles.divider} />
 					<List.Item
 						title='播放'
-						description='音质、均衡器、播放器与播放行为'
+						description='音质、均衡器、布局与手势'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -75,7 +75,7 @@ export default function SettingsPage() {
 					<Divider style={styles.divider} />
 					<List.Item
 						title='CDN 设置'
-						description='首选 CDN、节点测速'
+						description='首选节点与测速'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -93,7 +93,7 @@ export default function SettingsPage() {
 					<Divider style={styles.divider} />
 					<List.Item
 						title='歌词'
-						description='歌词源、桌面歌词、样式'
+						description='样式、来源与控制'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -112,7 +112,7 @@ export default function SettingsPage() {
 					<SettingsSectionTitle title='媒体库与存储' />
 					<List.Item
 						title='下载与存储'
-						description='下载并发、存储占用、缓存清理'
+						description='下载并发、存储与缓存'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -131,7 +131,7 @@ export default function SettingsPage() {
 					<SettingsSectionTitle title='数据' />
 					<List.Item
 						title='数据与备份'
-						description='本地备份、WebDAV 云端备份'
+						description='本地备份与 WebDAV 同步'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -150,7 +150,7 @@ export default function SettingsPage() {
 					<SettingsSectionTitle title='通用与关于' />
 					<List.Item
 						title='通用'
-						description='更新、日志、调试'
+						description='启动页、同步、更新与日志'
 						left={(props) => (
 							<List.Icon
 								{...props}
@@ -169,7 +169,7 @@ export default function SettingsPage() {
 					<Divider style={styles.divider} />
 					<List.Item
 						title='关于 BBPlayer'
-						description='版本、项目主页'
+						description='版本与项目主页'
 						left={(props) => (
 							<List.Icon
 								{...props}

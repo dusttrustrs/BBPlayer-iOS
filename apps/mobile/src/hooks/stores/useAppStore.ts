@@ -172,6 +172,9 @@ export const useAppStore = create<AppState>()(
 					lyricsCustomFontFamily: null,
 					lyricsCustomFontDisplayName: null,
 					lyricControlButtonMode: 'always',
+					separateCustomFonts: false,
+					enableLongPressCoverSwitchLayout: true,
+					listPlayOrderMode: 'sequential',
 				},
 				bilibiliUserInfo: null,
 				bbplayerAccount: null,
@@ -388,6 +391,14 @@ export const useAppStore = create<AppState>()(
 							...currentState.settings,
 							...typedPersistedState.settings,
 						},
+					}
+
+					if (
+						typedPersistedState.settings.separateCustomFonts === undefined &&
+						(typedPersistedState.settings.lyricsCustomFontFileName ||
+							typedPersistedState.settings.lyricsCustomFontFamily)
+					) {
+						mergedState.settings.separateCustomFonts = true
 					}
 
 					if (oldSentry === false || oldAnalytics === false) {

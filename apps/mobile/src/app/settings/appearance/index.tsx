@@ -70,6 +70,9 @@ export default function AppearanceSettingsPage() {
 	)
 	const hasAppCustomFont = Boolean(customFontFileName || customFontFamily)
 
+	const separateCustomFonts = useAppStore(
+		(state) => state.settings.separateCustomFonts ?? false,
+	)
 	const lyricsCustomFontFileName = useAppStore(
 		(state) => state.settings.lyricsCustomFontFileName,
 	)
@@ -123,7 +126,11 @@ export default function AppearanceSettingsPage() {
 					customFontFamily: installed.familyName,
 					customFontDisplayName: installed.displayName,
 				})
-				toast.success(`已应用界面字体「${installed.displayName}」`)
+				toast.success(
+					separateCustomFonts
+						? `已应用界面字体「${installed.displayName}」`
+						: `已应用全局字体「${installed.displayName}」`,
+				)
 			} else {
 				cleanupUnusedCustomFontFiles([
 					currentSettings.customFontFileName,
@@ -147,8 +154,10 @@ export default function AppearanceSettingsPage() {
 
 	const handleResetAppFont = () => {
 		alert(
-			'恢复默认界面字体',
-			'确定要清除当前 App 界面自定义字体并恢复为系统默认字体吗？不会影响已设置的歌词字体。',
+			separateCustomFonts ? '恢复默认界面字体' : '恢复默认字体',
+			separateCustomFonts
+				? '确定恢复 App 界面为系统默认字体吗？不影响歌词字体。'
+				: '确定清除当前自定义字体并恢复系统默认字体吗？',
 			[
 				{ text: '取消' },
 				{
@@ -162,7 +171,9 @@ export default function AppearanceSettingsPage() {
 							customFontFamily: null,
 							customFontDisplayName: null,
 						})
-						toast.success('已恢复默认界面字体')
+						toast.success(
+							separateCustomFonts ? '已恢复默认界面字体' : '已恢复默认字体',
+						)
 					},
 				},
 			],
@@ -223,7 +234,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							针对 iPad 大屏与横屏显示优化，开启后全局任意界面均支持自由横屏切换
+							开启后全局支持横屏与大屏适配
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -257,7 +268,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							移除「我的」页 B站账号框的深色底色，仅保留头像与文字
+							移除「我的」页 B站账号卡片底色
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -275,8 +286,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							移除「我的」页 BBPlayer
-							账号卡片的背景底色与边框，使其与页面背景自然融合
+							移除「我的」页 BBPlayer 账号卡片底色与边框
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -294,8 +304,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							将底部导航栏切换为 Material Design 3
-							风格的悬浮胶囊样式，自带弹性滑块指示器；关闭时使用默认液态玻璃底栏，默认关闭
+							使用 MD3 悬浮胶囊底栏，关闭时为液态玻璃底栏
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -330,7 +339,7 @@ export default function AppearanceSettingsPage() {
 						>
 							{pureWhiteBackground
 								? '墨水屏模式下已禁用'
-								: '全局背景色随主题色自适应加深浸润'}
+								: '背景色随主题色自适应调整'}
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -372,73 +381,132 @@ export default function AppearanceSettingsPage() {
 				<ThemeSection disabled={pureWhiteBackground} />
 
 				<SettingsSectionTitle title='个性字体' />
-				<Text style={styles.fontSubTitle}>App 界面字体</Text>
-				<Text
-					variant='bodySmall'
-					style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
-				>
-					{hasAppCustomFont
-						? `当前界面字体：${customFontDisplayName || customFontFamily}`
-						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并应用到 App 界面（不包含歌词）'}
-				</Text>
-				<View style={styles.buttonGroup}>
-					<Button
-						mode='outlined'
-						loading={importingFontTarget === 'app'}
-						disabled={importingFontTarget !== null}
-						onPress={() => void handleImportCustomFont('app')}
-						testID='custom-app-font-button'
-					>
-						自定义界面字体
-					</Button>
-					<Button
-						mode='outlined'
-						disabled={!hasAppCustomFont || importingFontTarget !== null}
-						textColor={
-							!hasAppCustomFont || importingFontTarget !== null
-								? undefined
-								: colors.error
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>独立挂载字体</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							开启后分别挂载界面与歌词字体，关闭时全局共用
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={separateCustomFonts}
+						onValueChange={(value) =>
+							setSettings({ separateCustomFonts: value })
 						}
-						onPress={handleResetAppFont}
-						testID='reset-app-font-button'
-					>
-						恢复默认界面字体
-					</Button>
+						testID='separate-custom-fonts-switch'
+					/>
 				</View>
+				{!separateCustomFonts ? (
+					<>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant, marginTop: 12 }}
+						>
+							{hasAppCustomFont
+								? `当前字体：${customFontDisplayName || customFontFamily}`
+								: '系统默认字体，支持导入 .ttf、.ttc'}
+						</Text>
+						<View style={styles.buttonGroup}>
+							<Button
+								mode='outlined'
+								loading={importingFontTarget === 'app'}
+								disabled={importingFontTarget !== null}
+								onPress={() => void handleImportCustomFont('app')}
+								testID='custom-app-font-button'
+							>
+								自定义字体
+							</Button>
+							<Button
+								mode='outlined'
+								disabled={!hasAppCustomFont || importingFontTarget !== null}
+								textColor={
+									!hasAppCustomFont || importingFontTarget !== null
+										? undefined
+										: colors.error
+								}
+								onPress={handleResetAppFont}
+								testID='reset-app-font-button'
+							>
+								恢复默认字体
+							</Button>
+						</View>
+					</>
+				) : (
+					<>
+						<Text style={styles.fontSubTitle}>App 界面字体</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
+						>
+							{hasAppCustomFont
+								? `当前：${customFontDisplayName || customFontFamily}`
+								: '系统默认字体，支持导入 .ttf、.ttc'}
+						</Text>
+						<View style={styles.buttonGroup}>
+							<Button
+								mode='outlined'
+								loading={importingFontTarget === 'app'}
+								disabled={importingFontTarget !== null}
+								onPress={() => void handleImportCustomFont('app')}
+								testID='custom-app-font-button'
+							>
+								自定义界面字体
+							</Button>
+							<Button
+								mode='outlined'
+								disabled={!hasAppCustomFont || importingFontTarget !== null}
+								textColor={
+									!hasAppCustomFont || importingFontTarget !== null
+										? undefined
+										: colors.error
+								}
+								onPress={handleResetAppFont}
+								testID='reset-app-font-button'
+							>
+								恢复默认界面字体
+							</Button>
+						</View>
 
-				<Text style={[styles.fontSubTitle, { marginTop: 20 }]}>歌词字体</Text>
-				<Text
-					variant='bodySmall'
-					style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
-				>
-					{hasLyricsCustomFont
-						? `当前歌词字体：${lyricsCustomFontDisplayName || lyricsCustomFontFamily}`
-						: '当前使用系统默认字体，支持导入 .ttf、.ttc 字体文件并单独应用到歌词界面'}
-				</Text>
-				<View style={styles.buttonGroup}>
-					<Button
-						mode='outlined'
-						loading={importingFontTarget === 'lyrics'}
-						disabled={importingFontTarget !== null}
-						onPress={() => void handleImportCustomFont('lyrics')}
-						testID='custom-lyrics-font-button'
-					>
-						自定义歌词字体
-					</Button>
-					<Button
-						mode='outlined'
-						disabled={!hasLyricsCustomFont || importingFontTarget !== null}
-						textColor={
-							!hasLyricsCustomFont || importingFontTarget !== null
-								? undefined
-								: colors.error
-						}
-						onPress={handleResetLyricsFont}
-						testID='reset-lyrics-font-button'
-					>
-						恢复默认歌词字体
-					</Button>
-				</View>
+						<Text style={[styles.fontSubTitle, { marginTop: 20 }]}>
+							歌词字体
+						</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant, marginTop: 6 }}
+						>
+							{hasLyricsCustomFont
+								? `当前：${lyricsCustomFontDisplayName || lyricsCustomFontFamily}`
+								: '系统默认字体，支持导入 .ttf、.ttc'}
+						</Text>
+						<View style={styles.buttonGroup}>
+							<Button
+								mode='outlined'
+								loading={importingFontTarget === 'lyrics'}
+								disabled={importingFontTarget !== null}
+								onPress={() => void handleImportCustomFont('lyrics')}
+								testID='custom-lyrics-font-button'
+							>
+								自定义歌词字体
+							</Button>
+							<Button
+								mode='outlined'
+								disabled={!hasLyricsCustomFont || importingFontTarget !== null}
+								textColor={
+									!hasLyricsCustomFont || importingFontTarget !== null
+										? undefined
+										: colors.error
+								}
+								onPress={handleResetLyricsFont}
+								testID='reset-lyrics-font-button'
+							>
+								恢复默认歌词字体
+							</Button>
+						</View>
+					</>
+				)}
 			</ScrollView>
 
 			<CustomBackgroundModal

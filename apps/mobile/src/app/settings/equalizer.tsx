@@ -198,9 +198,8 @@ function PreampControl({
 						variant='bodySmall'
 						style={captionStyle}
 					>
-						补偿整体电平，范围 {formatPreampDb(EQ_MIN_GAIN_DB)} 至{' '}
-						{formatPreampDb(EQ_MAX_GAIN_DB)} dB，步进{' '}
-						{formatPreampDb(PREAMP_STEP_DB)} dB。
+						调整整体电平（{formatPreampDb(EQ_MIN_GAIN_DB)} ~{' '}
+						{formatPreampDb(EQ_MAX_GAIN_DB)} dB）
 					</Text>
 				</View>
 				<View style={styles.preampValue}>
@@ -275,7 +274,7 @@ function PreampControl({
 				variant='bodySmall'
 				style={captionStyle}
 			>
-				提升整体电平会让频段提升更容易削波，建议同时开启防破音保护。
+				提升电平易导致削波，建议开启防破音保护。
 			</Text>
 		</View>
 	)
@@ -1081,7 +1080,7 @@ export default function EqualizerSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									关闭后播放链路完全绕过均衡器，与原始音频一致。杜比全景声音轨直接交给系统或外接设备播放时，为保留全景声不做均衡器处理。
+									关闭后绕过均衡器；杜比全景声直通时不处理。
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -1173,7 +1172,7 @@ export default function EqualizerSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									音量超过上限时短暂压低音量，避免破音。关闭后超出的部分直接截掉；均衡器关闭时保护始终开启。
+									音量过高时自动压限，防止破音。
 								</Text>
 							</View>
 							<UniversalSwitch

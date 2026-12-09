@@ -149,9 +149,7 @@ export default function CdnSettingsPage() {
 					variant='bodySmall'
 					style={{ color: colors.onSurfaceVariant }}
 				>
-					优先使用所选服务商的常规节点，再尝试其他常规节点，最后尝试
-					mcdn。自动模式优先使用常规
-					CDN。对之后的播放和下载请求生效，已缓存内容不受影响。
+					优先使用所选服务商节点，仅对后续播放与下载生效。
 				</Text>
 				<RadioButton.Group
 					onValueChange={selectCdn}
@@ -172,9 +170,7 @@ export default function CdnSettingsPage() {
 					variant='bodySmall'
 					style={{ color: colors.onSurfaceVariant }}
 				>
-					优先使用当前播放的 B
-					站内容，没有时使用预设视频。逐个测试实际返回的节点，每个节点最多采样约
-					2 MB，超时 8 秒，会消耗网络流量。结果仅供参考。
+					测试当前音源节点速度（每节点最多采样约 2 MB，仅供参考）。
 				</Text>
 				<Button
 					mode='contained-tonal'

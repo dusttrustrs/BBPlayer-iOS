@@ -147,7 +147,7 @@ export default function GeneralSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							同步 Bilibili 收藏夹 / 合集时，把分 P 视频展开为独立曲目
+							同步收藏夹或合集时，将分 P 展开为独立曲目
 						</Text>
 					</View>
 					<UniversalSwitch

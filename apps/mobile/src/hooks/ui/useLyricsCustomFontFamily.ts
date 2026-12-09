@@ -4,6 +4,15 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { ensureCustomFontRegisteredSync } from '@/lib/theme/customFont'
 
 export function useLyricsCustomFontFamily(): string | null {
+	const separateCustomFonts = useAppStore(
+		(state) => state.settings.separateCustomFonts ?? false,
+	)
+	const customFontFileName = useAppStore(
+		(state) => state.settings.customFontFileName,
+	)
+	const customFontFamily = useAppStore(
+		(state) => state.settings.customFontFamily,
+	)
 	const lyricsCustomFontFileName = useAppStore(
 		(state) => state.settings.lyricsCustomFontFileName,
 	)
@@ -12,12 +21,22 @@ export function useLyricsCustomFontFamily(): string | null {
 	)
 
 	return useMemo(() => {
-		if (lyricsCustomFontFileName) {
-			return ensureCustomFontRegisteredSync(
-				lyricsCustomFontFileName,
-				lyricsCustomFontFamily,
-			)
+		const targetFileName = separateCustomFonts
+			? lyricsCustomFontFileName
+			: customFontFileName
+		const targetFamily = separateCustomFonts
+			? lyricsCustomFontFamily
+			: customFontFamily
+
+		if (targetFileName) {
+			return ensureCustomFontRegisteredSync(targetFileName, targetFamily)
 		}
-		return lyricsCustomFontFamily?.trim() || null
-	}, [lyricsCustomFontFileName, lyricsCustomFontFamily])
+		return targetFamily?.trim() || null
+	}, [
+		separateCustomFonts,
+		customFontFileName,
+		customFontFamily,
+		lyricsCustomFontFileName,
+		lyricsCustomFontFamily,
+	])
 }

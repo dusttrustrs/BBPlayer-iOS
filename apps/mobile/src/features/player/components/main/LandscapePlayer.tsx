@@ -160,6 +160,9 @@ export function LandscapePlayer({
 	externalOpenOffsetSignal,
 	externalTrackSwitchSignal,
 	externalThumbUpBurstSignal,
+	onLongPressCover,
+	coverAnchorRef,
+	coverHidden = false,
 }: {
 	pagerRef: RefObject<PagerView | null>
 	index: number
@@ -170,6 +173,9 @@ export function LandscapePlayer({
 	externalOpenOffsetSignal?: number
 	externalTrackSwitchSignal?: TrackSwitchRequest | null
 	externalThumbUpBurstSignal?: number
+	onLongPressCover?: () => void
+	coverAnchorRef?: RefObject<View | null>
+	coverHidden?: boolean
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -204,7 +210,10 @@ export function LandscapePlayer({
 		if (currentIndex + 1 < queueTracks.length) {
 			return queueTracks[currentIndex + 1]
 		}
-		if (repeatMode === RepeatMode.QUEUE && queueTracks.length > 1) {
+		if (
+			(repeatMode === RepeatMode.QUEUE || repeatMode === RepeatMode.TRACK) &&
+			queueTracks.length > 1
+		) {
 			return queueTracks[0]
 		}
 		return null
@@ -215,7 +224,10 @@ export function LandscapePlayer({
 		if (currentIndex > 0) {
 			return queueTracks[currentIndex - 1]
 		}
-		if (repeatMode === RepeatMode.QUEUE && queueTracks.length > 1) {
+		if (
+			(repeatMode === RepeatMode.QUEUE || repeatMode === RepeatMode.TRACK) &&
+			queueTracks.length > 1
+		) {
 			return queueTracks[queueTracks.length - 1]
 		}
 		return null
@@ -602,6 +614,9 @@ export function LandscapePlayer({
 									)
 									jumpTo(index === 1 ? 'main' : 'lyrics')
 								}}
+								onLongPressCover={onLongPressCover}
+								coverAnchorRef={coverAnchorRef}
+								coverHidden={coverHidden}
 								coverRef={imageRef}
 								coverAnimatedStyle={outgoingCoverFadeStyle}
 							/>
