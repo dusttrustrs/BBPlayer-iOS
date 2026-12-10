@@ -158,15 +158,26 @@ diff --git a/ios/PagerView.swift b/ios/PagerView.swift
 index 5d90f7f..01e0b05 100644
 --- a/ios/PagerView.swift
 +++ b/ios/PagerView.swift
-@@ -44,6 +44,7 @@ struct PagerView: View {
+@@ -22,6 +22,7 @@ struct PagerView: View {
+         ForEach(Array(props.children.enumerated()), id: \.element.id) { index, child in
+           RepresentableView(view: child.view)
+             .frame(width: proxy.size.width, height: proxy.size.height)
++            .ignoresSafeArea()
+             .rotationEffect(isVertical ? .degrees(-90) : .zero)
+             .tag(index)
+         }
+@@ -44,6 +45,10 @@ struct PagerView: View {
          collectionView.keyboardDismissMode = props.keyboardDismissMode
          collectionView.showsVerticalScrollIndicator = false
          collectionView.showsHorizontalScrollIndicator = false
-+        collectionView.contentInsetAdjustmentBehavior = .never
++        if collectionView.contentInsetAdjustmentBehavior != .never {
++          collectionView.contentInsetAdjustmentBehavior = .never
++          collectionView.collectionViewLayout.invalidateLayout()
++        }
  
          if scrollDelegate.originalDelegate == nil {
            scrollDelegate.originalDelegate = collectionView.delegate
-@@ -54,6 +55,7 @@ struct PagerView: View {
+@@ -54,6 +59,7 @@ struct PagerView: View {
          }
        }
      }
@@ -178,8 +189,13 @@ diff --git a/ios/PagerViewProvider.swift b/ios/PagerViewProvider.swift
 index aa9c374..6283609 100644
 --- a/ios/PagerViewProvider.swift
 +++ b/ios/PagerViewProvider.swift
-@@ -226,6 +226,9 @@ import UIKit
-       rootView: PagerView(props: props, delegate: delegate)
+@@ -223,9 +223,13 @@ import UIKit
+     }
+ 
+     let hostingController = UIHostingController(
+-      rootView: PagerView(props: props, delegate: delegate)
++      rootView: PagerView(props: props, delegate: delegate),
++      ignoreSafeArea: true
      )
      self.hostingController = hostingController
 +    if #available(iOS 16.4, *) {

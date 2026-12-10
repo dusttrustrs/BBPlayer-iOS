@@ -40,6 +40,7 @@ import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import { markPerfInteractive } from '@/lib/performance'
 import { toastAndLogError } from '@/utils/error-handling'
+import { mmkv } from '@/utils/mmkv-instance'
 import {
 	matchSearchStrategies,
 	navigateWithSearchStrategy,
@@ -65,8 +66,10 @@ function SearchPageContent() {
 	const headerForegroundColor = useSkinForegroundColor('search')
 	const [searchQuery, setSearchQuery] = useState('')
 	const deferredSearchQuery = useDeferredValue(searchQuery)
-	const [searchHistory, setSearchHistory] =
-		useMMKVObject<SearchHistoryItem[]>(SEARCH_HISTORY_KEY)
+	const [searchHistory, setSearchHistory] = useMMKVObject<SearchHistoryItem[]>(
+		SEARCH_HISTORY_KEY,
+		mmkv,
+	)
 	const [isLoading, setIsLoading] = useState(false)
 	const [searchFocused, setSearchFocused] = useState(false)
 	const suggestionsVisible =

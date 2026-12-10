@@ -274,6 +274,7 @@ function RootLayout() {
 		let lastBackAt = 0
 		let lastDismissModalAt = 0
 		let lastTogglePlayerAt = 0
+		let lastToggleQueueAt = 0
 		let lastMuteAt = 0
 		let lastVolumeStepAt = 0
 		return subscribeGlobalKeyboardShortcuts((action) => {
@@ -356,6 +357,38 @@ function RootLayout() {
 				if (!isBarVisible) return
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 				router.navigate('/player')
+				return
+			}
+
+			if (action === 'toggleQueueGlobal') {
+				if (now - lastToggleQueueAt < 220) return
+				lastToggleQueueAt = now
+				if (
+					useModalStore.getState().modals.length > 0 ||
+					useCommentImageViewerStore.getState().visible
+				) {
+					return
+				}
+				const queueStore = usePlayerQueueSheetStore.getState()
+				if (queueStore.isOpen) {
+					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+					void queueStore.close()
+					return
+				}
+				if (useLyricsOffsetKeyboardStore.getState().isOpen) {
+					return
+				}
+				const currentSegments = segmentsRef.current
+				const isOnPlayer = currentSegments[0] === 'player'
+				const isBarVisible =
+					currentSegments[0] !== 'modal' &&
+					!nowPlayingBarStore$.hiddenScreenActive.peek() &&
+					!shouldHideNowPlayingBar(currentSegments.join('/')) &&
+					usePlayerStore.getState().internalTrack !== null
+				if (!isOnPlayer && !isBarVisible) return
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+				void queueStore.open()
+				void analyticsService.logPlayerQueueAction('open_queue')
 				return
 			}
 

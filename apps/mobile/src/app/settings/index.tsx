@@ -147,7 +147,7 @@ export default function SettingsPage() {
 						onPress={() => router.navigate('/settings/backup')}
 					/>
 
-					<SettingsSectionTitle title='通用与关于' />
+					<SettingsSectionTitle title='其它' />
 					<List.Item
 						title='通用'
 						description='启动页、同步、更新与日志'
