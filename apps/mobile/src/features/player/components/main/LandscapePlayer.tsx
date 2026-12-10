@@ -166,6 +166,8 @@ export function LandscapePlayer({
 	coverHidden = false,
 	immersiveMode = false,
 	immersiveProgress,
+	suppressEntranceAnimation = false,
+	suspendVisuals = false,
 }: {
 	pagerRef: RefObject<PagerView | null>
 	index: number
@@ -181,6 +183,8 @@ export function LandscapePlayer({
 	coverHidden?: boolean
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
+	suppressEntranceAnimation?: boolean
+	suspendVisuals?: boolean
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -506,8 +510,15 @@ export function LandscapePlayer({
 	}, [enableSwipeToOpenComments, isScrubbing, handleOpenCommentsCard])
 
 	// 进入横屏平滑动画
-	const p = useSharedValue(1)
+	const p = useSharedValue(suppressEntranceAnimation ? 1 : 0)
+	const entranceHandledRef = useRef(suppressEntranceAnimation)
 	useEffect(() => {
+		if (entranceHandledRef.current || suppressEntranceAnimation) {
+			entranceHandledRef.current = true
+			p.set(1)
+			return
+		}
+		entranceHandledRef.current = true
 		p.set(0)
 		p.set(
 			withTiming(1, {
@@ -515,7 +526,7 @@ export function LandscapePlayer({
 				easing: Easing.bezier(0.2, 0.8, 0.2, 1),
 			}),
 		)
-	}, [p])
+	}, [p, suppressEntranceAnimation])
 
 	const coverStyle = useAnimatedStyle(() => ({
 		transform: [
@@ -624,6 +635,7 @@ export function LandscapePlayer({
 								coverHidden={coverHidden}
 								coverRef={imageRef}
 								coverAnimatedStyle={outgoingCoverFadeStyle}
+								suspendVisuals={suspendVisuals}
 							/>
 						</Animated.View>
 

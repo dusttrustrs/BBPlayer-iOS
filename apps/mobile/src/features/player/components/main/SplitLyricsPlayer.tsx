@@ -76,6 +76,7 @@ export function SplitLyricsPlayer({
 	headerTopInset = 0,
 	immersiveMode = false,
 	immersiveProgress,
+	suspendVisuals = false,
 }: {
 	imageRef: ImageRef | null
 	isFocused: boolean
@@ -89,6 +90,7 @@ export function SplitLyricsPlayer({
 	headerTopInset?: number
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
+	suspendVisuals?: boolean
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -225,6 +227,7 @@ export function SplitLyricsPlayer({
 
 	const entrance = useSharedValue(suppressEntranceAnimation ? 1 : 0)
 	useEffect(() => {
+		if (entrance.value >= 1) return
 		if (suppressEntranceAnimation) {
 			entrance.set(1)
 			return
@@ -437,7 +440,7 @@ export function SplitLyricsPlayer({
 			} else if (repeatMode === RepeatMode.QUEUE) {
 				await setPlayerShuffleMode(false)
 				await setPlayerRepeatMode(RepeatMode.TRACK)
-				toast.show('单曲循环')
+				toast.showOnce('toast_shown_play_order_repeat_track', '单曲循环')
 			} else {
 				await setPlayerShuffleMode(true)
 				await setPlayerRepeatMode(RepeatMode.QUEUE)
@@ -776,6 +779,7 @@ export function SplitLyricsPlayer({
 								coverHidden={coverHidden}
 								coverRef={imageRef}
 								coverAnimatedStyle={coverSwipeStyle}
+								suspendVisuals={suspendVisuals}
 							/>
 						</View>
 						<View style={styles.phonePortraitInfoCol}>
@@ -956,6 +960,7 @@ export function SplitLyricsPlayer({
 									coverHidden={coverHidden}
 									coverRef={imageRef}
 									coverAnimatedStyle={coverSwipeStyle}
+									suspendVisuals={suspendVisuals}
 								/>
 							</Animated.View>
 							<View style={styles.phoneLandscapeMetaCol}>
@@ -1131,6 +1136,7 @@ export function SplitLyricsPlayer({
 					coverHidden={coverHidden}
 					coverRef={imageRef}
 					coverAnimatedStyle={coverSwipeStyle}
+					suspendVisuals={suspendVisuals}
 				/>
 			</Animated.View>
 

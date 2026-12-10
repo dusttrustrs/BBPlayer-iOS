@@ -45,6 +45,8 @@ export function PlayerCoverMorphOverlay({
 	const toCy = toRect.y + toRect.height / 2
 	const fromRadiusRatio = fromRect.borderRadius / Math.max(1, fromRect.width)
 	const toRadiusRatio = toRect.borderRadius / Math.max(1, toRect.width)
+	const isSameRadiusRatio = Math.abs(fromRadiusRatio - toRadiusRatio) < 0.005
+	const staticRadius = fromRadiusRatio * baseSize
 
 	const outerAnimatedStyle = useAnimatedStyle(() => {
 		const t = progress.value
@@ -55,24 +57,34 @@ export function PlayerCoverMorphOverlay({
 		const currentSize =
 			(fromRect.width + (toRect.width - fromRect.width) * t) * liftScale
 		const scale = currentSize / baseSize
+		const flightArc = Math.sin(Math.PI * t)
+		const transform = [
+			{ translateX: cx - baseSize / 2 },
+			{ translateY: cy - baseSize / 2 },
+			{ scale },
+		]
+
+		if (isSameRadiusRatio) {
+			return {
+				shadowOpacity: 0.24 * flightArc,
+				transform,
+			}
+		}
+
 		const radius =
 			(fromRadiusRatio + (toRadiusRatio - fromRadiusRatio) * t) * baseSize
-		const flightArc = Math.sin(Math.PI * t)
 
 		return {
 			borderRadius: radius,
-			shadowOpacity: 0.28 * flightArc,
-			shadowRadius: 16 * flightArc,
-			shadowOffset: { width: 0, height: 8 * flightArc },
-			transform: [
-				{ translateX: cx - baseSize / 2 },
-				{ translateY: cy - baseSize / 2 },
-				{ scale },
-			],
+			shadowOpacity: 0.24 * flightArc,
+			transform,
 		}
 	})
 
 	const innerAnimatedStyle = useAnimatedStyle(() => {
+		if (isSameRadiusRatio) {
+			return {}
+		}
 		const t = progress.value
 		const radius =
 			(fromRadiusRatio + (toRadiusRatio - fromRadiusRatio) * t) * baseSize
@@ -89,7 +101,11 @@ export function PlayerCoverMorphOverlay({
 				{
 					width: baseSize,
 					height: baseSize,
+					backgroundColor: isDark ? '#141414' : '#f2f2f2',
 					shadowColor: '#000',
+					shadowRadius: 14,
+					shadowOffset: { width: 0, height: 6 },
+					...(isSameRadiusRatio ? { borderRadius: staticRadius } : null),
 				},
 				outerAnimatedStyle,
 			]}
@@ -100,6 +116,7 @@ export function PlayerCoverMorphOverlay({
 					{
 						width: baseSize,
 						height: baseSize,
+						...(isSameRadiusRatio ? { borderRadius: staticRadius } : null),
 					},
 					innerAnimatedStyle,
 				]}
@@ -119,10 +136,11 @@ export function PlayerCoverMorphOverlay({
 					</LinearGradient>
 				) : (
 					<Image
-						source={coverUri ? { uri: coverUri } : coverRef}
+						source={coverRef ?? (coverUri ? { uri: coverUri } : undefined)}
 						style={styles.image}
 						contentFit='cover'
 						cachePolicy='memory-disk'
+						priority='high'
 						transition={0}
 					/>
 				)}

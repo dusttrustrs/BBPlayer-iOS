@@ -69,6 +69,7 @@ interface PlayerMainTabProps {
 	onLongPressCover?: () => void
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
+	suspendVisuals?: boolean
 }
 
 const SUBTITLES_HINT_DELAY = 600
@@ -135,6 +136,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	onLongPressCover,
 	coverAnchorRef,
 	coverHidden = false,
+	suspendVisuals = false,
 }: PlayerMainTabProps) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -515,7 +517,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 
 	// 0 = 刚旋转完（元素还在「旧位置」），1 = 各就各位；每次方向变化重播一遍编排
 	const p = useSharedValue(1)
+	const prevIsLandscapeRef = useRef(isLandscape)
 	useEffect(() => {
+		if (prevIsLandscapeRef.current === isLandscape) return
+		prevIsLandscapeRef.current = isLandscape
 		p.set(0)
 		const curve = Easing.bezier(0.2, 0.8, 0.2, 1)
 		p.set(withTiming(1, { duration: 520, easing: curve }))
@@ -594,6 +599,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								coverAnchorRef={coverAnchorRef}
 								coverHidden={coverHidden}
 								coverRef={imageRef}
+								suspendVisuals={suspendVisuals}
 							/>
 						</Animated.View>
 					</GestureDetector>
@@ -684,6 +690,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								coverRef={imageRef}
 								coverAnimatedStyle={outgoingCoverFadeStyle}
 								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+								suspendVisuals={suspendVisuals}
 							/>
 						</View>
 					</GestureDetector>

@@ -61,6 +61,7 @@ export function TrackInfo({
 	externalThumbUpBurstSignal,
 	hideSpectrum = false,
 	spectrumMaxBarHeight,
+	suspendVisuals = false,
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
@@ -84,6 +85,8 @@ export function TrackInfo({
 	hideSpectrum?: boolean
 	/** 环形频谱最大向外延展高度（用于手机紧凑封面场景） */
 	spectrumMaxBarHeight?: number
+	/** 布局切换动画期间暂停频谱绘制与封面旋转以减少渲染竞争 */
+	suspendVisuals?: boolean
 }) {
 	const { colors } = useTheme()
 	const { width: screenWidth, height: screenHeight } = useWindowDimensions()
@@ -128,12 +131,12 @@ export function TrackInfo({
 	}, [currentTrack?.uniqueKey, rotation])
 
 	useEffect(() => {
-		const shouldAnimate = allowCoverRotation && isPlaying
+		const shouldAnimate = allowCoverRotation && isPlaying && !suspendVisuals
 		frameCallback.setActive(shouldAnimate)
 		if (!allowCoverRotation) {
 			rotation.set(0)
 		}
-	}, [allowCoverRotation, isPlaying, frameCallback, rotation])
+	}, [allowCoverRotation, isPlaying, suspendVisuals, frameCallback, rotation])
 
 	const { data: isThumbUp, isPending: isThumbUpPending } = useGetVideoIsThumbUp(
 		currentTrack?.source === 'bilibili'
@@ -290,7 +293,7 @@ export function TrackInfo({
 									>
 										{spectrumStyle === 'wave' ? (
 											<HarmonicWaveVisualizer
-												isPlaying={isPlaying}
+												isPlaying={isPlaying && !suspendVisuals}
 												size={coverSize}
 												color={colors.primary}
 												secondaryColor={colors.tertiary}
@@ -299,7 +302,7 @@ export function TrackInfo({
 											/>
 										) : (
 											<SpectrumVisualizer
-												isPlaying={isPlaying}
+												isPlaying={isPlaying && !suspendVisuals}
 												size={coverSize}
 												color={colors.primary}
 												verticalVisibleSpan={spectrumVisibleHeight}
