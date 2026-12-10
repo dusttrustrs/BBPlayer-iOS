@@ -478,6 +478,8 @@ export interface NativeLyricsViewProps extends ViewProps {
 	fadeTop?: number
 	/** 底部渐隐高度（pt/dp） */
 	fadeBottom?: number
+	/** 顶部完全不可见区域的高度（pt/dp），给覆盖在上面的标题栏让位 */
+	topInset?: number
 	/** 底部完全不可见区域的高度（pt/dp），给覆盖在上面的控件让位 */
 	bottomInset?: number
 	onLinePress?: (event: { nativeEvent: { index: number } }) => void

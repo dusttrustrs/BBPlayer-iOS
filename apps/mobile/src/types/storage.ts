@@ -38,6 +38,10 @@ export interface AppStorageSchema {
 	year_in_review_banner_seen: number
 	/** 主页自定义背景图片提取的主题色缓存 JSON */
 	tab_bg_extracted_colors: string
+	toast_shown_play_order_sequential: boolean
+	toast_shown_play_order_shuffle: boolean
+	toast_shown_play_order_loop: boolean
+	toast_shown_thumb_up: boolean
 }
 
 export type StorageKey = keyof AppStorageSchema
