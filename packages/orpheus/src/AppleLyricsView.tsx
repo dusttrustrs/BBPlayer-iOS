@@ -8,6 +8,7 @@ export const isNativeLyricsViewSupported =
 export type GlobalKeyboardShortcutAction =
 	| 'navigateBack'
 	| 'togglePlayer'
+	| 'toggleQueueGlobal'
 	| 'dismissModal'
 	| 'toggleMute'
 	| 'volumeDown'
@@ -42,6 +43,7 @@ export type PlayerKeyboardShortcutAction =
 const GLOBAL_KEYBOARD_ACTIONS = new Set<string>([
 	'navigateBack',
 	'togglePlayer',
+	'toggleQueueGlobal',
 	'dismissModal',
 	'toggleMute',
 	'volumeDown',

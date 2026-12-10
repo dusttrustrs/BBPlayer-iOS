@@ -266,6 +266,8 @@ export async function createBackup(): Promise<string> {
 					storage.getString('playback-context-store') ?? '',
 				'shared-playlist-members':
 					storage.getString('shared-playlist-members') ?? '',
+				bilibili_search_history:
+					storage.getString('bilibili_search_history') ?? '',
 			},
 			orpheus: {
 				playerQueue,

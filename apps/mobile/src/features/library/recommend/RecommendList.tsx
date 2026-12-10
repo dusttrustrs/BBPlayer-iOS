@@ -143,6 +143,8 @@ export const RecommendListComponent = memo(function RecommendListComponent() {
 			<ScrollView
 				horizontal
 				showsHorizontalScrollIndicator={false}
+				contentInsetAdjustmentBehavior='never'
+				style={styles.cardsScroll}
 				contentContainerStyle={styles.cardsScrollContent}
 			>
 				<RecommendPlaylistCard
@@ -270,11 +272,14 @@ const styles = StyleSheet.create({
 		marginHorizontal: 16,
 	},
 	headerWrapper: {
-		paddingTop: 4,
+		paddingTop: 6,
 		paddingBottom: 8,
 	},
+	cardsScroll: {
+		flexGrow: 0,
+	},
 	cardsScrollContent: {
-		paddingVertical: 6,
+		paddingVertical: 8,
 		paddingRight: 16,
 	},
 	sectionHeader: {

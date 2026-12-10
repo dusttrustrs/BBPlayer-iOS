@@ -128,6 +128,25 @@ function parseEqGainsJson(raw: unknown): number[] | undefined {
 	return undefined
 }
 
+function isValidSearchHistoryJson(raw: string): boolean {
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		if (!Array.isArray(parsed)) return false
+		return parsed.every((item) => {
+			if (!item || typeof item !== 'object') return false
+			const entry = item as Record<string, unknown>
+			return (
+				typeof entry.id === 'string' &&
+				typeof entry.text === 'string' &&
+				typeof entry.timestamp === 'number' &&
+				Number.isFinite(entry.timestamp)
+			)
+		})
+	} catch {
+		return false
+	}
+}
+
 async function restoreOrpheusSettings(
 	orpheusData: BackupManifest['orpheus'] | undefined,
 ) {
@@ -481,6 +500,23 @@ export async function restoreBackup(
 			'shared-playlist-members',
 			manifest.mmkv['shared-playlist-members'],
 		)
+	}
+	if (
+		Object.prototype.hasOwnProperty.call(
+			manifest.mmkv,
+			'bilibili_search_history',
+		)
+	) {
+		const rawHistory = manifest.mmkv.bilibili_search_history
+		if (typeof rawHistory === 'string') {
+			if (rawHistory.trim() === '') {
+				storage.remove('bilibili_search_history')
+			} else if (isValidSearchHistoryJson(rawHistory)) {
+				storage.set('bilibili_search_history', rawHistory)
+			} else {
+				logger.warning('忽略格式无效的搜索历史备份数据')
+			}
+		}
 	}
 	restorePlaybackContextState(manifest.mmkv['playback-context-store'])
 

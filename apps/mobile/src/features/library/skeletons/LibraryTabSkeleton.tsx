@@ -232,7 +232,7 @@ export function RecommendListSkeleton({
 					<View
 						key={index}
 						style={{
-							width: 126,
+							width: 129,
 							height: 160,
 							borderRadius: 14,
 							backgroundColor: colors.surfaceVariant,

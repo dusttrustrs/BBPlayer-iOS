@@ -82,24 +82,44 @@ export default function AboutSettingsPage() {
 								void openExternalLink('https://bbplayer.roitium.com')
 							}
 						>
-							官网
+							原版官网
 						</Button>
 						<Button
 							mode='outlined'
 							icon='github'
 							onPress={() =>
 								void openExternalLink(
-									'https://github.com/bbplayer-app/BBPlayer',
+									'https://github.com/dusttrustrs/BBPlayer-iOS',
 								)
 							}
 						>
-							GitHub
+							Github(改版)
 						</Button>
 					</View>
 				</Surface>
 				<View style={styles.section}>
 					<List.Item
-						title='项目主页'
+						title='原版官网'
+						description='bbplayer.roitium.com'
+						left={(props) => (
+							<List.Icon
+								{...props}
+								icon='web'
+							/>
+						)}
+						right={(props) => (
+							<List.Icon
+								{...props}
+								icon='open-in-new'
+							/>
+						)}
+						onPress={() =>
+							void openExternalLink('https://bbplayer.roitium.com')
+						}
+					/>
+					<Divider />
+					<List.Item
+						title='上游项目主页'
 						description='github.com/bbplayer-app/BBPlayer'
 						left={(props) => (
 							<List.Icon
@@ -119,12 +139,12 @@ export default function AboutSettingsPage() {
 					/>
 					<Divider />
 					<List.Item
-						title='官方网站'
-						description='bbplayer.roitium.com'
+						title='iOS改版项目主页'
+						description='github.com/dusttrustrs/BBPlayer-iOS'
 						left={(props) => (
 							<List.Icon
 								{...props}
-								icon='web'
+								icon='github'
 							/>
 						)}
 						right={(props) => (
@@ -134,7 +154,9 @@ export default function AboutSettingsPage() {
 							/>
 						)}
 						onPress={() =>
-							void openExternalLink('https://bbplayer.roitium.com')
+							void openExternalLink(
+								'https://github.com/dusttrustrs/BBPlayer-iOS',
+							)
 						}
 					/>
 				</View>

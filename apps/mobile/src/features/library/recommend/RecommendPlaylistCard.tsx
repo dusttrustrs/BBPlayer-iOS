@@ -46,7 +46,7 @@ export const RecommendPlaylistCard = memo(function RecommendPlaylistCard({
 							? colors.secondaryContainer
 							: colors.surfaceVariant,
 						borderColor: isSelected ? colors.primary : 'transparent',
-						borderWidth: isSelected ? 1.5 : 0,
+						borderWidth: 1.5,
 					},
 				]}
 				elevation={isSelected ? 2 : 0}
@@ -134,7 +134,7 @@ export const RecommendPlaylistCard = memo(function RecommendPlaylistCard({
 
 const styles = StyleSheet.create({
 	container: {
-		width: 126,
+		width: 129,
 		marginRight: 10,
 	},
 	cardSurface: {

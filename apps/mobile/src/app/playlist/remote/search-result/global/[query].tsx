@@ -37,6 +37,7 @@ import { analyticsService } from '@/lib/services/analyticsService'
 import type { BilibiliSearchVideo } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
+import { mmkv } from '@/utils/mmkv-instance'
 import {
 	matchSearchStrategies,
 	navigateWithSearchStrategy,
@@ -106,8 +107,10 @@ export default function SearchResultsPage() {
 		searchOverlayState.showSuggestions &&
 		searchOverlayState.query.trim().length > 0 &&
 		deferredSuggestionQuery.trim().length > 0
-	const [searchHistory, setSearchHistory] =
-		useMMKVObject<SearchHistoryItem[]>(SEARCH_HISTORY_KEY)
+	const [searchHistory, setSearchHistory] = useMMKVObject<SearchHistoryItem[]>(
+		SEARCH_HISTORY_KEY,
+		mmkv,
+	)
 	const openModal = useModalStore((state) => state.open)
 
 	const { listRef, handleDoubleTap } = useDoubleTapScrollToTop()

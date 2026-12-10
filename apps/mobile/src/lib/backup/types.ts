@@ -35,6 +35,7 @@ export interface BackupManifest {
 		startup_screen?: 'home' | 'library'
 		'playback-context-store'?: string
 		'shared-playlist-members': string
+		bilibili_search_history?: string
 	}
 	orpheus: OrpheusBackupData
 	customMedia?: BackupCustomMedia
