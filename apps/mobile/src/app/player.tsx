@@ -808,19 +808,6 @@ export default function PlayerPage() {
 
 	const shortSide = Math.min(width, height)
 	const headerTotalTop = insets.top + getPlayerHeaderHeight(shortSide)
-	const stagePaddingStyle = useAnimatedStyle(() => {
-		if (isLandscape) {
-			return { marginTop: headerTotalTop }
-		}
-		return {
-			marginTop: interpolate(
-				immersiveProgress.value,
-				[0, 1],
-				[headerTotalTop, 0],
-				Extrapolation.CLAMP,
-			),
-		}
-	}, [headerTotalTop, isLandscape])
 
 	const showNormal = !enableSplitPlayerLayout || transition !== null
 	const showSplit = enableSplitPlayerLayout || transition !== null
@@ -882,10 +869,10 @@ export default function PlayerPage() {
 							{ pointerEvents: menuVisible ? 'none' : 'auto' },
 						]}
 					>
-						<Animated.View
+						<View
 							ref={stageContainerRef}
 							collapsable={false}
-							style={[styles.stageContainer, stagePaddingStyle]}
+							style={styles.stageContainer}
 						>
 							{showNormal && (
 								<Animated.View
@@ -893,22 +880,26 @@ export default function PlayerPage() {
 									pointerEvents={transition ? 'none' : 'auto'}
 								>
 									{width > height ? (
-										<LandscapePlayer
-											pagerRef={pagerRef}
-											index={index}
-											setIndex={setIndex}
-											jumpTo={jumpTo}
-											imageRef={coverRef}
-											onPageScroll={pageScrollHandler}
-											externalOpenOffsetSignal={externalOpenOffsetSignal}
-											externalTrackSwitchSignal={externalTrackSwitchSignal}
-											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-											onLongPressCover={longPressCoverHandler}
-											coverAnchorRef={normalCoverRef}
-											coverHidden={coverHidden}
-											immersiveMode={isImmersiveActive}
-											immersiveProgress={immersiveProgress}
-										/>
+										<View
+											style={[styles.tabView, { paddingTop: headerTotalTop }]}
+										>
+											<LandscapePlayer
+												pagerRef={pagerRef}
+												index={index}
+												setIndex={setIndex}
+												jumpTo={jumpTo}
+												imageRef={coverRef}
+												onPageScroll={pageScrollHandler}
+												externalOpenOffsetSignal={externalOpenOffsetSignal}
+												externalTrackSwitchSignal={externalTrackSwitchSignal}
+												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+												onLongPressCover={longPressCoverHandler}
+												coverAnchorRef={normalCoverRef}
+												coverHidden={coverHidden}
+												immersiveMode={isImmersiveActive}
+												immersiveProgress={immersiveProgress}
+											/>
+										</View>
 									) : (
 										<Computed>
 											<AnimatedPagerView
@@ -927,7 +918,10 @@ export default function PlayerPage() {
 												{[
 													<View
 														key='main'
-														style={styles.tabView}
+														style={[
+															styles.tabView,
+															{ paddingTop: headerTotalTop },
+														]}
 													>
 														<PlayerMainTab
 															jumpTo={jumpTo}
@@ -950,9 +944,16 @@ export default function PlayerPage() {
 													>
 														{playbackContextStore$.context.mode.get() ===
 														'podcast' ? (
-															<PodcastSubtitles
-																active={index === 1 && isFocused}
-															/>
+															<View
+																style={[
+																	styles.tabView,
+																	{ paddingTop: headerTotalTop },
+																]}
+															>
+																<PodcastSubtitles
+																	active={index === 1 && isFocused}
+																/>
+															</View>
 														) : (
 															<Lyrics
 																currentIndex={index}
@@ -960,6 +961,7 @@ export default function PlayerPage() {
 																externalOpenOffsetSignal={
 																	externalOpenOffsetSignal
 																}
+																topInset={headerTotalTop}
 																immersiveMode={isImmersiveActive}
 																immersiveProgress={immersiveProgress}
 															/>
@@ -988,6 +990,7 @@ export default function PlayerPage() {
 										suppressEntranceAnimation={
 											transition !== null || suppressSplitEntranceRef.current
 										}
+										headerTopInset={headerTotalTop}
 										immersiveMode={isImmersiveActive}
 										immersiveProgress={immersiveProgress}
 									/>
@@ -1003,7 +1006,7 @@ export default function PlayerPage() {
 									fallbackTitle={currentTrack?.title ?? ''}
 								/>
 							)}
-						</Animated.View>
+						</View>
 
 						<View
 							pointerEvents='box-none'

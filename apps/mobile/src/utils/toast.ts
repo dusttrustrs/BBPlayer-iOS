@@ -1,6 +1,9 @@
 import { toast as sonner } from 'sonner-native'
 
+import type { AppStorageSchema } from '@/types/storage'
+
 import * as Haptics from './haptics'
+import { storage } from './mmkv-instance'
 
 interface Options {
 	description?: string
@@ -11,6 +14,10 @@ interface Options {
 		onClick: () => void
 	}
 }
+
+type BooleanStorageKey = {
+	[K in keyof AppStorageSchema]: AppStorageSchema[K] extends boolean ? K : never
+}[keyof AppStorageSchema]
 
 const show = (message: string, options?: Options) => {
 	return sonner(message, {
@@ -29,6 +36,26 @@ const success = (message: string, options?: Options) => {
 		id: options?.id,
 		action: options?.action,
 	})
+}
+
+const showOnce = (
+	key: BooleanStorageKey,
+	message: string,
+	options?: Options,
+) => {
+	if (storage.getBoolean(key)) return
+	storage.set(key, true)
+	return show(message, options)
+}
+
+const successOnce = (
+	key: BooleanStorageKey,
+	message: string,
+	options?: Options,
+) => {
+	if (storage.getBoolean(key)) return
+	storage.set(key, true)
+	return success(message, options)
 }
 
 const error = (message: string, options?: Options) => {
@@ -69,7 +96,9 @@ const loading = (message: string, options?: Options) => {
 
 const toast = {
 	show,
+	showOnce,
 	success,
+	successOnce,
 	error,
 	info,
 	loading,

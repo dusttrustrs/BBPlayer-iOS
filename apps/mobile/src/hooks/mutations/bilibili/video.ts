@@ -19,7 +19,10 @@ export const useThumbUpVideo = () => {
 				videoDataQueryKeys.getVideoIsThumbUp(bvid),
 				like ? 1 : 0,
 			)
-			toast.success(`${like ? '点赞' : '取消点赞'}成功`)
+			toast.successOnce(
+				'toast_shown_thumb_up',
+				`${like ? '点赞' : '取消点赞'}成功`,
+			)
 		},
 		onError: (err, { like }) => {
 			toastAndLogError(`${like ? '点赞' : '取消点赞'}失败`, err, 'UI.Player')

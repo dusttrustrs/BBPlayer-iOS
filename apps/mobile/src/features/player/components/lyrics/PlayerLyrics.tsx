@@ -76,6 +76,10 @@ const Lyrics = memo(function Lyrics({
 	onPressBackground,
 	splitMode = false,
 	externalOpenOffsetSignal,
+	topInset = 0,
+	bottomInset,
+	sourcePickerBottomOffset,
+	sourcePickerRightOffset,
 	immersiveMode = false,
 	immersiveProgress,
 }: {
@@ -83,6 +87,10 @@ const Lyrics = memo(function Lyrics({
 	onPressBackground?: () => void
 	splitMode?: boolean
 	externalOpenOffsetSignal?: number
+	topInset?: number
+	bottomInset?: number
+	sourcePickerBottomOffset?: number
+	sourcePickerRightOffset?: number
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
 }) {
@@ -91,6 +99,7 @@ const Lyrics = memo(function Lyrics({
 	const windowHeight = dimensions.height
 	const isLandscape = dimensions.width > dimensions.height
 	const isTabletPortrait = dimensions.width >= 600 && !isLandscape && !splitMode
+	const isPortraitSplit = splitMode && dimensions.height >= dimensions.width
 	const isPortraitImmersive = immersiveMode && !isLandscape
 	const useSimpleFade = isLandscape || splitMode || isPortraitImmersive
 	const portraitControlsPaddingBottom = Math.max(insets.bottom + 14, 24)
@@ -98,6 +107,30 @@ const Lyrics = memo(function Lyrics({
 	const portraitBottomFadeHeight = 28
 	const portraitBottomScrollPadding =
 		portraitBottomClearance + portraitBottomFadeHeight + 80
+	const effectiveTopInset = immersiveMode ? 0 : topInset
+	const effectiveBottomInset = immersiveMode
+		? 0
+		: bottomInset !== undefined
+			? bottomInset
+			: useSimpleFade
+				? 0
+				: portraitBottomClearance
+	const effectiveFadeTop = isPortraitImmersive
+		? Math.max(insets.top + 14, 44)
+		: isLandscape && immersiveMode
+			? Math.max(insets.top + 12, 32)
+			: isPortraitSplit
+				? 36
+				: 60
+	const effectiveFadeBottom = isPortraitImmersive
+		? Math.max(insets.bottom + 10, 32)
+		: isLandscape && immersiveMode
+			? Math.max(insets.bottom + 10, 28)
+			: isPortraitSplit
+				? 36
+				: useSimpleFade
+					? 60
+					: portraitBottomFadeHeight
 	const theme = useTheme()
 	const colors = theme.colors
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
@@ -330,7 +363,6 @@ const Lyrics = memo(function Lyrics({
 
 	const isPhoneLandscape =
 		isLandscape && Math.min(dimensions.width, dimensions.height) < 600
-	const isPortraitSplit = splitMode && dimensions.height >= dimensions.width
 	const isPhonePortraitSplit =
 		isPortraitSplit && Math.min(dimensions.width, dimensions.height) < 600
 	const isIPadPortraitSplit =
@@ -349,7 +381,8 @@ const Lyrics = memo(function Lyrics({
 			onEditLyrics={handleEditLyrics}
 			onOpenOffsetMenu={handleOpenOffsetMenu}
 			bottomOffset={
-				isPortraitSplit
+				sourcePickerBottomOffset ??
+				(isPortraitSplit
 					? isIPadPortraitSplit
 						? 8
 						: 4
@@ -357,10 +390,11 @@ const Lyrics = memo(function Lyrics({
 						? isPhoneLandscape
 							? 6
 							: 12
-						: portraitControlsPaddingBottom + 140
+						: portraitControlsPaddingBottom + 140)
 			}
 			rightOffset={
-				isPortraitSplit
+				sourcePickerRightOffset ??
+				(isPortraitSplit
 					? isIPadPortraitSplit
 						? 4
 						: 0
@@ -373,7 +407,7 @@ const Lyrics = memo(function Lyrics({
 									(dimensions.width - Math.min(dimensions.width - 96, 620)) / 2,
 									24,
 								)
-							: 16
+							: 16)
 			}
 			compact={
 				isPhoneLandscape ||
@@ -387,7 +421,9 @@ const Lyrics = memo(function Lyrics({
 
 	if (isPending) {
 		return (
-			<View style={styles.pendingContainer}>
+			<View
+				style={[styles.pendingContainer, { paddingTop: effectiveTopInset }]}
+			>
 				<ActivityIndicator size={'large'} />
 				{sourcePickerNode}
 			</View>
@@ -398,7 +434,7 @@ const Lyrics = memo(function Lyrics({
 		return (
 			<View style={styles.lyricsContainer}>
 				<ScrollView
-					style={styles.errorScrollView}
+					style={[styles.errorScrollView, { paddingTop: effectiveTopInset }]}
 					contentContainerStyle={styles.errorContentContainer}
 				>
 					<Text
@@ -417,7 +453,7 @@ const Lyrics = memo(function Lyrics({
 		if (lyrics.errorMessage) {
 			return (
 				<ScrollView
-					style={styles.errorScrollView}
+					style={[styles.errorScrollView, { paddingTop: effectiveTopInset }]}
 					contentContainerStyle={styles.errorContentContainer}
 				>
 					<Text
@@ -436,14 +472,18 @@ const Lyrics = memo(function Lyrics({
 					contentContainerStyle={[
 						styles.rawLyricsScrollViewContainer,
 						{
-							paddingTop: isPortraitImmersive
-								? Math.max(insets.top + 28, windowHeight * 0.06)
-								: windowHeight * 0.05,
-							paddingBottom: useSimpleFade
-								? isPortraitImmersive
-									? Math.max(insets.bottom + 24, 48)
-									: Math.max(windowHeight * 0.25, 120)
-								: Math.max(windowHeight * 0.56, portraitBottomScrollPadding),
+							paddingTop:
+								effectiveTopInset +
+								(isPortraitImmersive
+									? Math.max(insets.top + 28, windowHeight * 0.06)
+									: windowHeight * 0.05),
+							paddingBottom:
+								effectiveBottomInset +
+								(useSimpleFade
+									? isPortraitImmersive
+										? Math.max(insets.bottom + 24, 48)
+										: Math.max(windowHeight * 0.25, 120)
+									: Math.max(windowHeight * 0.56, portraitBottomScrollPadding)),
 						},
 					]}
 					scrollEventThrottle={16}
@@ -475,11 +515,13 @@ const Lyrics = memo(function Lyrics({
 				contentContainerStyle={{
 					justifyContent: 'center',
 					pointerEvents: offsetMenuVisible ? 'none' : 'auto',
-					paddingTop: isPortraitImmersive
-						? Math.max(insets.top + 24, windowHeight * 0.05)
-						: splitMode
-							? windowHeight * 0.08
-							: windowHeight * 0.04,
+					paddingTop:
+						effectiveTopInset +
+						(isPortraitImmersive
+							? Math.max(insets.top + 24, windowHeight * 0.05)
+							: splitMode
+								? windowHeight * 0.08
+								: windowHeight * 0.04),
 					paddingHorizontal: isTabletPortrait ? 56 : 0,
 				}}
 				showsVerticalScrollIndicator={false}
@@ -493,9 +535,10 @@ const Lyrics = memo(function Lyrics({
 								key='padding_item'
 								style={{
 									height: isPortraitImmersive
-										? Math.max(insets.bottom + 40, 80)
+										? Math.max(windowHeight * 0.34, insets.bottom + 80)
 										: splitMode
-											? Math.max(windowHeight * 0.36, 160)
+											? effectiveBottomInset +
+												Math.max(windowHeight * 0.24, 100)
 											: isLandscape
 												? 80
 												: Math.max(
@@ -556,9 +599,10 @@ const Lyrics = memo(function Lyrics({
 						: 35
 					: undefined
 			}
-			fadeTop={isPortraitImmersive ? Math.max(insets.top + 28, 56) : 60}
-			fadeBottom={isPortraitImmersive ? Math.max(insets.bottom + 28, 56) : 60}
-			bottomInset={useSimpleFade ? 0 : portraitBottomClearance}
+			fadeTop={effectiveFadeTop}
+			fadeBottom={effectiveFadeBottom}
+			topInset={effectiveTopInset}
+			bottomInset={effectiveBottomInset}
 			fontFamily={lyricsFontFamily ?? ''}
 			onLinePress={({ nativeEvent }) => {
 				void handleJumpToLyric(nativeEvent.index)
@@ -583,8 +627,14 @@ const Lyrics = memo(function Lyrics({
 								style={{ flex: 1 }}
 								pointerEvents='none'
 							>
+								<View
+									style={{
+										height: effectiveTopInset,
+										backgroundColor: 'transparent',
+									}}
+								/>
 								<LinearGradient
-									style={[styles.gradient]}
+									style={{ height: effectiveFadeTop }}
 									start={{ x: 0, y: 0 }}
 									end={{ x: 0, y: 1 }}
 									colors={['transparent', colors.background]}
@@ -598,31 +648,19 @@ const Lyrics = memo(function Lyrics({
 									}}
 								/>
 
-								{useSimpleFade ? (
-									<LinearGradient
-										style={styles.gradient}
-										start={{ x: 0, y: 0 }}
-										end={{ x: 0, y: 1 }}
-										colors={[colors.background, 'transparent']}
-										locations={[0, 1]}
-									/>
-								) : (
-									<>
-										<LinearGradient
-											style={{ height: portraitBottomFadeHeight }}
-											start={{ x: 0, y: 0 }}
-											end={{ x: 0, y: 1 }}
-											colors={[colors.background, 'transparent']}
-											locations={[0, 1]}
-										/>
-										<View
-											style={{
-												height: portraitBottomClearance,
-												backgroundColor: 'transparent',
-											}}
-										/>
-									</>
-								)}
+								<LinearGradient
+									style={{ height: effectiveFadeBottom }}
+									start={{ x: 0, y: 0 }}
+									end={{ x: 0, y: 1 }}
+									colors={[colors.background, 'transparent']}
+									locations={[0, 1]}
+								/>
+								<View
+									style={{
+										height: effectiveBottomInset,
+										backgroundColor: 'transparent',
+									}}
+								/>
 							</View>
 						}
 					>
@@ -686,9 +724,6 @@ const styles = StyleSheet.create({
 	lyricsContent: {
 		flex: 1,
 		flexDirection: 'column',
-	},
-	gradient: {
-		height: 60,
 	},
 })
 

@@ -278,7 +278,14 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
     private var customFontFamily: String? = nil
     private var fadeTop: CGFloat = 60.0
     private var fadeBottom: CGFloat = 60.0
+    private var topInset: CGFloat = 0.0
+    private var targetTopInset: CGFloat = 0.0
+    private var startTopInset: CGFloat = 0.0
     private var bottomInset: CGFloat = 0.0
+    private var targetBottomInset: CGFloat = 0.0
+    private var startBottomInset: CGFloat = 0.0
+    private var insetAnimElapsed: Double = 0.0
+    private var insetAnimDuration: Double = 0.0
 
     private let playbackClock = ApplePlaybackClock()
     private var displayLink: CADisplayLink?
@@ -407,12 +414,42 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         updateEdgeFadeMask()
     }
 
+    func setTopInset(_ value: Double) {
+        let next = max(0.0, CGFloat(value))
+        if abs(targetTopInset - next) < 0.25 && abs(topInset - next) < 0.25 { return }
+        if bounds.height <= 1.0 || displayLink == nil {
+            topInset = next
+            targetTopInset = next
+            startTopInset = next
+            insetAnimDuration = 0.0
+            updateEdgeFadeMask()
+            remeasureAllLines(force: false)
+            return
+        }
+        startTopInset = topInset
+        startBottomInset = bottomInset
+        targetTopInset = next
+        insetAnimElapsed = 0.0
+        insetAnimDuration = 0.28
+    }
+
     func setBottomInset(_ value: Double) {
-        let next = CGFloat(value)
-        if abs(bottomInset - next) < 0.25 { return }
-        bottomInset = next
-        updateEdgeFadeMask()
-        remeasureAllLines(force: false)
+        let next = max(0.0, CGFloat(value))
+        if abs(targetBottomInset - next) < 0.25 && abs(bottomInset - next) < 0.25 { return }
+        if bounds.height <= 1.0 || displayLink == nil {
+            bottomInset = next
+            targetBottomInset = next
+            startBottomInset = next
+            insetAnimDuration = 0.0
+            updateEdgeFadeMask()
+            remeasureAllLines(force: false)
+            return
+        }
+        startTopInset = topInset
+        startBottomInset = bottomInset
+        targetBottomInset = next
+        insetAnimElapsed = 0.0
+        insetAnimDuration = 0.28
     }
 
     // MARK: - Lifecycle & Layout
@@ -473,6 +510,13 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         displayLink?.invalidate()
         displayLink = nil
         lastDisplayLinkTimestamp = 0.0
+        if insetAnimDuration > 0.0 {
+            topInset = targetTopInset
+            bottomInset = targetBottomInset
+            insetAnimDuration = 0.0
+            updateEdgeFadeMask()
+            remeasureAllLines(force: false)
+        }
     }
 
     private func rebuildLineViews() {
@@ -517,7 +561,9 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         dotsView.bounds = CGRect(origin: .zero, size: dotsSize)
 
         let heights = measuredLayouts.map { $0.totalHeight }
-        let viewport = max(0.0, h - bottomInset)
+        let visibleTop = min(max(topInset, 0.0), h)
+        let visibleBottom = min(max(h - bottomInset, visibleTop), h)
+        let viewport = max(0.0, visibleBottom - visibleTop)
         layoutState.onMeasured(
             heights: heights,
             dotsHeight: dotsSize.height,
@@ -537,25 +583,40 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
             CATransaction.commit()
             return
         }
-        let visibleBottom = min(max(h - bottomInset, 0.0), h)
-        let topStop = min(max(fadeTop / h, 0.0), visibleBottom / h)
+        let visibleTop = min(max(topInset, 0.0), h)
+        let visibleBottom = min(max(h - bottomInset, visibleTop), h)
+        if visibleBottom <= visibleTop {
+            edgeFadeMaskLayer.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
+            edgeFadeMaskLayer.locations = [NSNumber(value: 0.0), NSNumber(value: 1.0)]
+            CATransaction.commit()
+            return
+        }
+        let topStart = visibleTop / h
+        let midStop = (visibleTop + visibleBottom) * 0.5 / h
+        let topEnd = min(max((visibleTop + fadeTop) / h, topStart), midStop)
         let bottomEnd = visibleBottom / h
-        let bottomStart = min(max((visibleBottom - fadeBottom) / h, topStop), bottomEnd)
+        let bottomStart = max(min((visibleBottom - fadeBottom) / h, bottomEnd), topEnd)
 
-        edgeFadeMaskLayer.colors = [
-            UIColor.clear.cgColor,
-            UIColor.black.cgColor,
-            UIColor.black.cgColor,
-            UIColor.clear.cgColor,
-            UIColor.clear.cgColor,
-        ]
-        edgeFadeMaskLayer.locations = [
-            NSNumber(value: 0.0),
-            NSNumber(value: Double(topStop)),
-            NSNumber(value: Double(bottomStart)),
-            NSNumber(value: Double(bottomEnd)),
-            NSNumber(value: 1.0),
-        ]
+        var maskColors: [CGColor] = []
+        var maskLocations: [NSNumber] = []
+        if topStart > 0.0001 {
+            maskColors.append(UIColor.clear.cgColor)
+            maskLocations.append(NSNumber(value: 0.0))
+        }
+        maskColors.append(UIColor.clear.cgColor)
+        maskLocations.append(NSNumber(value: Double(topStart)))
+        maskColors.append(UIColor.black.cgColor)
+        maskLocations.append(NSNumber(value: Double(topEnd)))
+        maskColors.append(UIColor.black.cgColor)
+        maskLocations.append(NSNumber(value: Double(bottomStart)))
+        maskColors.append(UIColor.clear.cgColor)
+        maskLocations.append(NSNumber(value: Double(bottomEnd)))
+        if bottomEnd < 0.9999 {
+            maskColors.append(UIColor.clear.cgColor)
+            maskLocations.append(NSNumber(value: 1.0))
+        }
+        edgeFadeMaskLayer.colors = maskColors
+        edgeFadeMaskLayer.locations = maskLocations
         CATransaction.commit()
     }
 
@@ -565,6 +626,22 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         let ts = link.timestamp
         let dt: Double = (lastDisplayLinkTimestamp == 0.0) ? (1.0 / 60.0) : max(0.0, min(ts - lastDisplayLinkTimestamp, 0.05))
         lastDisplayLinkTimestamp = ts
+
+        if insetAnimDuration > 0.0 {
+            insetAnimElapsed += dt
+            let t = min(1.0, insetAnimElapsed / insetAnimDuration)
+            let oneMinusT = 1.0 - t
+            let eased = 1.0 - oneMinusT * oneMinusT * oneMinusT
+            topInset = startTopInset + (targetTopInset - startTopInset) * CGFloat(eased)
+            bottomInset = startBottomInset + (targetBottomInset - startBottomInset) * CGFloat(eased)
+            if t >= 1.0 {
+                topInset = targetTopInset
+                bottomInset = targetBottomInset
+                insetAnimDuration = 0.0
+            }
+            updateEdgeFadeMask()
+            remeasureAllLines(force: false)
+        }
 
         let timeMs = playbackClock.sample(frameTimestampSeconds: ts) - offsetMs
         let seeked = playbackClock.consumeSeek()
@@ -585,7 +662,9 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
 
     private func renderFrame(timeMs: Int64) {
         let h = bounds.height
-        let viewport = max(0.0, h - bottomInset)
+        let visibleTop = min(max(topInset, 0.0), h)
+        let visibleBottom = min(max(h - bottomInset, visibleTop), h)
+        let viewport = max(0.0, visibleBottom - visibleTop)
         let overscan = kAppleOverscanPt + viewport * kAppleMotionBufferRatio
         let scrollOffset = CGFloat(layoutState.userScroll.value)
         let built = layoutState.isBuilt
@@ -596,9 +675,9 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         for i in 0..<lineViews.count {
             let lineView = lineViews[i]
             guard i < measuredLayouts.count else { continue }
-            let y = CGFloat(layoutState.ys[i].value) + scrollOffset
+            let y = visibleTop + CGFloat(layoutState.ys[i].value) + scrollOffset
             let lineHeight = measuredLayouts[i].totalHeight
-            let inView = built && (y < viewport + overscan) && (y + lineHeight > -overscan)
+            let inView = built && (y < visibleBottom + overscan) && (y + lineHeight > visibleTop - overscan)
 
             if !built {
                 lineView.isHidden = true
@@ -623,7 +702,7 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         }
 
         // 间奏点位置与逐帧演出
-        let dotsY = CGFloat(layoutState.dotsY.value) + scrollOffset
+        let dotsY = visibleTop + CGFloat(layoutState.dotsY.value) + scrollOffset
         let dotsSize = dotsView.bounds.size
         dotsView.layer.position = CGPoint(x: dotsSize.width * 0.5, y: dotsY + dotsSize.height * 0.5)
         dotsView.isHidden = !built || layoutState.dots == nil
@@ -675,13 +754,15 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
 
     private func hitTestLineIndex(at point: CGPoint) -> Int? {
         guard layoutState.isBuilt else { return nil }
-        let visibleBottom = max(0.0, bounds.height - bottomInset)
-        if point.y > visibleBottom { return nil }
+        let h = bounds.height
+        let visibleTop = min(max(topInset, 0.0), h)
+        let visibleBottom = min(max(h - bottomInset, visibleTop), h)
+        if point.y < visibleTop || point.y > visibleBottom { return nil }
         let scrollOffset = CGFloat(layoutState.userScroll.value)
         for i in 0..<measuredLayouts.count {
-            let y = CGFloat(layoutState.ys[i].value) + scrollOffset
-            let h = measuredLayouts[i].totalHeight
-            if point.y >= y && point.y <= y + h {
+            let y = visibleTop + CGFloat(layoutState.ys[i].value) + scrollOffset
+            let lineHeight = measuredLayouts[i].totalHeight
+            if point.y >= y && point.y <= y + lineHeight {
                 return i
             }
         }

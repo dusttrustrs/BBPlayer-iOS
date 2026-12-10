@@ -73,6 +73,7 @@ export function SplitLyricsPlayer({
 	coverAnchorRef,
 	coverHidden = false,
 	suppressEntranceAnimation = false,
+	headerTopInset = 0,
 	immersiveMode = false,
 	immersiveProgress,
 }: {
@@ -85,6 +86,7 @@ export function SplitLyricsPlayer({
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suppressEntranceAnimation?: boolean
+	headerTopInset?: number
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
 }) {
@@ -93,6 +95,24 @@ export function SplitLyricsPlayer({
 	const { colors } = useTheme()
 	const isDark = useColorScheme() === 'dark'
 	const { width, height } = useWindowDimensions()
+	const isIPad = Math.min(width, height) >= 600
+	const isPortrait = height >= width
+	const isIPadPortrait = isIPad && isPortrait
+	const isLargeIPadPortrait = isIPadPortrait && Math.min(width, height) >= 900
+	const isPhoneLandscape = !isIPad && width > height
+	const padBottomTablet = Math.max(insets.bottom, 12)
+	const padBottomPhoneLandscape = Math.max(insets.bottom, 6)
+
+	const [portraitHeaderMeasured, setPortraitHeaderMeasured] = useState<
+		number | null
+	>(null)
+	const [portraitBottomMeasured, setPortraitBottomMeasured] = useState<
+		number | null
+	>(null)
+	const portraitHeaderHeight =
+		portraitHeaderMeasured ?? (isIPadPortrait ? 104 : 84)
+	const portraitBottomHeight =
+		portraitBottomMeasured ?? (isIPadPortrait ? 236 : 206)
 
 	const currentTrack = useCurrentTrack()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
@@ -217,8 +237,8 @@ export function SplitLyricsPlayer({
 		)
 	}, [entrance, suppressEntranceAnimation])
 
-	const portraitHeaderHeightSV = useSharedValue(88)
-	const portraitBottomHeightSV = useSharedValue(210)
+	const phoneLandscapeTopHeightSV = useSharedValue(110)
+	const ipadControlsHeightSV = useSharedValue(215)
 
 	const leftAnimStyle = useAnimatedStyle(() => ({
 		opacity: 0.4 + 0.6 * entrance.value,
@@ -236,8 +256,12 @@ export function SplitLyricsPlayer({
 			opacity:
 				(0.4 + 0.6 * entrance.value) *
 				interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
-			marginTop: -p * portraitHeaderHeightSV.value,
-			transform: [{ scale: 0.96 + 0.04 * entrance.value }],
+			transform: [
+				{
+					translateY: interpolate(p, [0, 1], [0, -24], Extrapolation.CLAMP),
+				},
+				{ scale: 0.96 + 0.04 * entrance.value },
+			],
 		}
 	})
 
@@ -247,8 +271,12 @@ export function SplitLyricsPlayer({
 			opacity:
 				(0.4 + 0.6 * entrance.value) *
 				interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
-			marginBottom: -p * portraitBottomHeightSV.value,
-			transform: [{ scale: 0.96 + 0.04 * entrance.value }],
+			transform: [
+				{
+					translateY: interpolate(p, [0, 1], [0, 36], Extrapolation.CLAMP),
+				},
+				{ scale: 0.96 + 0.04 * entrance.value },
+			],
 		}
 	})
 
@@ -258,9 +286,108 @@ export function SplitLyricsPlayer({
 			opacity: interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
 			transform: [
 				{
-					translateY: interpolate(p, [0, 1], [0, 18], Extrapolation.CLAMP),
+					translateY: interpolate(p, [0, 1], [0, 24], Extrapolation.CLAMP),
 				},
 			],
+		}
+	})
+
+	const phoneLandscapeTopRowImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		const deltaY =
+			height / 2 - (headerTopInset + 4 + phoneLandscapeTopHeightSV.value / 2)
+		return {
+			transform: [
+				{
+					translateY: interpolate(p, [0, 1], [0, deltaY], Extrapolation.CLAMP),
+				},
+			],
+		}
+	}, [height, headerTopInset])
+
+	const phoneLandscapeCoverScaleStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			transform: [
+				{ scale: interpolate(p, [0, 1], [1, 1.16], Extrapolation.CLAMP) },
+			],
+		}
+	})
+
+	const phoneLandscapeActionFadeStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{ scale: interpolate(p, [0, 0.55], [1, 0.85], Extrapolation.CLAMP) },
+			],
+		}
+	})
+
+	const phoneLandscapeTextShiftStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			transform: [
+				{
+					translateY: isBilibiliVideo
+						? interpolate(p, [0, 1], [0, 23], Extrapolation.CLAMP)
+						: 0,
+				},
+				{
+					translateX: interpolate(p, [0, 1], [0, 8], Extrapolation.CLAMP),
+				},
+			],
+		}
+	}, [isBilibiliVideo])
+
+	const ipadCoverImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		const deltaY =
+			(ipadControlsHeightSV.value + padBottomTablet - headerTopInset) / 2
+		return {
+			transform: [
+				{
+					translateY: interpolate(
+						p,
+						[0, 1],
+						[0, deltaY - 8],
+						Extrapolation.CLAMP,
+					),
+				},
+				{ scale: interpolate(p, [0, 1], [1, 1.1], Extrapolation.CLAMP) },
+			],
+		}
+	}, [padBottomTablet, headerTopInset])
+
+	const ipadMetaShiftStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		const deltaY =
+			(ipadControlsHeightSV.value + padBottomTablet - headerTopInset) / 2
+		return {
+			transform: [
+				{
+					translateY: interpolate(
+						p,
+						[0, 1],
+						[0, deltaY + 12],
+						Extrapolation.CLAMP,
+					),
+				},
+			],
+		}
+	}, [padBottomTablet, headerTopInset])
+
+	const ipadInfoRowFadeStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0, 0.45], [1, 0], Extrapolation.CLAMP),
+		}
+	})
+
+	const ipadCenteredMetaStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0.35, 1], [0, 1], Extrapolation.CLAMP),
 		}
 	})
 
@@ -301,12 +428,12 @@ export function SplitLyricsPlayer({
 				await setPlayerShuffleMode(false)
 				await setPlayerRepeatMode(RepeatMode.OFF)
 				setSettings({ listPlayOrderMode: 'sequential' })
-				toast.show('顺序播放')
+				toast.showOnce('toast_shown_play_order_sequential', '顺序播放')
 			} else if (shuffleMode) {
 				await setPlayerShuffleMode(false)
 				await setPlayerRepeatMode(RepeatMode.QUEUE)
 				setSettings({ listPlayOrderMode: 'loop' })
-				toast.show('列表循环')
+				toast.showOnce('toast_shown_play_order_loop', '列表循环')
 			} else if (repeatMode === RepeatMode.QUEUE) {
 				await setPlayerShuffleMode(false)
 				await setPlayerRepeatMode(RepeatMode.TRACK)
@@ -315,7 +442,7 @@ export function SplitLyricsPlayer({
 				await setPlayerShuffleMode(true)
 				await setPlayerRepeatMode(RepeatMode.QUEUE)
 				setSettings({ listPlayOrderMode: 'shuffle' })
-				toast.show('随机播放')
+				toast.showOnce('toast_shown_play_order_shuffle', '随机播放')
 			}
 		} catch (error) {
 			toastAndLogError('切换播放模式失败', error, 'SplitPlayer.Controls')
@@ -329,12 +456,6 @@ export function SplitLyricsPlayer({
 	}, [])
 
 	if (!currentTrack) return null
-
-	const isIPad = Math.min(width, height) >= 600
-	const isPortrait = height >= width
-	const isIPadPortrait = isIPad && isPortrait
-	const isLargeIPadPortrait = isIPadPortrait && Math.min(width, height) >= 900
-	const isPhoneLandscape = !isIPad && width > height
 
 	const playModeIcon =
 		repeatMode === RepeatMode.TRACK
@@ -356,25 +477,63 @@ export function SplitLyricsPlayer({
 		? 'rgba(255, 255, 255, 0.72)'
 		: colors.onSurfaceVariant
 
-	const renderLyricsOrComments = () =>
+	const renderLyricsOrComments = ({
+		lyricsTopInset,
+		lyricsBottomInset,
+		pickerBottomOffset,
+		pickerRightOffset,
+		fallbackPaddingTop,
+		fallbackPaddingBottom,
+		fallbackPaddingHorizontal = 0,
+	}: {
+		lyricsTopInset: number
+		lyricsBottomInset: number
+		pickerBottomOffset?: number
+		pickerRightOffset?: number
+		fallbackPaddingTop: number
+		fallbackPaddingBottom: number
+		fallbackPaddingHorizontal?: number
+	}) =>
 		isCommentsOpen ? (
-			<PlayerCommentsCard
-				bvid={bvid}
-				isLandscape={true}
-			/>
+			<View
+				style={{
+					flex: 1,
+					paddingTop: fallbackPaddingTop,
+					paddingBottom: fallbackPaddingBottom,
+					paddingHorizontal: fallbackPaddingHorizontal,
+				}}
+			>
+				<PlayerCommentsCard
+					bvid={bvid}
+					isLandscape={true}
+				/>
+			</View>
 		) : (
 			<Computed>
 				{() =>
 					playbackContextStore$.context.mode.get() === 'podcast' ? (
-						<PodcastSubtitles
-							active={isFocused}
-							embedded
-						/>
+						<View
+							style={{
+								flex: 1,
+								paddingTop: fallbackPaddingTop,
+								paddingBottom: fallbackPaddingBottom,
+								paddingHorizontal: fallbackPaddingHorizontal,
+							}}
+						>
+							<PodcastSubtitles
+								active={isFocused}
+								embedded
+							/>
+						</View>
 					) : (
 						<Lyrics
 							currentIndex={1}
 							splitMode
 							externalOpenOffsetSignal={externalOpenOffsetSignal}
+							topInset={lyricsTopInset}
+							bottomInset={lyricsBottomInset}
+							sourcePickerBottomOffset={pickerBottomOffset}
+							sourcePickerRightOffset={pickerRightOffset}
 							immersiveMode={immersiveMode}
 							immersiveProgress={immersiveProgress}
 						/>
@@ -513,7 +672,7 @@ export function SplitLyricsPlayer({
 		</View>
 	)
 
-	// 竖屏分栏布局（iPhone 竖屏与 iPad 竖屏共用：顶部紧凑封面+歌曲信息，中部全宽沉浸歌词/评论，底部黄金比例操控区）
+	// 竖屏分栏布局（iPhone 竖屏与 iPad 竖屏共用：底层全屏歌词/评论，顶部和底部控件浮层在沉浸模式下平滑退场）
 	if (isPortrait) {
 		const padH = Math.max(
 			insets.left,
@@ -549,9 +708,6 @@ export function SplitLyricsPlayer({
 				<View
 					style={[
 						styles.phonePortraitRoot,
-						{
-							paddingHorizontal: padH,
-						},
 						isIPadPortrait && {
 							width: '100%',
 							maxWidth: isLargeIPadPortrait ? 780 : 680,
@@ -561,13 +717,37 @@ export function SplitLyricsPlayer({
 					testID='split-lyrics-player'
 				>
 					<Animated.View
+						style={[styles.phonePortraitLyricsBase, rightAnimStyle]}
+					>
+						{renderLyricsOrComments({
+							lyricsTopInset: headerTopInset + portraitHeaderHeight,
+							lyricsBottomInset: portraitBottomHeight,
+							pickerBottomOffset:
+								portraitBottomHeight + (isIPadPortrait ? 8 : 4),
+							pickerRightOffset: padH + (isIPadPortrait ? 4 : 0),
+							fallbackPaddingTop: headerTopInset + portraitHeaderHeight,
+							fallbackPaddingBottom: portraitBottomHeight,
+							fallbackPaddingHorizontal: padH,
+						})}
+					</Animated.View>
+
+					<Animated.View
 						pointerEvents={immersiveMode ? 'none' : 'auto'}
 						onLayout={(e) => {
-							const h = e.nativeEvent.layout.height
-							if (h > 0) portraitHeaderHeightSV.set(h)
+							const h = Math.round(e.nativeEvent.layout.height)
+							if (h > 0) {
+								setPortraitHeaderMeasured((prev) =>
+									prev !== null && Math.abs(prev - h) <= 1 ? prev : h,
+								)
+							}
 						}}
 						style={[
 							styles.phonePortraitHeader,
+							{
+								top: headerTopInset,
+								left: padH,
+								right: padH,
+							},
 							isIPadPortrait && {
 								gap: 16,
 								paddingTop: 8,
@@ -649,20 +829,22 @@ export function SplitLyricsPlayer({
 					</Animated.View>
 
 					<Animated.View
-						style={[styles.phonePortraitLyricsStage, rightAnimStyle]}
-					>
-						{renderLyricsOrComments()}
-					</Animated.View>
-
-					<Animated.View
 						pointerEvents={immersiveMode ? 'none' : 'auto'}
 						onLayout={(e) => {
-							const h = e.nativeEvent.layout.height
-							if (h > 0) portraitBottomHeightSV.set(h)
+							const h = Math.round(e.nativeEvent.layout.height)
+							if (h > 0) {
+								setPortraitBottomMeasured((prev) =>
+									prev !== null && Math.abs(prev - h) <= 1 ? prev : h,
+								)
+							}
 						}}
 						style={[
 							styles.phonePortraitBottomDeck,
-							{ paddingBottom: padBottom },
+							{
+								left: padH,
+								right: padH,
+								paddingBottom: padBottom,
+							},
 							isIPadPortrait && {
 								paddingTop: 12,
 								gap: isLargeIPadPortrait ? 14 : 10,
@@ -703,11 +885,11 @@ export function SplitLyricsPlayer({
 	if (isPhoneLandscape) {
 		const padLeft = Math.max(insets.left, 16)
 		const padRight = Math.max(insets.right, 16)
-		const padBottom = Math.max(insets.bottom, 6)
+		const padBottom = padBottomPhoneLandscape
 		const columnGap = 18
 		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
 		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.45, 286), 368)
-		const availHeight = Math.max(260, height - insets.top - 52 - padBottom)
+		const availHeight = Math.max(260, height - headerTopInset - padBottom - 8)
 		const showPhoneLandscapeHalo = enableSpectrumVisualizer
 		const baseCoverSize = Math.floor(
 			Math.min(Math.max(availHeight * 0.34, 86), 116),
@@ -725,7 +907,6 @@ export function SplitLyricsPlayer({
 						{
 							paddingLeft: padLeft,
 							paddingRight: padRight,
-							paddingBottom: padBottom,
 							gap: columnGap,
 						},
 					]}
@@ -734,18 +915,34 @@ export function SplitLyricsPlayer({
 					<Animated.View
 						style={[
 							styles.phoneLandscapeLeft,
-							{ width: leftColumnWidth },
+							{
+								width: leftColumnWidth,
+								paddingTop: headerTopInset + 4,
+								paddingBottom: padBottom + 4,
+							},
 							leftAnimStyle,
 						]}
 					>
-						<View style={styles.phoneLandscapeTopRow}>
-							<View
-								style={{
-									width: coverSlotSize,
-									height: coverSlotSize,
-									alignItems: 'center',
-									justifyContent: 'center',
-								}}
+						<Animated.View
+							onLayout={(e) => {
+								const h = e.nativeEvent.layout.height
+								if (h > 0) phoneLandscapeTopHeightSV.set(h)
+							}}
+							style={[
+								styles.phoneLandscapeTopRow,
+								phoneLandscapeTopRowImmersiveStyle,
+							]}
+						>
+							<Animated.View
+								style={[
+									{
+										width: coverSlotSize,
+										height: coverSlotSize,
+										alignItems: 'center',
+										justifyContent: 'center',
+									},
+									phoneLandscapeCoverScaleStyle,
+								]}
 							>
 								<TrackInfo
 									part='cover'
@@ -760,9 +957,14 @@ export function SplitLyricsPlayer({
 									coverRef={imageRef}
 									coverAnimatedStyle={coverSwipeStyle}
 								/>
-							</View>
+							</Animated.View>
 							<View style={styles.phoneLandscapeMetaCol}>
-								<View style={styles.infoTextCol}>
+								<Animated.View
+									style={[
+										styles.phoneLandscapeTextCol,
+										phoneLandscapeTextShiftStyle,
+									]}
+								>
 									<TouchableRipple
 										onPress={() => setIsTitleExpanded((prev) => !prev)}
 									>
@@ -798,10 +1000,17 @@ export function SplitLyricsPlayer({
 											</Text>
 										</TouchableRipple>
 									)}
-								</View>
-								{renderActionButtons(38, 20)}
+								</Animated.View>
+								{isBilibiliVideo && (
+									<Animated.View
+										pointerEvents={immersiveMode ? 'none' : 'auto'}
+										style={phoneLandscapeActionFadeStyle}
+									>
+										{renderActionButtons(38, 20)}
+									</Animated.View>
+								)}
 							</View>
-						</View>
+						</Animated.View>
 
 						<Animated.View
 							pointerEvents={immersiveMode ? 'none' : 'auto'}
@@ -825,14 +1034,19 @@ export function SplitLyricsPlayer({
 					</Animated.View>
 
 					<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
-						{renderLyricsOrComments()}
+						{renderLyricsOrComments({
+							lyricsTopInset: headerTopInset,
+							lyricsBottomInset: 0,
+							fallbackPaddingTop: headerTopInset,
+							fallbackPaddingBottom: padBottom,
+						})}
 					</Animated.View>
 				</View>
 			</Show>
 		)
 	}
 
-	// iPad 布局（完全保留原有参数与比例，不受影响）
+	// iPad 布局（完全保留原有参数与比例，沉浸模式左侧展示居中放大的封面与居中歌曲信息）
 	const isTabletWide = width >= 760
 	const isTallPortrait = height > width
 	const isCompactWidth = width < 520
@@ -845,8 +1059,8 @@ export function SplitLyricsPlayer({
 		insets.right,
 		isTabletWide ? 28 : isCompactWidth ? 10 : 16,
 	)
-	const padBottom = Math.max(insets.bottom, 12)
-	const availHeight = Math.max(300, height - insets.top - 56 - padBottom)
+	const padBottom = padBottomTablet
+	const availHeight = Math.max(300, height - headerTopInset - padBottom)
 
 	const leftRatio = isTabletWide
 		? isTallPortrait
@@ -895,13 +1109,14 @@ export function SplitLyricsPlayer({
 			]}
 		>
 			{/* 左上方：圆形歌曲封面（兼容频谱光环与唱片旋转） */}
-			<View
+			<Animated.View
 				style={[
 					styles.coverWrapper,
 					isTallPortrait && { flex: 0 },
 					{
 						minHeight: coverSize + (isCompactWidth ? 12 : 24),
 					},
+					ipadCoverImmersiveStyle,
 				]}
 			>
 				<TrackInfo
@@ -917,20 +1132,68 @@ export function SplitLyricsPlayer({
 					coverRef={imageRef}
 					coverAnimatedStyle={coverSwipeStyle}
 				/>
-			</View>
+			</Animated.View>
 
 			{/* 左下方：歌曲信息 + 进度条 + 播放控制 + App 独立音量控制条 */}
 			<View style={styles.controlsCluster}>
 				{/* 标题、歌手与操作圆钮 */}
-				<View style={styles.infoRow}>
-					<View style={styles.infoTextCol}>
+				<Animated.View style={[styles.ipadMetaContainer, ipadMetaShiftStyle]}>
+					<Animated.View
+						pointerEvents={immersiveMode ? 'none' : 'auto'}
+						style={[styles.infoRow, ipadInfoRowFadeStyle]}
+					>
+						<View style={styles.infoTextCol}>
+							<TouchableRipple
+								onPress={() => setIsTitleExpanded((prev) => !prev)}
+							>
+								<Text
+									variant={isCompactWidth ? 'titleMedium' : 'titleLarge'}
+									style={styles.trackTitle}
+									numberOfLines={isTitleExpanded ? undefined : 1}
+									ellipsizeMode='tail'
+								>
+									{currentTrack.title}
+								</Text>
+							</TouchableRipple>
+							{currentTrack.artist?.name && (
+								<TouchableRipple
+									onPress={() =>
+										currentTrack.artist?.remoteId
+											? router.navigate({
+													pathname: '/playlist/remote/uploader/[mid]',
+													params: { mid: currentTrack.artist.remoteId },
+												})
+											: void 0
+									}
+								>
+									<Text
+										variant={isCompactWidth ? 'bodySmall' : 'bodyMedium'}
+										style={{ color: colors.onSurfaceVariant }}
+										numberOfLines={1}
+									>
+										{currentTrack.artist.name}
+									</Text>
+								</TouchableRipple>
+							)}
+						</View>
+
+						{renderActionButtons(
+							isCompactWidth ? 34 : 38,
+							isCompactWidth ? 18 : 20,
+						)}
+					</Animated.View>
+
+					<Animated.View
+						pointerEvents={immersiveMode ? 'auto' : 'none'}
+						style={[styles.ipadCenteredMetaOverlay, ipadCenteredMetaStyle]}
+					>
 						<TouchableRipple
 							onPress={() => setIsTitleExpanded((prev) => !prev)}
 						>
 							<Text
-								variant={isCompactWidth ? 'titleMedium' : 'titleLarge'}
-								style={styles.trackTitle}
-								numberOfLines={isTitleExpanded ? undefined : 1}
+								variant={isCompactWidth ? 'titleLarge' : 'headlineSmall'}
+								style={[styles.trackTitle, styles.centeredMetaText]}
+								numberOfLines={isTitleExpanded ? undefined : 2}
 								ellipsizeMode='tail'
 							>
 								{currentTrack.title}
@@ -948,24 +1211,26 @@ export function SplitLyricsPlayer({
 								}
 							>
 								<Text
-									variant={isCompactWidth ? 'bodySmall' : 'bodyMedium'}
-									style={{ color: colors.onSurfaceVariant }}
+									variant={isCompactWidth ? 'bodyMedium' : 'bodyLarge'}
+									style={[
+										{ color: colors.onSurfaceVariant },
+										styles.centeredMetaText,
+									]}
 									numberOfLines={1}
 								>
 									{currentTrack.artist.name}
 								</Text>
 							</TouchableRipple>
 						)}
-					</View>
-
-					{renderActionButtons(
-						isCompactWidth ? 34 : 38,
-						isCompactWidth ? 18 : 20,
-					)}
-				</View>
+					</Animated.View>
+				</Animated.View>
 
 				<Animated.View
 					pointerEvents={immersiveMode ? 'none' : 'auto'}
+					onLayout={(e) => {
+						const h = e.nativeEvent.layout.height
+						if (h > 0) ipadControlsHeightSV.set(h)
+					}}
 					style={[styles.controlsImmersiveWrap, controlsImmersiveStyle]}
 				>
 					{/* 进度条 */}
@@ -1000,7 +1265,6 @@ export function SplitLyricsPlayer({
 					{
 						paddingLeft: padLeft,
 						paddingRight: padRight,
-						paddingBottom: padBottom,
 						gap: isTabletWide ? 24 : isCompactWidth ? 8 : 16,
 					},
 				]}
@@ -1008,13 +1272,22 @@ export function SplitLyricsPlayer({
 			>
 				{/* 左侧：圆形封面 + 控制区 + App 独立音量条 */}
 				<Animated.View
-					style={[styles.leftColumn, { width: leftColumnWidth }, leftAnimStyle]}
+					style={[
+						styles.leftColumn,
+						{
+							width: leftColumnWidth,
+							paddingTop: headerTopInset,
+							paddingBottom: padBottom,
+						},
+						leftAnimStyle,
+					]}
 				>
 					{needsVerticalScroll ? (
 						<ScrollView
 							style={styles.flex}
 							contentContainerStyle={styles.scrollLeftContent}
 							showsVerticalScrollIndicator={false}
+							scrollEnabled={!immersiveMode}
 						>
 							{leftColumnContent}
 						</ScrollView>
@@ -1025,7 +1298,12 @@ export function SplitLyricsPlayer({
 
 				{/* 右侧：常驻歌词界面 + 右下角圆形歌词源切换按钮（开启评论时展示评论卡片） */}
 				<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
-					{renderLyricsOrComments()}
+					{renderLyricsOrComments({
+						lyricsTopInset: headerTopInset,
+						lyricsBottomInset: 0,
+						fallbackPaddingTop: headerTopInset,
+						fallbackPaddingBottom: padBottom,
+					})}
 				</Animated.View>
 			</View>
 		</Show>
@@ -1040,10 +1318,12 @@ const styles = StyleSheet.create({
 		flex: 1,
 		flexDirection: 'row',
 		alignItems: 'stretch',
+		overflow: 'visible',
 	},
 	leftColumn: {
 		alignSelf: 'stretch',
 		justifyContent: 'center',
+		overflow: 'visible',
 		zIndex: 2,
 	},
 	scrollLeftContent: {
@@ -1057,6 +1337,7 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		paddingTop: 6,
 		paddingBottom: 6,
+		overflow: 'visible',
 	},
 	coverWrapper: {
 		flex: 1,
@@ -1068,6 +1349,23 @@ const styles = StyleSheet.create({
 	controlsCluster: {
 		width: '100%',
 		gap: 12,
+		overflow: 'visible',
+	},
+	ipadMetaContainer: {
+		position: 'relative',
+		width: '100%',
+		justifyContent: 'center',
+	},
+	ipadCenteredMetaOverlay: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		alignItems: 'center',
+		gap: 4,
+	},
+	centeredMetaText: {
+		textAlign: 'center',
 	},
 	controlsImmersiveWrap: {
 		width: '100%',
@@ -1129,31 +1427,35 @@ const styles = StyleSheet.create({
 	},
 	phonePortraitRoot: {
 		flex: 1,
-		flexDirection: 'column',
-		alignItems: 'stretch',
+		position: 'relative',
 		overflow: 'hidden',
 	},
+	phonePortraitLyricsBase: {
+		position: 'absolute',
+		top: 0,
+		right: 0,
+		bottom: 0,
+		left: 0,
+	},
 	phonePortraitHeader: {
+		position: 'absolute',
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 12,
 		paddingTop: 4,
 		paddingBottom: 10,
-		zIndex: 2,
+		zIndex: 10,
 	},
 	phonePortraitInfoCol: {
 		flex: 1,
 		gap: 2,
 	},
-	phonePortraitLyricsStage: {
-		flex: 1,
-		position: 'relative',
-		minHeight: 160,
-	},
 	phonePortraitBottomDeck: {
-		width: '100%',
+		position: 'absolute',
+		bottom: 0,
 		paddingTop: 8,
 		gap: 8,
+		zIndex: 10,
 	},
 	phoneVolumeSection: {
 		width: '100%',
@@ -1162,19 +1464,23 @@ const styles = StyleSheet.create({
 	phoneLandscapeLeft: {
 		alignSelf: 'stretch',
 		justifyContent: 'space-between',
-		paddingVertical: 4,
 		gap: 8,
+		overflow: 'visible',
 		zIndex: 2,
 	},
 	phoneLandscapeTopRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 14,
+		overflow: 'visible',
 	},
 	phoneLandscapeMetaCol: {
 		flex: 1,
 		gap: 8,
 		justifyContent: 'center',
+	},
+	phoneLandscapeTextCol: {
+		gap: 4,
 	},
 	phoneLandscapeTitleText: {
 		fontSize: 19,

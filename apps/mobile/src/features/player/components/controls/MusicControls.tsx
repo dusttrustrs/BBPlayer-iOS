@@ -1,7 +1,8 @@
 import { RepeatMode } from '@bbplayer/orpheus'
 import { useRouter } from 'expo-router'
-import { useWindowDimensions, View } from 'react-native'
-import { useTheme } from 'react-native-paper'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Icon, useTheme } from 'react-native-paper'
+import Svg, { Line } from 'react-native-svg'
 
 import IconButton from '@/components/common/IconButton'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -34,10 +35,70 @@ const LIST_ORDER_LABEL: Record<ListPlayOrderMode, string> = {
 	loop: '列表循环',
 }
 
+const LIST_ORDER_TOAST_KEY = {
+	sequential: 'toast_shown_play_order_sequential',
+	shuffle: 'toast_shown_play_order_shuffle',
+	loop: 'toast_shown_play_order_loop',
+} as const
+
 const LIST_ORDER_ICON: Record<ListPlayOrderMode, string> = {
 	sequential: 'playlist-play',
 	shuffle: 'shuffle-variant',
 	loop: 'repeat',
+}
+
+function SingleRepeatIcon({
+	active,
+	size,
+	color,
+}: {
+	active: boolean
+	size: number
+	color: string
+}) {
+	if (active) {
+		return (
+			<Icon
+				source='repeat-once'
+				size={size}
+				color={color}
+			/>
+		)
+	}
+
+	return (
+		<View
+			style={{
+				width: size,
+				height: size,
+				alignItems: 'center',
+				justifyContent: 'center',
+			}}
+		>
+			<Icon
+				source='repeat-once'
+				size={size}
+				color={color}
+			/>
+			<Svg
+				width={size}
+				height={size}
+				viewBox='0 0 24 24'
+				style={StyleSheet.absoluteFill}
+				pointerEvents='none'
+			>
+				<Line
+					x1={3.5}
+					y1={3.5}
+					x2={20.5}
+					y2={20.5}
+					stroke={color}
+					strokeWidth={2}
+					strokeLinecap='round'
+				/>
+			</Svg>
+		</View>
+	)
 }
 
 export function MusicControls({
@@ -79,7 +140,10 @@ export function MusicControls({
 				)
 			}
 			setSettings({ listPlayOrderMode: nextOrder })
-			toast.show(LIST_ORDER_LABEL[nextOrder])
+			toast.showOnce(
+				LIST_ORDER_TOAST_KEY[nextOrder],
+				LIST_ORDER_LABEL[nextOrder],
+			)
 		} catch (error) {
 			toastAndLogError('修改播放顺序失败', error, 'Player.Controls')
 			return
@@ -138,11 +202,19 @@ export function MusicControls({
 					testID='player-mode-order'
 				/>
 				<IconButton
-					icon='repeat-once'
+					icon={({ size, color }) => (
+						<SingleRepeatIcon
+							active={isSingleRepeat}
+							size={size}
+							color={color}
+						/>
+					)}
 					size={secondaryIconSize}
 					iconColor={isSingleRepeat ? colors.primary : colors.onSurfaceVariant}
 					onPress={() => void handleToggleSingleRepeat()}
-					accessibilityLabel='单曲循环'
+					accessibilityLabel={
+						isSingleRepeat ? '单曲循环（已开启）' : '单曲循环（已关闭）'
+					}
 					testID='player-mode-repeat-track'
 				/>
 				<IconButton

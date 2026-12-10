@@ -185,6 +185,10 @@ public class BBPlayerLyricsViewModule: Module {
                 view.setFadeBottom(value ?? 60.0)
             }
 
+            Prop("topInset") { (view: AppleLyricsView, value: Double?) in
+                view.setTopInset(value ?? 0.0)
+            }
+
             Prop("bottomInset") { (view: AppleLyricsView, value: Double?) in
                 view.setBottomInset(value ?? 0.0)
             }
