@@ -154,3 +154,37 @@ index 5eaa6069324f5a0be08e5adfc24ed5f877929465..6074be4d1cd0288e16f1be9011da0bed
          }
        }
      }
+diff --git a/ios/PagerView.swift b/ios/PagerView.swift
+index 5d90f7f..01e0b05 100644
+--- a/ios/PagerView.swift
++++ b/ios/PagerView.swift
+@@ -44,6 +44,7 @@ struct PagerView: View {
+         collectionView.keyboardDismissMode = props.keyboardDismissMode
+         collectionView.showsVerticalScrollIndicator = false
+         collectionView.showsHorizontalScrollIndicator = false
++        collectionView.contentInsetAdjustmentBehavior = .never
+ 
+         if scrollDelegate.originalDelegate == nil {
+           scrollDelegate.originalDelegate = collectionView.delegate
+@@ -54,6 +55,7 @@ struct PagerView: View {
+         }
+       }
+     }
++    .ignoresSafeArea()
+     .onAppear {
+       // Apply initial prop values that .onChange won't catch
+       // (.onChange only fires on changes, not on initial values)
+diff --git a/ios/PagerViewProvider.swift b/ios/PagerViewProvider.swift
+index aa9c374..6283609 100644
+--- a/ios/PagerViewProvider.swift
++++ b/ios/PagerViewProvider.swift
+@@ -226,6 +226,9 @@ import UIKit
+       rootView: PagerView(props: props, delegate: delegate)
+     )
+     self.hostingController = hostingController
++    if #available(iOS 16.4, *) {
++      hostingController.safeAreaRegions = []
++    }
+ 
+     parentViewController.addChild(hostingController)
+     hostingController.view.backgroundColor = .clear

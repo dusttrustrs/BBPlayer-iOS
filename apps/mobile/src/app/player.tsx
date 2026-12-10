@@ -7,7 +7,14 @@ import { useImage } from 'expo-image'
 import { useObserve } from 'expo-observe'
 import { router, useIsFocused } from 'expo-router'
 import * as ScreenOrientation from 'expo-screen-orientation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
 import {
 	AppState,
 	Platform,
@@ -604,15 +611,20 @@ export default function PlayerPage() {
 	const finishLayoutTransition = useCallback(
 		(toMode: 'normal' | 'split') => {
 			setSettings({ enableSplitPlayerLayout: toMode === 'split' })
-			transitionDirSV.set(0)
-			transitionProgress.set(0)
 			setTransition(null)
 			requestAnimationFrame(() => {
 				suppressSplitEntranceRef.current = false
 			})
 		},
-		[setSettings, transitionDirSV, transitionProgress],
+		[setSettings],
 	)
+
+	useLayoutEffect(() => {
+		if (transition === null) {
+			transitionDirSV.set(0)
+			transitionProgress.set(0)
+		}
+	}, [transition, transitionDirSV, transitionProgress])
 
 	const handleLongPressCover = useCallback(async () => {
 		if (
@@ -667,14 +679,14 @@ export default function PlayerPage() {
 		transitionDirSV,
 	])
 
+	// Phase 2: 挂载目标布局并测量目标封面矩形（最多重试 6 帧以兜底冷挂载）
 	useEffect(() => {
 		if (!transition || transition.toRect) return
 		let cancelled = false
-		let raf1 = 0
-		let raf2 = 0
+		let rafId = 0
 
-		raf1 = requestAnimationFrame(() => {
-			raf2 = requestAnimationFrame(() => {
+		const attemptMeasure = (attemptsLeft: number) => {
+			rafId = requestAnimationFrame(() => {
 				if (cancelled) return
 				void measureCoverRelativeToStage(
 					transition.to === 'split' ? splitCoverRef : normalCoverRef,
@@ -682,39 +694,53 @@ export default function PlayerPage() {
 				).then((toRect) => {
 					if (cancelled) return
 					if (!toRect) {
-						finishLayoutTransition(transition.to)
+						if (attemptsLeft > 0) {
+							attemptMeasure(attemptsLeft - 1)
+						} else {
+							finishLayoutTransition(transition.to)
+						}
 						return
 					}
-					const targetTo = transition.to
 					setTransition((prev) =>
 						prev && !prev.toRect ? { ...prev, toRect } : prev,
 					)
-					transitionProgress.set(
-						withTiming(
-							1,
-							{ duration: 420, easing: Easing.inOut(Easing.cubic) },
-							(finished) => {
-								if (finished) {
-									scheduleOnRN(finishLayoutTransition, targetTo)
-								}
-							},
-						),
-					)
 				})
 			})
+		}
+
+		rafId = requestAnimationFrame(() => {
+			if (cancelled) return
+			attemptMeasure(6)
 		})
 
 		return () => {
 			cancelled = true
-			cancelAnimationFrame(raf1)
-			cancelAnimationFrame(raf2)
+			cancelAnimationFrame(rafId)
 		}
-	}, [
-		transition,
-		measureCoverRelativeToStage,
-		finishLayoutTransition,
-		transitionProgress,
-	])
+	}, [transition, measureCoverRelativeToStage, finishLayoutTransition])
+
+	// Phase 3: 等待遮罩层在 t=0 提交完成并避开首帧布局尖峰后再启动飞跃插值
+	useEffect(() => {
+		if (!transition?.toRect) return
+		const targetTo = transition.to
+		const rafId = requestAnimationFrame(() => {
+			transitionProgress.set(
+				withTiming(
+					1,
+					{ duration: 380, easing: Easing.bezier(0.25, 0.9, 0.25, 1) },
+					(finished) => {
+						if (finished) {
+							scheduleOnRN(finishLayoutTransition, targetTo)
+						}
+					},
+				),
+			)
+		})
+
+		return () => {
+			cancelAnimationFrame(rafId)
+		}
+	}, [transition, transitionProgress, finishLayoutTransition])
 
 	useEffect(() => {
 		if (!transition) return
@@ -722,7 +748,7 @@ export default function PlayerPage() {
 		const safetyTimer = setTimeout(() => {
 			cancelAnimation(transitionProgress)
 			finishLayoutTransition(targetTo)
-		}, 900)
+		}, 1200)
 		return () => clearTimeout(safetyTimer)
 	}, [transition, transitionProgress, finishLayoutTransition])
 
@@ -826,7 +852,7 @@ export default function PlayerPage() {
 						palette={palette}
 						fallbackColor={colors.background}
 						colorScheme={colorScheme === 'light' ? 'light' : 'dark'}
-						paused={!isFocused || !isPlaying}
+						paused={!isFocused || !isPlaying || transition !== null}
 					/>
 				)}
 				<Canvas
@@ -898,6 +924,8 @@ export default function PlayerPage() {
 												coverHidden={coverHidden}
 												immersiveMode={isImmersiveActive}
 												immersiveProgress={immersiveProgress}
+												suppressEntranceAnimation={transition !== null}
+												suspendVisuals={transition !== null}
 											/>
 										</View>
 									) : (
@@ -936,6 +964,7 @@ export default function PlayerPage() {
 															onLongPressCover={longPressCoverHandler}
 															coverAnchorRef={normalCoverRef}
 															coverHidden={coverHidden}
+															suspendVisuals={transition !== null}
 														/>
 													</View>,
 													<View
@@ -993,6 +1022,7 @@ export default function PlayerPage() {
 										headerTopInset={headerTotalTop}
 										immersiveMode={isImmersiveActive}
 										immersiveProgress={immersiveProgress}
+										suspendVisuals={transition !== null}
 									/>
 								</Animated.View>
 							)}

@@ -5,6 +5,7 @@
 			"react-native-reanimated",
 			"react-native-worklets",
 			"react-native-pager-view"
-		]
+		],
+		"ios": ["react-native-pager-view"]
 	}
 }

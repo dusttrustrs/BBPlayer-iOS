@@ -41,6 +41,8 @@ export interface AppStorageSchema {
 	toast_shown_play_order_sequential: boolean
 	toast_shown_play_order_shuffle: boolean
 	toast_shown_play_order_loop: boolean
+	toast_shown_play_order_repeat_track: boolean
+	toast_shown_play_order_repeat_track_off: boolean
 	toast_shown_thumb_up: boolean
 }
 

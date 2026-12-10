@@ -163,7 +163,7 @@ export function MusicControls({
 			if (!isSingleRepeat) {
 				setSettings({ listPlayOrderMode: effectiveListOrder })
 				await setPlayerRepeatMode(RepeatMode.TRACK)
-				toast.show('单曲循环')
+				toast.showOnce('toast_shown_play_order_repeat_track', '单曲循环')
 				void analyticsService.logPlayerAction('repeat', {
 					mode: RepeatMode.TRACK,
 				})
@@ -173,7 +173,10 @@ export function MusicControls({
 				const restoredRepeatMode =
 					targetOrder === 'sequential' ? RepeatMode.OFF : RepeatMode.QUEUE
 				await setPlayerRepeatMode(restoredRepeatMode)
-				toast.show(`已关闭单曲循环（${LIST_ORDER_LABEL[targetOrder]}）`)
+				toast.showOnce(
+					'toast_shown_play_order_repeat_track_off',
+					`已关闭单曲循环（${LIST_ORDER_LABEL[targetOrder]}）`,
+				)
 				void analyticsService.logPlayerAction('repeat', {
 					mode: restoredRepeatMode,
 				})
