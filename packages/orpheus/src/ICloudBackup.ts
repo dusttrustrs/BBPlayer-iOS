@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo'
+import { requireOptionalNativeModule } from 'expo-modules-core'
 import { Platform } from 'react-native'
 
 export interface ICloudBackupStatus {
@@ -18,11 +18,14 @@ export interface ICloudBackupEntry {
 export interface ICloudPickFolderResult {
 	selected: boolean
 	directoryName?: string | null
+	mode?: 'folder' | 'container'
+	available?: boolean
 }
 
 interface ICloudBackupNativeModuleShape {
 	getICloudBackupStatus?: () => Promise<ICloudBackupStatus>
 	pickICloudBackupFolder?: () => Promise<ICloudPickFolderResult>
+	setICloudBackupFolderUri?: (uri: string) => Promise<ICloudPickFolderResult>
 	clearICloudBackupFolder?: () => boolean
 	listICloudBackups?: () => Promise<ICloudBackupEntry[]>
 	uploadBackupToICloud?: (
@@ -35,13 +38,30 @@ interface ICloudBackupNativeModuleShape {
 
 function getNativeModule(): ICloudBackupNativeModuleShape | null {
 	if (Platform.OS !== 'ios') return null
-	try {
-		return requireNativeModule<ICloudBackupNativeModuleShape>(
+	const orpheusMod =
+		requireOptionalNativeModule<ICloudBackupNativeModuleShape>('Orpheus')
+	if (typeof orpheusMod?.pickICloudBackupFolder === 'function') {
+		return orpheusMod
+	}
+	const lyricsMod =
+		requireOptionalNativeModule<ICloudBackupNativeModuleShape>(
 			'BBPlayerLyricsView',
 		)
-	} catch {
-		return null
+	if (typeof lyricsMod?.pickICloudBackupFolder === 'function') {
+		return lyricsMod
 	}
+	return null
+}
+
+function getUnsupportedDiagnostics(): string {
+	if (Platform.OS !== 'ios') return `platform=${Platform.OS}`
+	const orpheusMod =
+		requireOptionalNativeModule<ICloudBackupNativeModuleShape>('Orpheus')
+	const lyricsMod =
+		requireOptionalNativeModule<ICloudBackupNativeModuleShape>(
+			'BBPlayerLyricsView',
+		)
+	return `Orpheus=${orpheusMod ? typeof orpheusMod.pickICloudBackupFolder : 'missing'}, BBPlayerLyricsView=${lyricsMod ? typeof lyricsMod.pickICloudBackupFolder : 'missing'}`
 }
 
 export async function getICloudBackupStatus(): Promise<ICloudBackupStatus> {
@@ -60,9 +80,23 @@ export async function getICloudBackupStatus(): Promise<ICloudBackupStatus> {
 export async function pickICloudBackupFolder(): Promise<ICloudPickFolderResult> {
 	const mod = getNativeModule()
 	if (typeof mod?.pickICloudBackupFolder !== 'function') {
-		throw new Error('当前环境不支持 iCloud 目录选择')
+		throw new Error(
+			`当前环境不支持 iCloud 目录选择（${getUnsupportedDiagnostics()}）`,
+		)
 	}
 	return await mod.pickICloudBackupFolder()
+}
+
+export async function setICloudBackupFolderUri(
+	uri: string,
+): Promise<ICloudPickFolderResult> {
+	const mod = getNativeModule()
+	if (typeof mod?.setICloudBackupFolderUri !== 'function') {
+		throw new Error(
+			`当前环境不支持设置 iCloud 目录（${getUnsupportedDiagnostics()}）`,
+		)
+	}
+	return await mod.setICloudBackupFolderUri(uri)
 }
 
 export function clearICloudBackupFolder(): boolean {

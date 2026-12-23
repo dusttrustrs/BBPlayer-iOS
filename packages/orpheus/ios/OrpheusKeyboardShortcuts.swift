@@ -267,7 +267,6 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
 
         if action == "navigateBack"
             || action == "togglePlayer"
-            || action == "toggleQueueGlobal"
             || action == "toggleMute"
             || action == "volumeDown"
             || action == "volumeUp" {
@@ -333,7 +332,6 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("返回上一级", "`", [], "navigateBack"),
             ("返回上一级", "·", [], "navigateBack"),
             ("打开 / 关闭播放器", "m", [], "togglePlayer"),
-            ("打开 / 关闭待播列表", "n", [], "toggleQueueGlobal"),
             ("静音 / 取消静音", "0", [], "toggleMute"),
             ("降低应用音量", "-", [], "volumeDown"),
             ("增大应用音量", "=", [], "volumeUp"),
@@ -403,6 +401,8 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("下载歌曲", "d", .alternate, "downloadTrack"),
             ("调整倍速", "t", [], "playbackSpeed"),
             ("调整时间轴偏移", "y", [], "lyricsOffset"),
+            ("切换播放器样式", "n", [], "togglePlayerLayout"),
+            ("开关沉浸式模式", "b", [], "toggleImmersive"),
         ])
 
         cachedPlayerCommands = commands

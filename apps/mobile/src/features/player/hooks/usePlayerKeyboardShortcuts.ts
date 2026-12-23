@@ -32,6 +32,8 @@ interface UsePlayerKeyboardShortcutsOptions {
 	onRequestTrackSwitch: (direction: 'prev' | 'next') => void
 	onThumbUpBurst: () => void
 	onToggleLyricsOffset: () => void
+	onTogglePlayerLayout: () => void
+	onToggleImmersive: () => void
 }
 
 const MUSIC_SEEK_STEP_SECONDS = 5
@@ -43,6 +45,8 @@ export function usePlayerKeyboardShortcuts({
 	onRequestTrackSwitch,
 	onThumbUpBurst,
 	onToggleLyricsOffset,
+	onTogglePlayerLayout,
+	onToggleImmersive,
 }: UsePlayerKeyboardShortcutsOptions) {
 	const currentTrack = useCurrentTrack()
 	const isPlaying = useIsPlaying()
@@ -63,6 +67,8 @@ export function usePlayerKeyboardShortcuts({
 		onRequestTrackSwitch,
 		onThumbUpBurst,
 		onToggleLyricsOffset,
+		onTogglePlayerLayout,
+		onToggleImmersive,
 	})
 	useEffect(() => {
 		latestRef.current = {
@@ -74,6 +80,8 @@ export function usePlayerKeyboardShortcuts({
 			onRequestTrackSwitch,
 			onThumbUpBurst,
 			onToggleLyricsOffset,
+			onTogglePlayerLayout,
+			onToggleImmersive,
 		}
 	})
 
@@ -366,6 +374,18 @@ export function usePlayerKeyboardShortcuts({
 					}
 					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 					state.onToggleLyricsOffset()
+					return
+				}
+
+				case 'togglePlayerLayout': {
+					if (!track || !allowAction('togglePlayerLayout', 420)) return
+					state.onTogglePlayerLayout()
+					return
+				}
+
+				case 'toggleImmersive': {
+					if (!track || !allowAction('toggleImmersive', 220)) return
+					state.onToggleImmersive()
 					return
 				}
 			}

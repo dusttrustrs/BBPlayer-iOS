@@ -81,6 +81,7 @@ import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
 import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 import log, { reportErrorToSentry } from '@/utils/log'
+import toast from '@/utils/toast'
 
 const AnimatedPagerView = createAnimatedComponent(PagerView)
 
@@ -426,18 +427,6 @@ export default function PlayerPage() {
 		setExternalOpenOffsetSignal((count) => count + 1)
 	}, [enableSplitPlayerLayout, index, jumpTo])
 
-	usePlayerKeyboardShortcuts({
-		enabled:
-			isFocused &&
-			isForeground &&
-			!menuVisible &&
-			modalsCount === 0 &&
-			transition === null,
-		onRequestTrackSwitch: handleKeyboardTrackSwitch,
-		onThumbUpBurst: handleKeyboardThumbUpBurst,
-		onToggleLyricsOffset: handleKeyboardToggleLyricsOffset,
-	})
-
 	useEffect(() => {
 		if (!loadedCoverUrl) return
 
@@ -643,12 +632,8 @@ export default function PlayerPage() {
 		}
 	}, [transition, transitionDirSV, transitionProgress])
 
-	const handleLongPressCover = useCallback(async () => {
-		if (
-			!enableLongPressCoverSwitchLayout ||
-			transition !== null ||
-			!currentTrack
-		) {
+	const triggerTogglePlayerLayout = useCallback(async () => {
+		if (transition !== null || !currentTrack) {
 			return
 		}
 		setExternalTrackSwitchSignal(null)
@@ -664,6 +649,11 @@ export default function PlayerPage() {
 		const toMode: 'normal' | 'split' = enableSplitPlayerLayout
 			? 'normal'
 			: 'split'
+
+		if (fromMode === 'normal' && !isLandscape && indexRef.current !== 0) {
+			finishLayoutTransition(toMode)
+			return
+		}
 
 		if (toMode === 'split') {
 			suppressSplitEntranceRef.current = true
@@ -687,15 +677,22 @@ export default function PlayerPage() {
 			toRect: null,
 		})
 	}, [
-		enableLongPressCoverSwitchLayout,
 		transition,
 		currentTrack,
 		enableSplitPlayerLayout,
+		isLandscape,
 		measureCoverRelativeToStage,
 		finishLayoutTransition,
 		transitionProgress,
 		transitionDirSV,
 	])
+
+	const handleLongPressCover = useCallback(async () => {
+		if (!enableLongPressCoverSwitchLayout) {
+			return
+		}
+		await triggerTogglePlayerLayout()
+	}, [enableLongPressCoverSwitchLayout, triggerTogglePlayerLayout])
 
 	// Phase 2: 挂载目标布局并测量目标封面矩形（最多重试 6 帧以兜底冷挂载）
 	useEffect(() => {
@@ -888,6 +885,57 @@ export default function PlayerPage() {
 		}
 		setIsImmersiveActive((prev) => !prev)
 	}, [canUseImmersive, isImmersiveActive])
+
+	const handleKeyboardTogglePlayerLayout = useCallback(() => {
+		void triggerTogglePlayerLayout()
+	}, [triggerTogglePlayerLayout])
+
+	const handleKeyboardToggleImmersive = useCallback(() => {
+		if (
+			!effectiveSplitMode &&
+			playbackContextStore$.context.mode.peek() === 'podcast'
+		) {
+			toast.show('播客模式不支持沉浸式播放')
+			return
+		}
+		if (canUseImmersive) {
+			handleToggleImmersive()
+			return
+		}
+		if (!enableImmersivePlayback) {
+			setSettings({ enableImmersivePlayback: true })
+		}
+		if (!effectiveSplitMode && indexRef.current !== 1) {
+			jumpTo('lyrics')
+		}
+		manualImmersiveOverrideRef.current = true
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+		setIsImmersiveActive(true)
+	}, [
+		effectiveSplitMode,
+		canUseImmersive,
+		handleToggleImmersive,
+		enableImmersivePlayback,
+		setSettings,
+		jumpTo,
+	])
+
+	usePlayerKeyboardShortcuts({
+		enabled:
+			isFocused &&
+			isForeground &&
+			!menuVisible &&
+			modalsCount === 0 &&
+			transition === null,
+		onRequestTrackSwitch: handleKeyboardTrackSwitch,
+		onThumbUpBurst: handleKeyboardThumbUpBurst,
+		onToggleLyricsOffset: handleKeyboardToggleLyricsOffset,
+		onTogglePlayerLayout: handleKeyboardTogglePlayerLayout,
+		onToggleImmersive: handleKeyboardToggleImmersive,
+	})
 
 	const shortSide = Math.min(width, height)
 	const headerTotalTop = insets.top + getPlayerHeaderHeight(shortSide)

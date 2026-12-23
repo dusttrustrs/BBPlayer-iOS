@@ -25,6 +25,7 @@ export {
 	getICloudBackupStatus,
 	listICloudBackups,
 	pickICloudBackupFolder,
+	setICloudBackupFolderUri,
 	uploadBackupToICloud,
 	type ICloudBackupEntry,
 	type ICloudBackupStatus,
