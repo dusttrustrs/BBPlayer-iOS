@@ -804,6 +804,89 @@ public class ExpoOrpheusModule: Module {
         }
     }
 
+    AsyncFunction("getICloudBackupStatus") { (promise: Promise) in
+        OrpheusICloudBackupManager.shared.getStatus { status in
+            promise.resolve(status)
+        }
+    }
+
+    AsyncFunction("pickICloudBackupFolder") { (promise: Promise) in
+        let presenter = self.appContext?.utilities?.currentViewController()
+        OrpheusICloudBackupManager.shared.pickFolder(
+            from: presenter,
+            completion: { result in
+                promise.resolve(result)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }.runOnQueue(.main)
+
+    AsyncFunction("setICloudBackupFolderUri") { (uri: String, promise: Promise) in
+        OrpheusICloudBackupManager.shared.setFolderUri(
+            uri,
+            completion: { result in
+                promise.resolve(result)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
+    Function("clearICloudBackupFolder") { () -> Bool in
+        return OrpheusICloudBackupManager.shared.clearFolder()
+    }
+
+    AsyncFunction("listICloudBackups") { (promise: Promise) in
+        OrpheusICloudBackupManager.shared.listBackups(
+            completion: { entries in
+                promise.resolve(entries)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
+    AsyncFunction("uploadBackupToICloud") { (localFileUri: String, fileName: String, promise: Promise) in
+        OrpheusICloudBackupManager.shared.uploadBackup(
+            localFileUri: localFileUri,
+            fileName: fileName,
+            completion: { entry in
+                promise.resolve(entry)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
+    AsyncFunction("downloadICloudBackupToCache") { (fileName: String, promise: Promise) in
+        OrpheusICloudBackupManager.shared.downloadBackupToCache(
+            fileName: fileName,
+            completion: { uri in
+                promise.resolve(uri)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
+    AsyncFunction("deleteICloudBackup") { (fileName: String, promise: Promise) in
+        OrpheusICloudBackupManager.shared.deleteBackup(
+            fileName: fileName,
+            completion: { deleted in
+                promise.resolve(deleted)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
     AsyncFunction("debugTriggerError") {
         throw NSError(domain: "Orpheus", code: 1, userInfo: [NSLocalizedDescriptionKey: "Platform not supported"])
     }

@@ -40,6 +40,7 @@ import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import { markPerfInteractive } from '@/lib/performance'
 import { toastAndLogError } from '@/utils/error-handling'
+import * as Haptics from '@/utils/haptics'
 import { mmkv } from '@/utils/mmkv-instance'
 import {
 	matchSearchStrategies,
@@ -214,23 +215,9 @@ function SearchPageContent() {
 
 	const handleRemoveHistoryItem = useCallback(
 		(id: string) => {
-			const item = searchHistory?.find((h) => h.id === id)
-			if (!item) return
-			alert(
-				'删除搜索历史？',
-				`确定要删除「${item.text}」吗？`,
-				[
-					{ text: '取消' },
-					{
-						text: '确定',
-						onPress: () => {
-							const newHistory = searchHistory?.filter((h) => h.id !== id)
-							setSearchHistory(newHistory)
-						},
-					},
-				],
-				{ cancelable: true },
-			)
+			if (!searchHistory?.some((h) => h.id === id)) return
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Gesture_End)
+			setSearchHistory(searchHistory.filter((h) => h.id !== id))
 		},
 		[searchHistory, setSearchHistory],
 	)

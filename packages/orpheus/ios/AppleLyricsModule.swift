@@ -153,7 +153,21 @@ public class BBPlayerLyricsViewModule: Module {
         }
 
         AsyncFunction("pickICloudBackupFolder") { (promise: Promise) in
+            let presenter = self.appContext?.utilities?.currentViewController()
             OrpheusICloudBackupManager.shared.pickFolder(
+                from: presenter,
+                completion: { result in
+                    promise.resolve(result)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }.runOnQueue(.main)
+
+        AsyncFunction("setICloudBackupFolderUri") { (uri: String, promise: Promise) in
+            OrpheusICloudBackupManager.shared.setFolderUri(
+                uri,
                 completion: { result in
                     promise.resolve(result)
                 },

@@ -6,10 +6,17 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     static let shared = OrpheusICloudBackupManager()
 
     private let ioQueue = DispatchQueue(label: "com.bbplayer.orpheus.icloud", qos: .userInitiated)
+    private let stateLock = NSLock()
     private let bookmarkKey = "bbplayer.icloud.backup.folderBookmark"
+    private let folderPathKey = "bbplayer.icloud.backup.folderPath"
     private let folderNameKey = "bbplayer.icloud.backup.folderName"
     private let defaults = UserDefaults.standard
 
+    private var activeFolderURL: URL?
+    private var activeFolderHasScope: Bool = false
+    private var activeFolderName: String?
+
+    private var activePickToken: Int = 0
     private var activePickCompletion: (([String: Any]) -> Void)?
     private var activePickErrorCompletion: ((Error) -> Void)?
 
@@ -18,7 +25,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     }
 
     private enum ResolvedDirectory {
-        case folder(url: URL, name: String)
+        case folder(url: URL, name: String, needsScope: Bool)
         case container(url: URL, name: String)
     }
 
@@ -46,43 +53,117 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
         return FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
     }
 
-    private func resolveSavedFolder() -> (url: URL, name: String)? {
-        guard let bookmarkData = defaults.data(forKey: bookmarkKey) else {
-            return nil
+    private func setActiveFolder(url: URL, hasScope: Bool, name: String) {
+        let previous: (url: URL, hasScope: Bool)?
+        stateLock.lock()
+        if let prevURL = activeFolderURL {
+            previous = (prevURL, activeFolderHasScope)
+        } else {
+            previous = nil
         }
-        var isStale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: bookmarkData,
-            options: [],
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        ) else {
-            return nil
+        activeFolderURL = url
+        activeFolderHasScope = hasScope
+        activeFolderName = name
+        stateLock.unlock()
+
+        if let prev = previous, prev.hasScope {
+            prev.url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private func getActiveFolder() -> (url: URL, name: String)? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard let url = activeFolderURL else { return nil }
+        let name = (activeFolderName?.isEmpty == false) ? activeFolderName! : url.lastPathComponent
+        return (url, name)
+    }
+
+    private func isDirectoryAccessible(url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+            return true
+        }
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            return true
+        }
+        var coordError: NSError?
+        var exists = false
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+            var coordIsDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: readURL.path, isDirectory: &coordIsDir), coordIsDir.boolValue {
+                exists = true
+            } else if (try? readURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                exists = true
+            }
+        }
+        return exists
+    }
+
+    private func displayName(for url: URL) -> String {
+        if let localized = try? url.resourceValues(forKeys: [.localizedNameKey]).localizedName {
+            let trimmed = localized.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        let last = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return last.isEmpty ? "iCloud 目录" : last
+    }
+
+    private func savedDisplayName(fallbackURL url: URL) -> String {
+        let savedName = defaults.string(forKey: folderNameKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let savedName = savedName, !savedName.isEmpty {
+            return savedName
+        }
+        return displayName(for: url)
+    }
+
+    private func resolveSavedFolder() -> (url: URL, name: String, needsScope: Bool)? {
+        if let active = getActiveFolder() {
+            return (active.url, active.name, false)
         }
 
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
+        if let bookmarkData = defaults.data(forKey: bookmarkKey) {
+            var isStale = false
+            if let url = try? URL(
+                resolvingBookmarkData: bookmarkData,
+                options: [],
+                relativeTo: nil,
+                bookmarkDataIsStale: &isStale
+            ) {
+                let accessed = url.startAccessingSecurityScopedResource()
+                if isDirectoryAccessible(url: url) {
+                    if isStale, let refreshed = try? url.bookmarkData(
+                        options: [],
+                        includingResourceValuesForKeys: nil,
+                        relativeTo: nil
+                    ) {
+                        defaults.set(refreshed, forKey: bookmarkKey)
+                    }
+                    let name = savedDisplayName(fallbackURL: url)
+                    setActiveFolder(url: url, hasScope: accessed, name: name)
+                    return (url, name, false)
+                }
+                if accessed {
+                    url.stopAccessingSecurityScopedResource()
+                }
             }
         }
 
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
-            return nil
+        // TrollStore 等未沙盒环境回退：直接使用已保存的目录路径
+        if let rawPath = defaults.string(forKey: folderPathKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawPath.isEmpty {
+            let url = URL(fileURLWithPath: rawPath, isDirectory: true)
+            if isDirectoryAccessible(url: url), FileManager.default.isReadableFile(atPath: url.path) {
+                let name = savedDisplayName(fallbackURL: url)
+                setActiveFolder(url: url, hasScope: false, name: name)
+                return (url, name, false)
+            }
         }
 
-        if isStale, let refreshed = try? url.bookmarkData(
-            options: .minimalBookmark,
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        ) {
-            defaults.set(refreshed, forKey: bookmarkKey)
-        }
-
-        let savedName = defaults.string(forKey: folderNameKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayName = (savedName?.isEmpty == false) ? savedName! : url.lastPathComponent
-        return (url, displayName)
+        return nil
     }
 
     private func resolveUbiquityBackupDir() -> (url: URL, name: String)? {
@@ -102,7 +183,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
 
     private func resolveActiveDirectory() -> ResolvedDirectory? {
         if let folder = resolveSavedFolder() {
-            return .folder(url: folder.url, name: folder.name)
+            return .folder(url: folder.url, name: folder.name, needsScope: folder.needsScope)
         }
         if let container = resolveUbiquityBackupDir() {
             return .container(url: container.url, name: container.name)
@@ -157,7 +238,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             let ubiquityAvailable = self.hasUbiquityContainer()
             if let resolved = self.resolveActiveDirectory() {
                 switch resolved {
-                case .folder(_, let name):
+                case .folder(_, let name, _):
                     completion([
                         "available": true,
                         "mode": "folder",
@@ -183,45 +264,158 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
         }
     }
 
-    func pickFolder(
+    private func presentPickerOnMain(
+        presenter: UIViewController?,
         completion: @escaping ([String: Any]) -> Void,
         onError: @escaping (Error) -> Void
     ) {
+        if let prev = activePickCompletion {
+            activePickCompletion = nil
+            activePickErrorCompletion = nil
+            activePickToken &+= 1
+            prev(["selected": false])
+        }
+
+        guard let hostVC = presenter ?? Self.topViewController() else {
+            onError(makeError("无法获取当前界面以打开 iCloud 目录选择器", code: 3))
+            return
+        }
+
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = self
+        picker.presentationController?.delegate = self
+
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let viewFrame = hostVC.view.frame
+            picker.popoverPresentationController?.sourceRect = CGRect(
+                x: viewFrame.midX,
+                y: viewFrame.maxY,
+                width: 0,
+                height: 0
+            )
+            picker.popoverPresentationController?.sourceView = hostVC.view
+            picker.modalPresentationStyle = .pageSheet
+        }
+
+        activePickToken &+= 1
+        activePickCompletion = completion
+        activePickErrorCompletion = onError
+        hostVC.present(picker, animated: true)
+    }
+
+    func pickFolder(
+        from presenter: UIViewController? = nil,
+        completion: @escaping ([String: Any]) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        if Thread.isMainThread {
+            presentPickerOnMain(presenter: presenter, completion: completion, onError: onError)
+            return
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else {
                 completion(["selected": false])
                 return
             }
+            self.presentPickerOnMain(presenter: nil, completion: completion, onError: onError)
+        }
+    }
 
-            if let prev = self.activePickCompletion {
-                self.activePickCompletion = nil
-                self.activePickErrorCompletion = nil
-                prev(["selected": false])
-            }
-
-            guard let topVC = Self.topViewController() else {
-                onError(self.makeError("无法获取当前界面以打开 iCloud 目录选择器", code: 3))
+    func setFolderUri(
+        _ rawUri: String,
+        completion: @escaping ([String: Any]) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        ioQueue.async { [weak self] in
+            guard let self = self else {
+                completion(["selected": false])
                 return
             }
-
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
-            picker.allowsMultipleSelection = false
-            picker.shouldShowFileExtensions = true
-            picker.delegate = self
-            picker.presentationController?.delegate = self
-
-            if let ubiquityURL = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
-                picker.directoryURL = ubiquityURL
+            guard let url = self.fileURL(from: rawUri) else {
+                onError(self.makeError("无效的目录地址", code: 15))
+                return
             }
+            self.savePickedFolder(url: url, completion: completion, onError: onError)
+        }
+    }
 
-            self.activePickCompletion = completion
-            self.activePickErrorCompletion = onError
-            topVC.present(picker, animated: true)
+    private func savePickedFolder(
+        url: URL,
+        completion: @escaping ([String: Any]) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        let name = displayName(for: url)
+
+        var bookmarkData: Data? = nil
+        var bookmarkError: Error? = nil
+        do {
+            bookmarkData = try url.bookmarkData(
+                options: [],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        } catch {
+            bookmarkError = error
+            bookmarkData = try? url.bookmarkData(
+                options: .minimalBookmark,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        }
+
+        let accessible = accessed || isDirectoryAccessible(url: url)
+        guard bookmarkData != nil || accessible else {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+            let reason = bookmarkError?.localizedDescription ?? "无法访问所选目录"
+            DispatchQueue.main.async {
+                onError(self.makeError("保存目录访问权限失败：\(reason)", code: 14))
+            }
+            return
+        }
+
+        setActiveFolder(url: url, hasScope: accessed, name: name)
+        if let bookmarkData = bookmarkData {
+            defaults.set(bookmarkData, forKey: bookmarkKey)
+        } else {
+            defaults.removeObject(forKey: bookmarkKey)
+        }
+        defaults.set(url.standardizedFileURL.path, forKey: folderPathKey)
+        defaults.set(name, forKey: folderNameKey)
+
+        DispatchQueue.main.async {
+            completion([
+                "selected": true,
+                "directoryName": name,
+                "mode": "folder",
+                "available": true
+            ])
         }
     }
 
     func clearFolder() -> Bool {
+        let previous: (url: URL, hasScope: Bool)?
+        stateLock.lock()
+        if let prevURL = activeFolderURL {
+            previous = (prevURL, activeFolderHasScope)
+        } else {
+            previous = nil
+        }
+        activeFolderURL = nil
+        activeFolderHasScope = false
+        activeFolderName = nil
+        stateLock.unlock()
+
+        if let prev = previous, prev.hasScope {
+            prev.url.stopAccessingSecurityScopedResource()
+        }
+
         defaults.removeObject(forKey: bookmarkKey)
+        defaults.removeObject(forKey: folderPathKey)
         defaults.removeObject(forKey: folderNameKey)
         return true
     }
@@ -243,9 +437,9 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             let dirURL: URL
             let needsScope: Bool
             switch resolved {
-            case .folder(let url, _):
+            case .folder(let url, _, let shouldScope):
                 dirURL = url
-                needsScope = true
+                needsScope = shouldScope
             case .container(let url, _):
                 dirURL = url
                 needsScope = false
@@ -369,9 +563,9 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             let dirURL: URL
             let needsScope: Bool
             switch resolved {
-            case .folder(let url, _):
+            case .folder(let url, _, let shouldScope):
                 dirURL = url
-                needsScope = true
+                needsScope = shouldScope
             case .container(let url, _):
                 dirURL = url
                 needsScope = false
@@ -447,9 +641,9 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             let dirURL: URL
             let needsScope: Bool
             switch resolved {
-            case .folder(let url, _):
+            case .folder(let url, _, let shouldScope):
                 dirURL = url
-                needsScope = true
+                needsScope = shouldScope
             case .container(let url, _):
                 dirURL = url
                 needsScope = false
@@ -544,9 +738,9 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             let dirURL: URL
             let needsScope: Bool
             switch resolved {
-            case .folder(let url, _):
+            case .folder(let url, _, let shouldScope):
                 dirURL = url
-                needsScope = true
+                needsScope = shouldScope
             case .container(let url, _):
                 dirURL = url
                 needsScope = false
@@ -605,62 +799,54 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
 
     // MARK: - UIDocumentPickerDelegate
 
+    private func consumeActivePickCallbacks() -> (([String: Any]) -> Void, (Error) -> Void)? {
+        guard let completion = activePickCompletion, let onError = activePickErrorCompletion else {
+            return nil
+        }
+        activePickToken &+= 1
+        activePickCompletion = nil
+        activePickErrorCompletion = nil
+        return (completion, onError)
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else {
-            finishPick(with: ["selected": false])
+        if controller.presentingViewController != nil && !controller.isBeingDismissed {
+            controller.dismiss(animated: true)
+        }
+        guard let (completion, onError) = consumeActivePickCallbacks() else {
             return
         }
-
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if accessed {
-                url.stopAccessingSecurityScopedResource()
-            }
+        guard let url = urls.first else {
+            completion(["selected": false])
+            return
         }
-
-        do {
-            let bookmark = try url.bookmarkData(
-                options: .minimalBookmark,
-                includingResourceValuesForKeys: nil,
-                relativeTo: nil
-            )
-            let name = url.lastPathComponent.isEmpty ? "iCloud 目录" : url.lastPathComponent
-            defaults.set(bookmark, forKey: bookmarkKey)
-            defaults.set(name, forKey: folderNameKey)
-            finishPick(with: [
-                "selected": true,
-                "directoryName": name
-            ])
-        } catch {
-            finishPick(withError: makeError("保存目录访问权限失败：\(error.localizedDescription)", code: 14))
+        ioQueue.async { [weak self] in
+            guard let self = self else {
+                DispatchQueue.main.async {
+                    completion(["selected": false])
+                }
+                return
+            }
+            self.savePickedFolder(url: url, completion: completion, onError: onError)
         }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finishPick(with: ["selected": false])
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        finishPick(with: ["selected": false])
-    }
-
-    private func finishPick(with result: [String: Any]) {
-        DispatchQueue.main.async {
-            if let callback = self.activePickCompletion {
-                self.activePickCompletion = nil
-                self.activePickErrorCompletion = nil
-                callback(result)
-            }
+        if let (completion, _) = consumeActivePickCallbacks() {
+            completion(["selected": false])
         }
     }
 
-    private func finishPick(withError error: Error) {
-        DispatchQueue.main.async {
-            if let onError = self.activePickErrorCompletion {
-                self.activePickCompletion = nil
-                self.activePickErrorCompletion = nil
-                onError(error)
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        let dismissedToken = activePickToken
+        // iOS 18/26 上可能先触发 dismiss 再异步投递 didPickDocumentsAt，延迟兜底避免误判为取消
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self = self else { return }
+            guard self.activePickToken == dismissedToken,
+                  let (completion, _) = self.consumeActivePickCallbacks() else {
+                return
             }
+            completion(["selected": false])
         }
     }
 

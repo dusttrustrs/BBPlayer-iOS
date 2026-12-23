@@ -3,6 +3,7 @@ import {
 	clearICloudBackupFolder,
 	pickICloudBackupFolder,
 	type ICloudBackupEntry,
+	type ICloudBackupStatus,
 } from '@bbplayer/orpheus'
 import * as Expo from 'expo'
 import * as DocumentPicker from 'expo-document-picker'
@@ -130,7 +131,21 @@ export default function BackupSettingsPage() {
 		try {
 			const result = await pickICloudBackupFolder()
 			if (!result.selected) return
-			await refetchICloudStatus()
+			queryClient.setQueryData<ICloudBackupStatus>(
+				iCloudBackupQueryKeys.status(),
+				(prev) => ({
+					available: true,
+					mode: result.mode ?? 'folder',
+					directoryName:
+						result.directoryName ?? prev?.directoryName ?? 'iCloud 目录',
+					hasUbiquityContainer: prev?.hasUbiquityContainer ?? false,
+				}),
+			)
+			const statusRes = await refetchICloudStatus()
+			if (statusRes.data && !statusRes.data.available) {
+				toast.error('已选择目录，但未能保留目录访问权限，请重新选择')
+				return
+			}
 			await queryClient.invalidateQueries({
 				queryKey: iCloudBackupQueryKeys.entries(),
 			})
