@@ -50,9 +50,11 @@ interface Settings {
 	separateCustomFonts?: boolean
 	enableLongPressCoverSwitchLayout?: boolean
 	enableImmersivePlayback?: boolean
+	immersivePlaybackMode?: ImmersivePlaybackMode
 	listPlayOrderMode?: ListPlayOrderMode
 }
 
+type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'
 type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
 
 interface BilibiliUserSummary {
@@ -100,6 +102,7 @@ export type {
 	AppState,
 	BBPlayerAccount,
 	BilibiliUserSummary,
+	ImmersivePlaybackMode,
 	ListPlayOrderMode,
 	Settings,
 }

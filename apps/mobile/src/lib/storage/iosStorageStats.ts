@@ -3,7 +3,23 @@ import * as FileSystem from 'expo-file-system'
 import { Image } from 'expo-image'
 
 import { lyricsQueryKeys } from '@/hooks/queries/lyrics'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { queryClient } from '@/lib/config/queryClient'
+import {
+	ensureAvatarPersisted,
+	notifyImageCacheCleared,
+} from '@/lib/storage/accountAvatarCache'
+
+const PROTECTED_CACHE_ENTRIES = new Set([
+	'com.hackemist.SDImageCache',
+	'com.roitium.bbplayer',
+	'com.apple.nsurlsessiond',
+	'com.apple.dyld',
+	'com.apple.metal',
+	'com.apple.opengl',
+	'Snapshots',
+	'WebKit',
+])
 
 export interface IOSStorageBreakdown {
 	totalDiskBytes: number
@@ -40,11 +56,17 @@ function measureDirectorySizeSync(dir: FileSystem.Directory): number {
 	}
 }
 
-function clearDirectoryContentsSync(dir: FileSystem.Directory): void {
+function clearDirectoryContentsSync(
+	dir: FileSystem.Directory,
+	skipNames?: ReadonlySet<string>,
+): void {
 	try {
 		if (!dir.exists) return
 		const entries = dir.list()
 		for (const entry of entries) {
+			if (skipNames?.has(entry.name)) {
+				continue
+			}
 			try {
 				entry.delete()
 			} catch {
@@ -106,6 +128,11 @@ export async function getIOSStorageBreakdown(): Promise<IOSStorageBreakdown> {
  * 清理软件缓存（图片磁盘/内存缓存 + 临时目录 + 播放器流缓存）
  */
 export async function clearIOSAppCache(): Promise<void> {
+	const appState = useAppStore.getState()
+	await Promise.allSettled([
+		ensureAvatarPersisted('bbplayer', appState.bbplayerAccount?.face),
+		ensureAvatarPersisted('bilibili', appState.bilibiliUserInfo?.face),
+	])
 	try {
 		await Image.clearDiskCache()
 	} catch {
@@ -122,7 +149,15 @@ export async function clearIOSAppCache(): Promise<void> {
 		// iOS 端如未实现独立流缓存目录则忽略
 	}
 	const cacheDir = new FileSystem.Directory(FileSystem.Paths.cache)
-	clearDirectoryContentsSync(cacheDir)
+	clearDirectoryContentsSync(cacheDir, PROTECTED_CACHE_ENTRIES)
+	// 仅清理 NSURLCache 下的 fsCachedData 缓存数据文件，保留 Cache.db* 避免破坏活跃缓存实例
+	const urlCacheDataDir = new FileSystem.Directory(
+		FileSystem.Paths.cache,
+		'com.roitium.bbplayer',
+		'fsCachedData',
+	)
+	clearDirectoryContentsSync(urlCacheDataDir)
+	notifyImageCacheCleared()
 }
 
 /**

@@ -139,7 +139,7 @@ export function SplitLyricsPlayer({
 	const coverSwipeY = useSharedValue(0)
 	const coverSwipeOpacity = useSharedValue(1)
 	const pendingSwitchDirectionRef = useRef<'prev' | 'next' | null>(null)
-	const lastHandledSwitchSeqRef = useRef(0)
+	const lastHandledSwitchSeqRef = useRef(externalTrackSwitchSignal?.seq ?? 0)
 	const settledTrackKeyRef = useRef(currentTrack?.uniqueKey)
 
 	useLayoutEffect(() => {
@@ -177,6 +177,7 @@ export function SplitLyricsPlayer({
 			return
 		}
 		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		if (suspendVisuals) return
 		const direction = externalTrackSwitchSignal.direction
 		pendingSwitchDirectionRef.current = direction
 
@@ -211,6 +212,7 @@ export function SplitLyricsPlayer({
 		return () => clearTimeout(fallbackTimer)
 	}, [
 		externalTrackSwitchSignal,
+		suspendVisuals,
 		coverSwipeY,
 		coverSwipeOpacity,
 		performSplitTrackSwitch,

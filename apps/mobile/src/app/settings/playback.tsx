@@ -71,6 +71,9 @@ export default function PlaybackSettingsPage() {
 	const enableImmersivePlayback = useAppStore(
 		(state) => state.settings.enableImmersivePlayback ?? false,
 	)
+	const immersivePlaybackMode = useAppStore(
+		(state) => state.settings.immersivePlaybackMode ?? 'manual',
+	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
 	)
@@ -476,12 +479,62 @@ export default function PlaybackSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>沉浸式播放</Text>
+						<View style={styles.settingTitleWithChips}>
+							<Text>沉浸式播放</Text>
+							<View style={styles.spectrumStyleChipGroup}>
+								{(
+									[
+										{ key: 'manual', label: '按需' },
+										{ key: 'auto', label: '自动' },
+										{ key: 'always', label: '常开' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = immersivePlaybackMode === key
+									return (
+										<Pressable
+											key={key}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() =>
+												setSettings({ immersivePlaybackMode: key })
+											}
+											style={[
+												styles.spectrumStyleChip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							在歌词与分栏页显示沉浸按钮，隐藏控件并全屏展示歌词
+							{immersivePlaybackMode === 'auto'
+								? '进入歌词界面 3 秒后自动进入沉浸模式，可随时手动开关'
+								: immersivePlaybackMode === 'always'
+									? '每次进入歌词界面默认开启沉浸模式，可随时手动退出'
+									: '默认非沉浸模式，可在歌词与分栏页手动点击按钮开关'}
 						</Text>
 					</View>
 					<UniversalSwitch

@@ -10,6 +10,7 @@ import { alert } from '@/components/modals/AlertModal'
 import { expoDb } from '@/lib/db/db'
 import { applyAppOrientation } from '@/lib/player/orientation'
 import { analyticsService } from '@/lib/services/analyticsService'
+import { clearPersistedAvatar } from '@/lib/storage/accountAvatarCache'
 import type { AppState, Settings } from '@/types/core/appStore'
 import type { StorageKey } from '@/types/storage'
 import log from '@/utils/log'
@@ -174,6 +175,7 @@ export const useAppStore = create<AppState>()(
 					separateCustomFonts: false,
 					enableLongPressCoverSwitchLayout: true,
 					enableImmersivePlayback: false,
+					immersivePlaybackMode: 'manual',
 					listPlayOrderMode: 'sequential',
 				},
 				bilibiliUserInfo: null,
@@ -213,6 +215,7 @@ export const useAppStore = create<AppState>()(
 				},
 
 				clearBilibiliCookie: () => {
+					clearPersistedAvatar('bilibili')
 					set((state) => {
 						state.bilibiliCookie = null
 						state.bilibiliUserInfo = null
@@ -244,6 +247,7 @@ export const useAppStore = create<AppState>()(
 				},
 
 				clearBBPlayerAccount: () => {
+					clearPersistedAvatar('bbplayer')
 					set((state) => {
 						state.bbplayerToken = null
 						state.bbplayerAccount = null

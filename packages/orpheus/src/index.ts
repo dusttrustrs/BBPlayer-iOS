@@ -19,6 +19,19 @@ export * from './hooks'
 export * from './headless'
 
 export {
+	clearICloudBackupFolder,
+	deleteICloudBackup,
+	downloadICloudBackupToCache,
+	getICloudBackupStatus,
+	listICloudBackups,
+	pickICloudBackupFolder,
+	uploadBackupToICloud,
+	type ICloudBackupEntry,
+	type ICloudBackupStatus,
+	type ICloudPickFolderResult,
+} from './ICloudBackup'
+
+export {
 	cropNativeImage,
 	isNativeLyricsViewSupported,
 	NativeLyricsView,

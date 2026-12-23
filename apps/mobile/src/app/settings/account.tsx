@@ -17,6 +17,10 @@ import { api } from '@/lib/api/bbplayer/client'
 import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { queryClient } from '@/lib/config/queryClient'
 import { sharedPlaylistFacade } from '@/lib/facades/sharedPlaylist'
+import {
+	ensureAvatarPersisted,
+	usePersistedAvatarUri,
+} from '@/lib/storage/accountAvatarCache'
 import { playlistSyncWorker } from '@/lib/workers/PlaylistSyncWorker'
 import { toastAndLogError } from '@/utils/error-handling'
 import { returnOrThrowAsync } from '@/utils/neverthrow-utils'
@@ -40,6 +44,7 @@ export default function AccountSettingsPage() {
 	const activeAvatarFrameIndex = useSkinStore(
 		(state) => state.activeAvatarFrameIndex,
 	)
+	const bbplayerAvatar = usePersistedAvatarUri('bbplayer', account?.face)
 
 	const [mode, setMode] = useState<Mode>('login')
 	const [username, setUsername] = useState('')
@@ -91,7 +96,10 @@ export default function AccountSettingsPage() {
 			.then(async (resp) => {
 				if (!resp.ok) return
 				const data = await resp.json()
-				if (!cancelled) setAccount(data.account)
+				if (!cancelled) {
+					setAccount(data.account)
+					void ensureAvatarPersisted('bbplayer', data.account.face)
+				}
 			})
 			.catch((e) => {
 				toastAndLogError('获取 BBPlayer 账号信息失败', e, 'Settings.Account')
@@ -163,6 +171,7 @@ export default function AccountSettingsPage() {
 			const data = await resp.json()
 			setToken(data.token)
 			setAccount(data.account)
+			void ensureAvatarPersisted('bbplayer', data.account.face)
 			setPassword('')
 			toast.success('注册成功')
 			await finishAuth()
@@ -202,6 +211,7 @@ export default function AccountSettingsPage() {
 			const data = await resp.json()
 			setToken(data.token)
 			setAccount(data.account)
+			void ensureAvatarPersisted('bbplayer', data.account.face)
 			setPassword('')
 			toast.success('登录成功')
 			await finishAuth()
@@ -234,6 +244,7 @@ export default function AccountSettingsPage() {
 			}
 			const data = await resp.json()
 			setAccount(data.account)
+			void ensureAvatarPersisted('bbplayer', data.account.face)
 			toast.success('已保存')
 		} catch (e) {
 			toastAndLogError('保存资料失败', e, 'Settings.Account')
@@ -262,10 +273,14 @@ export default function AccountSettingsPage() {
 						/>
 						<View style={styles.profileHeader}>
 							<View style={styles.avatarWrapper}>
-								{account.face ? (
-									<Avatar.Image
-										size={64}
-										source={{ uri: account.face }}
+								{bbplayerAvatar.uri ? (
+									<Image
+										key={bbplayerAvatar.reloadKey}
+										source={{ uri: bbplayerAvatar.uri }}
+										style={styles.avatarImage64}
+										contentFit='cover'
+										cachePolicy='memory-disk'
+										onError={bbplayerAvatar.onError}
 									/>
 								) : (
 									<Avatar.Text
@@ -431,6 +446,11 @@ const styles = StyleSheet.create({
 		position: 'relative',
 		width: 64,
 		height: 64,
+	},
+	avatarImage64: {
+		width: 64,
+		height: 64,
+		borderRadius: 32,
 	},
 	avatarFrame64: {
 		position: 'absolute',

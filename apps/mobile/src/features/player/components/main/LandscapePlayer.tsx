@@ -343,7 +343,7 @@ export function LandscapePlayer({
 	const hasNext = Boolean(displayNextTrack)
 	const hasPrev = Boolean(displayPrevTrack)
 
-	const lastHandledSwitchSeqRef = useRef(0)
+	const lastHandledSwitchSeqRef = useRef(externalTrackSwitchSignal?.seq ?? 0)
 	useEffect(() => {
 		if (
 			!externalTrackSwitchSignal ||
@@ -352,6 +352,7 @@ export function LandscapePlayer({
 			return
 		}
 		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		if (suspendVisuals) return
 		if (isTransitioning.value) return
 
 		const targetDistance = Math.max(1, viewportHeightSV.value)
@@ -401,6 +402,7 @@ export function LandscapePlayer({
 		}
 	}, [
 		externalTrackSwitchSignal,
+		suspendVisuals,
 		hasPrev,
 		hasNext,
 		isTransitioning,
@@ -413,7 +415,7 @@ export function LandscapePlayer({
 
 	const swipeTrackGesture = useMemo(() => {
 		return Gesture.Pan()
-			.enabled(enableSwipeToSwitchTrack && !isScrubbing)
+			.enabled(enableSwipeToSwitchTrack && !isScrubbing && !suspendVisuals)
 			.activeOffsetY([-20, 20])
 			.failOffsetX([-25, 25])
 			.onUpdate((e) => {
@@ -479,6 +481,7 @@ export function LandscapePlayer({
 	}, [
 		enableSwipeToSwitchTrack,
 		isScrubbing,
+		suspendVisuals,
 		hasNext,
 		hasPrev,
 		viewportHeightSV,

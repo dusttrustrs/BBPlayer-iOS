@@ -146,6 +146,75 @@ public class BBPlayerLyricsViewModule: Module {
             return OrpheusCustomFontManager.unregisterFont(uri: uri)
         }
 
+        AsyncFunction("getICloudBackupStatus") { (promise: Promise) in
+            OrpheusICloudBackupManager.shared.getStatus { status in
+                promise.resolve(status)
+            }
+        }
+
+        AsyncFunction("pickICloudBackupFolder") { (promise: Promise) in
+            OrpheusICloudBackupManager.shared.pickFolder(
+                completion: { result in
+                    promise.resolve(result)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }
+
+        Function("clearICloudBackupFolder") { () -> Bool in
+            return OrpheusICloudBackupManager.shared.clearFolder()
+        }
+
+        AsyncFunction("listICloudBackups") { (promise: Promise) in
+            OrpheusICloudBackupManager.shared.listBackups(
+                completion: { entries in
+                    promise.resolve(entries)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }
+
+        AsyncFunction("uploadBackupToICloud") { (localFileUri: String, fileName: String, promise: Promise) in
+            OrpheusICloudBackupManager.shared.uploadBackup(
+                localFileUri: localFileUri,
+                fileName: fileName,
+                completion: { entry in
+                    promise.resolve(entry)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }
+
+        AsyncFunction("downloadICloudBackupToCache") { (fileName: String, promise: Promise) in
+            OrpheusICloudBackupManager.shared.downloadBackupToCache(
+                fileName: fileName,
+                completion: { uri in
+                    promise.resolve(uri)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }
+
+        AsyncFunction("deleteICloudBackup") { (fileName: String, promise: Promise) in
+            OrpheusICloudBackupManager.shared.deleteBackup(
+                fileName: fileName,
+                completion: { deleted in
+                    promise.resolve(deleted)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }
+
         View(AppleLyricsView.self) {
             Prop("lines") { (view: AppleLyricsView, lines: [AppleLyricLineRecord]?) in
                 view.setLines((lines ?? []).map { $0.toLineData() })
