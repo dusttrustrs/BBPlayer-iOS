@@ -29,6 +29,10 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { type MenuEntry, useMenuActions } from '@/hooks/ui/useMenuActions'
 import {
+	ensureAvatarPersisted,
+	notifyImageCacheCleared,
+} from '@/lib/storage/accountAvatarCache'
+import {
 	clearIOSAppCache,
 	clearIOSDownloadedSongs,
 	clearIOSLyricsCache,
@@ -58,10 +62,20 @@ interface UsageItem extends StorageSegment {
 	onPress?: () => void
 }
 
+const persistActiveAccountAvatars = async () => {
+	const appState = useAppStore.getState()
+	await Promise.allSettled([
+		ensureAvatarPersisted('bbplayer', appState.bbplayerAccount?.face),
+		ensureAvatarPersisted('bilibili', appState.bilibiliUserInfo?.face),
+	])
+}
+
 const clearImageCache = async () => {
 	try {
+		await persistActiveAccountAvatars()
 		await Image.clearDiskCache()
 		await Image.clearMemoryCache()
+		notifyImageCacheCleared()
 		toast.success('已清空图片缓存')
 	} catch (e) {
 		toastAndLogError('清空图片缓存失败', e, 'UI.Settings.General')
@@ -190,10 +204,12 @@ export default function StorageSettingsPage() {
 		if (isClearing) return
 		setIsClearing(true)
 		try {
+			await persistActiveAccountAvatars()
 			const imageCacheCleared = await Image.clearDiskCache()
 			if (!imageCacheCleared) throw new Error('图片磁盘缓存清理失败')
 			await clearCacheAsync()
 			await Orpheus.clearPlaybackCache()
+			notifyImageCacheCleared()
 			await refetch()
 			toast.success('缓存已清理')
 		} catch (error) {

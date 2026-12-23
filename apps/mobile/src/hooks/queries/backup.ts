@@ -1,5 +1,7 @@
+import { getICloudBackupStatus, listICloudBackups } from '@bbplayer/orpheus'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
+import { Platform } from 'react-native'
 
 import {
 	createMobileWebDavClient,
@@ -18,6 +20,12 @@ export const webDavBackupQueryKeys = {
 	all: ['webDavBackups'] as const,
 	entries: (config: WebDavBackupConfig) =>
 		[...webDavBackupQueryKeys.all, config] as const,
+}
+
+export const iCloudBackupQueryKeys = {
+	all: ['iCloudBackups'] as const,
+	status: () => [...iCloudBackupQueryKeys.all, 'status'] as const,
+	entries: () => [...iCloudBackupQueryKeys.all, 'entries'] as const,
 }
 
 export function normalizeWebDavBackupConfig(
@@ -65,4 +73,23 @@ export function useWebDavBackups(config: WebDavBackupConfig, password: string) {
 	// oxlint-enable @tanstack/query/exhaustive-deps
 
 	return query
+}
+
+export function useICloudBackupStatus() {
+	return useQuery({
+		queryKey: iCloudBackupQueryKeys.status(),
+		queryFn: getICloudBackupStatus,
+		enabled: Platform.OS === 'ios',
+		retry: false,
+	})
+}
+
+export function useICloudBackups(enabled: boolean) {
+	return useQuery({
+		queryKey: iCloudBackupQueryKeys.entries(),
+		queryFn: listICloudBackups,
+		enabled: Platform.OS === 'ios' && enabled,
+		retry: false,
+		placeholderData: (previousData) => previousData,
+	})
 }

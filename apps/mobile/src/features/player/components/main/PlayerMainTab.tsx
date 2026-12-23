@@ -347,7 +347,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		handleSkipPrevious()
 	}, [prevTrack, handleSkipPrevious])
 
-	const lastHandledSwitchSeqRef = useRef(0)
+	const lastHandledSwitchSeqRef = useRef(externalTrackSwitchSignal?.seq ?? 0)
 	useEffect(() => {
 		if (
 			!externalTrackSwitchSignal ||
@@ -356,6 +356,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 			return
 		}
 		lastHandledSwitchSeqRef.current = externalTrackSwitchSignal.seq
+		if (suspendVisuals) return
 		if (isTransitioning.value) return
 
 		const targetDistance = Math.max(1, viewportHeightSV.value)
@@ -405,6 +406,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		}
 	}, [
 		externalTrackSwitchSignal,
+		suspendVisuals,
 		hasPrev,
 		hasNext,
 		isTransitioning,
@@ -418,7 +420,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	// 仿抖音上下滑切歌手势：滑屏直接呈现下一首/上一首歌曲页面
 	const panGesture = useMemo(() => {
 		return Gesture.Pan()
-			.enabled(enableSwipeToSwitchTrack && !isDraggingSlider)
+			.enabled(enableSwipeToSwitchTrack && !isDraggingSlider && !suspendVisuals)
 			.activeOffsetY([-20, 20])
 			.failOffsetX([-25, 25])
 			.onUpdate((e) => {
@@ -484,6 +486,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	}, [
 		enableSwipeToSwitchTrack,
 		isDraggingSlider,
+		suspendVisuals,
 		hasNext,
 		hasPrev,
 		viewportHeightSV,

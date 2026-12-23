@@ -42,6 +42,7 @@ import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { markPerfInteractive } from '@/lib/performance'
+import { usePersistedAvatarUri } from '@/lib/storage/accountAvatarCache'
 import { useYearInReviewAvailability } from '@/lib/yearInReview/availability'
 import * as Haptics from '@/utils/haptics'
 
@@ -96,6 +97,14 @@ function MyPageContent() {
 	const isBBPlayerLoggedIn = Boolean(token)
 	const { data: personalInfo } = usePersonalInformation()
 	const profile = hasCookie ? (personalInfo ?? cachedProfile) : undefined
+	const bilibiliAvatar = usePersistedAvatarUri(
+		'bilibili',
+		hasCookie ? profile?.face : null,
+	)
+	const bbplayerAvatar = usePersistedAvatarUri(
+		'bbplayer',
+		isBBPlayerLoggedIn ? account?.face : null,
+	)
 	const activeSkin = useActiveSkin()
 	const avatarFrameIndex = useSkinStore((state) => state.activeAvatarFrameIndex)
 	const avatarFrame = activeSkin?.avatarFrames[avatarFrameIndex]
@@ -256,13 +265,15 @@ function MyPageContent() {
 							]}
 						>
 							<Image
+								key={bilibiliAvatar.reloadKey}
 								style={styles.avatar}
 								source={
-									profile?.face
-										? { uri: profile.face }
+									bilibiliAvatar.uri
+										? { uri: bilibiliAvatar.uri }
 										: require('../../../assets/images/bilibili-default-avatar.jpg')
 								}
-								cachePolicy='disk'
+								cachePolicy='memory-disk'
+								onError={bilibiliAvatar.onError}
 							/>
 							{avatarFrame && (
 								<Image
@@ -359,11 +370,13 @@ function MyPageContent() {
 				>
 					<View style={styles.cardRow}>
 						<View style={styles.avatarWrapper}>
-							{isBBPlayerLoggedIn && account?.face ? (
+							{isBBPlayerLoggedIn && bbplayerAvatar.uri ? (
 								<Image
+									key={bbplayerAvatar.reloadKey}
 									style={styles.avatar}
-									source={{ uri: account.face }}
-									cachePolicy='disk'
+									source={{ uri: bbplayerAvatar.uri }}
+									cachePolicy='memory-disk'
+									onError={bbplayerAvatar.onError}
 								/>
 							) : (
 								<View

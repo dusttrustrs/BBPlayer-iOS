@@ -1,7 +1,13 @@
+import {
+	deleteICloudBackup,
+	downloadICloudBackupToCache,
+	uploadBackupToICloud,
+} from '@bbplayer/orpheus'
 import { useMutation } from '@tanstack/react-query'
 import { File, Paths } from 'expo-file-system'
 
 import {
+	iCloudBackupQueryKeys,
 	webDavBackupQueryKeys,
 	type WebDavBackupConfig,
 } from '@/hooks/queries/backup'
@@ -88,5 +94,57 @@ export function useCloudRestoreMutation(
 		onSuccess,
 		onError: (error) =>
 			toastAndLogError('恢复云端备份失败', error, 'UI.Settings.Backup'),
+	})
+}
+
+export function useICloudBackupMutation() {
+	return useMutation({
+		mutationKey: ['iCloudBackups', 'upload'],
+		mutationFn: async () => {
+			const uri = await createBackup()
+			const timestamp = new Date()
+				.toISOString()
+				.replaceAll(':', '-')
+				.replace('.', '-')
+			return await uploadBackupToICloud(uri, `backup-${timestamp}.bbplayer`)
+		},
+		onSuccess: async () => {
+			toast.success('iCloud 备份完成')
+			await queryClient.invalidateQueries({
+				queryKey: iCloudBackupQueryKeys.entries(),
+			})
+		},
+		onError: (error) =>
+			toastAndLogError('iCloud 备份失败', error, 'UI.Settings.Backup'),
+	})
+}
+
+export function useICloudRestoreMutation(
+	onSuccess: (summary: RestoreBackupSummary) => void,
+) {
+	return useMutation({
+		mutationKey: ['iCloudBackups', 'restore'],
+		mutationFn: async (fileName: string) => {
+			const localUri = await downloadICloudBackupToCache(fileName)
+			return await restoreBackup(localUri)
+		},
+		onSuccess,
+		onError: (error) =>
+			toastAndLogError('恢复 iCloud 备份失败', error, 'UI.Settings.Backup'),
+	})
+}
+
+export function useDeleteICloudBackupMutation() {
+	return useMutation({
+		mutationKey: ['iCloudBackups', 'delete'],
+		mutationFn: async (fileName: string) => deleteICloudBackup(fileName),
+		onSuccess: async () => {
+			toast.success('已删除 iCloud 备份')
+			await queryClient.invalidateQueries({
+				queryKey: iCloudBackupQueryKeys.entries(),
+			})
+		},
+		onError: (error) =>
+			toastAndLogError('删除 iCloud 备份失败', error, 'UI.Settings.Backup'),
 	})
 }

@@ -1,4 +1,9 @@
 import { exportBackupToDownloads } from '@bbplayer/native'
+import {
+	clearICloudBackupFolder,
+	pickICloudBackupFolder,
+	type ICloudBackupEntry,
+} from '@bbplayer/orpheus'
 import * as Expo from 'expo'
 import * as DocumentPicker from 'expo-document-picker'
 import { Directory, File, Paths } from 'expo-file-system'
@@ -23,11 +28,17 @@ import { alert } from '@/components/modals/AlertModal'
 import {
 	useCloudBackupMutation,
 	useCloudRestoreMutation,
+	useDeleteICloudBackupMutation,
+	useICloudBackupMutation,
+	useICloudRestoreMutation,
 	useTestWebDavConnectionMutation,
 } from '@/hooks/mutations/backup'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import {
+	iCloudBackupQueryKeys,
 	normalizeWebDavBackupConfig,
+	useICloudBackups,
+	useICloudBackupStatus,
 	useWebDavBackups,
 } from '@/hooks/queries/backup'
 import useAppStore from '@/hooks/stores/useAppStore'
@@ -40,6 +51,7 @@ import {
 	saveWebDavConfig,
 } from '@/lib/backup/webdav'
 import type { WebDavEntry } from '@/lib/backup/webdav-client'
+import { queryClient } from '@/lib/config/queryClient'
 import { toastAndLogError } from '@/utils/error-handling'
 import toast from '@/utils/toast'
 
@@ -62,6 +74,7 @@ export default function BackupSettingsPage() {
 	)
 	const [isExporting, setIsExporting] = useState(false)
 	const [isImporting, setIsImporting] = useState(false)
+	const [isPickingICloudFolder, setIsPickingICloudFolder] = useState(false)
 	const isExportingRef = useRef(false)
 	const isImportingRef = useRef(false)
 	const isPasswordEditedRef = useRef(false)
@@ -70,6 +83,20 @@ export default function BackupSettingsPage() {
 		() => normalizeWebDavBackupConfig({ baseUrl, username, directory }),
 		[baseUrl, directory, username],
 	)
+
+	const {
+		data: iCloudStatus,
+		isFetching: isLoadingICloudStatus,
+		refetch: refetchICloudStatus,
+	} = useICloudBackupStatus()
+	const {
+		data: iCloudEntries,
+		isFetching: isRefreshingICloud,
+		refetch: refetchICloudBackups,
+	} = useICloudBackups(Boolean(iCloudStatus?.available))
+	const iCloudBackupMutation = useICloudBackupMutation()
+	const iCloudRestoreMutation = useICloudRestoreMutation(showRestartPrompt)
+	const deleteICloudBackupMutation = useDeleteICloudBackupMutation()
 
 	const {
 		data: entries,
@@ -96,6 +123,54 @@ export default function BackupSettingsPage() {
 			}
 		})
 	}, [])
+
+	const handlePickICloudFolder = async () => {
+		if (isPickingICloudFolder) return
+		setIsPickingICloudFolder(true)
+		try {
+			const result = await pickICloudBackupFolder()
+			if (!result.selected) return
+			await refetchICloudStatus()
+			await queryClient.invalidateQueries({
+				queryKey: iCloudBackupQueryKeys.entries(),
+			})
+			toast.success(
+				result.directoryName
+					? `已关联 iCloud 目录：${result.directoryName}`
+					: '已关联 iCloud 备份目录',
+			)
+		} catch (error) {
+			toastAndLogError('选择 iCloud 目录失败', error, 'UI.Settings.Backup')
+		} finally {
+			setIsPickingICloudFolder(false)
+		}
+	}
+
+	const handleClearICloudFolder = () => {
+		alert('断开 iCloud 目录', '断开后不会删除已有备份文件，确定继续吗？', [
+			{ text: '取消' },
+			{
+				text: '断开',
+				onPress: () => {
+					clearICloudBackupFolder()
+					queryClient.removeQueries({
+						queryKey: iCloudBackupQueryKeys.entries(),
+					})
+					void refetchICloudStatus()
+					toast.success('已断开 iCloud 备份目录')
+				},
+			},
+		])
+	}
+
+	const handleRefreshICloudBackups = async () => {
+		try {
+			await refetchICloudBackups({ throwOnError: true })
+			toast.success('iCloud 备份列表已刷新')
+		} catch (error) {
+			toastAndLogError('读取 iCloud 备份失败', error, 'UI.Settings.Backup')
+		}
+	}
 
 	const handleSaveConfig = async () => {
 		try {
@@ -249,6 +324,197 @@ export default function BackupSettingsPage() {
 							去登录
 						</Button>
 					</View>
+				)}
+
+				{Platform.OS === 'ios' && (
+					<>
+						<Divider style={styles.divider} />
+						<SettingsSectionTitle title='iCloud 备份' />
+						<View
+							style={[
+								styles.iCloudCard,
+								{
+									backgroundColor: colors.elevation.level1,
+									borderColor: colors.outlineVariant,
+								},
+							]}
+						>
+							{iCloudStatus?.available ? (
+								<>
+									<View style={styles.iCloudInfo}>
+										<Text
+											variant='titleSmall'
+											style={styles.iCloudTitle}
+										>
+											{iCloudStatus.directoryName ?? 'iCloud 备份目录'}
+										</Text>
+										<Text
+											variant='bodySmall'
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											{iCloudStatus.mode === 'container'
+												? '已自动连接到应用 iCloud 容器，可随时更换为自定义 iCloud 云盘目录'
+												: '已关联自定义 iCloud 云盘目录，支持未签名 / 自签安装包跨设备同步'}
+										</Text>
+									</View>
+									<View style={styles.iCloudButtonRow}>
+										<Button
+											mode='outlined'
+											icon='folder-edit-outline'
+											compact
+											loading={isPickingICloudFolder}
+											disabled={isPickingICloudFolder}
+											onPress={() => void handlePickICloudFolder()}
+										>
+											更换目录
+										</Button>
+										{iCloudStatus.mode === 'folder' && (
+											<Button
+												mode='text'
+												compact
+												onPress={handleClearICloudFolder}
+											>
+												断开目录
+											</Button>
+										)}
+									</View>
+								</>
+							) : (
+								<>
+									<View style={styles.iCloudInfo}>
+										<Text
+											variant='titleSmall'
+											style={styles.iCloudTitle}
+										>
+											尚未选择 iCloud 备份目录
+										</Text>
+										<Text
+											variant='bodySmall'
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											{isLoadingICloudStatus
+												? '正在检测 iCloud 可用状态...'
+												: '请选择「iCloud 云盘」中的一个文件夹（如 BBPlayer），选择一次后即可一键备份与跨设备恢复'}
+										</Text>
+									</View>
+									<Button
+										mode='contained-tonal'
+										icon='folder-plus-outline'
+										loading={isPickingICloudFolder}
+										disabled={isPickingICloudFolder}
+										onPress={() => void handlePickICloudFolder()}
+									>
+										选择 iCloud 文件夹
+									</Button>
+								</>
+							)}
+						</View>
+						<Button
+							mode='contained'
+							icon='cloud-upload'
+							loading={iCloudBackupMutation.isPending}
+							disabled={
+								!iCloudStatus?.available || iCloudBackupMutation.isPending
+							}
+							onPress={() => iCloudBackupMutation.mutate()}
+							style={styles.primaryButton}
+						>
+							立即备份到 iCloud
+						</Button>
+
+						<View style={styles.listHeader}>
+							<Text variant='titleMedium'>iCloud 备份列表</Text>
+							<IconButton
+								icon='refresh'
+								size={20}
+								loading={isRefreshingICloud}
+								disabled={!iCloudStatus?.available || isRefreshingICloud}
+								onPress={() => void handleRefreshICloudBackups()}
+							/>
+						</View>
+						{!isBBPlayerLoggedIn && (iCloudEntries?.length ?? 0) > 0 && (
+							<Text
+								variant='bodySmall'
+								style={[
+									styles.cloudLoginHint,
+									{ color: colors.onSurfaceVariant },
+								]}
+							>
+								请先登录 BBPlayer 账号后再恢复 iCloud 备份。
+							</Text>
+						)}
+						{!iCloudStatus?.available ? (
+							<Text
+								variant='bodyMedium'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								选择 iCloud 文件夹后可查看备份列表
+							</Text>
+						) : (iCloudEntries?.length ?? 0) === 0 ? (
+							<Text
+								variant='bodyMedium'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								暂无 iCloud 备份
+							</Text>
+						) : (
+							iCloudEntries?.map((entry) => (
+								<List.Item
+									key={entry.name}
+									title={formatICloudBackupDate(entry)}
+									description={`${formatBytes(entry.size)} · ${entry.isDownloaded ? '已在本地' : '云端占位，恢复时自动下载'}`}
+									left={(props) => (
+										<List.Icon
+											{...props}
+											icon={
+												entry.isDownloaded ? 'cloud-check' : 'cloud-outline'
+											}
+										/>
+									)}
+									right={() => (
+										<View style={styles.iCloudItemActions}>
+											<IconButton
+												icon='cloud-download'
+												size={20}
+												loading={
+													iCloudRestoreMutation.isPending &&
+													iCloudRestoreMutation.variables === entry.name
+												}
+												disabled={
+													iCloudRestoreMutation.isPending ||
+													deleteICloudBackupMutation.isPending ||
+													!isBBPlayerLoggedIn
+												}
+												onPress={() => {
+													if (!isBBPlayerLoggedIn) return
+													confirmICloudRestore(entry, (fileName) =>
+														iCloudRestoreMutation.mutate(fileName),
+													)
+												}}
+											/>
+											<IconButton
+												icon='delete-outline'
+												size={20}
+												loading={
+													deleteICloudBackupMutation.isPending &&
+													deleteICloudBackupMutation.variables === entry.name
+												}
+												disabled={
+													iCloudRestoreMutation.isPending ||
+													deleteICloudBackupMutation.isPending
+												}
+												onPress={() =>
+													confirmICloudDelete(entry, (fileName) =>
+														deleteICloudBackupMutation.mutate(fileName),
+													)
+												}
+											/>
+										</View>
+									)}
+								/>
+							))
+						)}
+					</>
 				)}
 
 				<Divider style={styles.divider} />
@@ -421,6 +687,27 @@ function confirmCloudRestore(
 	])
 }
 
+function confirmICloudRestore(
+	entry: ICloudBackupEntry,
+	restore: (fileName: string) => void,
+) {
+	alert(
+		'恢复 iCloud 备份',
+		'恢复将覆盖当前的本地歌单和应用设置。确定继续吗？',
+		[{ text: '取消' }, { text: '恢复', onPress: () => restore(entry.name) }],
+	)
+}
+
+function confirmICloudDelete(
+	entry: ICloudBackupEntry,
+	remove: (fileName: string) => void,
+) {
+	alert('删除 iCloud 备份', `确定删除「${entry.name}」吗？此操作无法撤销。`, [
+		{ text: '取消' },
+		{ text: '删除', onPress: () => remove(entry.name) },
+	])
+}
+
 function showRestartPrompt(summary?: RestoreBackupSummary) {
 	const detail = summary
 		? `数据已恢复（共 ${summary.playlists} 个歌单，其中本地歌单 ${summary.localPlaylists} 个，${summary.tracks} 首曲目），建议重启应用以确保全部设置生效。是否立即重启？`
@@ -440,6 +727,13 @@ function showRestartPrompt(summary?: RestoreBackupSummary) {
 
 function formatBackupDate(entry: WebDavEntry): string {
 	return entry.lastModified?.toLocaleString() ?? '未知时间'
+}
+
+function formatICloudBackupDate(entry: ICloudBackupEntry): string {
+	if (!entry.lastModifiedMs || !Number.isFinite(entry.lastModifiedMs)) {
+		return entry.name
+	}
+	return new Date(entry.lastModifiedMs).toLocaleString()
 }
 
 function formatBytes(size: number): string {
@@ -471,6 +765,28 @@ const styles = StyleSheet.create({
 	},
 	cloudLoginHint: {
 		marginBottom: 6,
+	},
+	iCloudCard: {
+		borderRadius: 14,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 14,
+		gap: 10,
+		marginTop: 8,
+	},
+	iCloudInfo: {
+		gap: 4,
+	},
+	iCloudTitle: {
+		fontWeight: '600',
+	},
+	iCloudButtonRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
+	},
+	iCloudItemActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
 	},
 	primaryButton: { marginTop: 16 },
 	divider: { marginTop: 24 },

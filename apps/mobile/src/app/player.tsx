@@ -187,6 +187,9 @@ export default function PlayerPage() {
 	const enableImmersivePlayback = useAppStore(
 		(state) => state.settings.enableImmersivePlayback ?? false,
 	)
+	const immersivePlaybackMode = useAppStore(
+		(state) => state.settings.immersivePlaybackMode ?? 'manual',
+	)
 	const setSettings = useAppStore((state) => state.setSettings)
 	// 旧版 md3 / streamer 等存量值也回落到普通渐变。
 	const isFluidBackground = useAppStore(
@@ -217,10 +220,16 @@ export default function PlayerPage() {
 	const commentsOpen = usePlayerCommentsStore((state) => state.isOpen)
 	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
 	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
+	const lyricsOffsetOpen = useLyricsOffsetKeyboardStore((state) => state.isOpen)
 
 	const [index, setIndex] = useState(0)
-	const [isImmersiveActive, setIsImmersiveActive] = useState(false)
-	const immersiveProgress = useSharedValue(0)
+	const initialImmersive =
+		enableImmersivePlayback &&
+		immersivePlaybackMode === 'always' &&
+		enableSplitPlayerLayout
+	const [isImmersiveActive, setIsImmersiveActive] = useState(initialImmersive)
+	const immersiveProgress = useSharedValue(initialImmersive ? 1 : 0)
+	const manualImmersiveOverrideRef = useRef(false)
 	const hasPlayerOverlayOrLyrics =
 		commentImageViewerVisible ||
 		menuVisible ||
@@ -373,10 +382,17 @@ export default function PlayerPage() {
 	})
 
 	const [externalOpenOffsetSignal, setExternalOpenOffsetSignal] = useState(0)
+	const trackSwitchSeqRef = useRef(0)
 	const [externalTrackSwitchSignal, setExternalTrackSwitchSignal] =
 		useState<TrackSwitchRequest | null>(null)
 	const [externalThumbUpBurstSignal, setExternalThumbUpBurstSignal] =
 		useState(0)
+	const [transition, setTransition] = useState<{
+		from: 'normal' | 'split'
+		to: 'normal' | 'split'
+		fromRect: CoverRect
+		toRect: CoverRect | null
+	} | null>(null)
 	const modalsCount = useModalStore((state) => state.modals.length)
 
 	const jumpTo = useCallback((key: string) => {
@@ -387,10 +403,11 @@ export default function PlayerPage() {
 
 	const handleKeyboardTrackSwitch = useCallback(
 		(direction: 'prev' | 'next') => {
-			setExternalTrackSwitchSignal((prev) => ({
+			trackSwitchSeqRef.current += 1
+			setExternalTrackSwitchSignal({
 				direction,
-				seq: (prev?.seq ?? 0) + 1,
-			}))
+				seq: trackSwitchSeqRef.current,
+			})
 		},
 		[],
 	)
@@ -410,7 +427,12 @@ export default function PlayerPage() {
 	}, [enableSplitPlayerLayout, index, jumpTo])
 
 	usePlayerKeyboardShortcuts({
-		enabled: isFocused && isForeground && !menuVisible && modalsCount === 0,
+		enabled:
+			isFocused &&
+			isForeground &&
+			!menuVisible &&
+			modalsCount === 0 &&
+			transition === null,
 		onRequestTrackSwitch: handleKeyboardTrackSwitch,
 		onThumbUpBurst: handleKeyboardThumbUpBurst,
 		onToggleLyricsOffset: handleKeyboardToggleLyricsOffset,
@@ -553,12 +575,6 @@ export default function PlayerPage() {
 	const suppressSplitEntranceRef = useRef(false)
 	const transitionProgress = useSharedValue(0)
 	const transitionDirSV = useSharedValue(0)
-	const [transition, setTransition] = useState<{
-		from: 'normal' | 'split'
-		to: 'normal' | 'split'
-		fromRect: CoverRect
-		toRect: CoverRect | null
-	} | null>(null)
 
 	const measureCoverRelativeToStage = useCallback(
 		async (
@@ -610,6 +626,7 @@ export default function PlayerPage() {
 
 	const finishLayoutTransition = useCallback(
 		(toMode: 'normal' | 'split') => {
+			setExternalTrackSwitchSignal(null)
 			setSettings({ enableSplitPlayerLayout: toMode === 'split' })
 			setTransition(null)
 			requestAnimationFrame(() => {
@@ -634,6 +651,7 @@ export default function PlayerPage() {
 		) {
 			return
 		}
+		setExternalTrackSwitchSignal(null)
 		setIsImmersiveActive(false)
 		if (usePlayerCommentsStore.getState().isOpen) {
 			usePlayerCommentsStore.getState().close()
@@ -807,12 +825,50 @@ export default function PlayerPage() {
 		: enableSplitPlayerLayout
 	const canUseImmersive =
 		enableImmersivePlayback && (effectiveSplitMode || index === 1)
+	const isInLyricsView = canUseImmersive && transition === null
+	const isLyricsViewUnobstructed =
+		isInLyricsView &&
+		isFocused &&
+		isForeground &&
+		!commentsOpen &&
+		!menuVisible &&
+		!queueOpen &&
+		!chaptersOpen &&
+		!commentImageViewerVisible &&
+		modalsCount === 0 &&
+		!lyricsOffsetOpen
+
+	useEffect(() => {
+		if (!isInLyricsView) {
+			manualImmersiveOverrideRef.current = false
+			setIsImmersiveActive(false)
+		}
+	}, [isInLyricsView])
 
 	useEffect(() => {
 		if (!canUseImmersive || commentsOpen) {
 			setIsImmersiveActive(false)
 		}
 	}, [canUseImmersive, commentsOpen])
+
+	useEffect(() => {
+		if (
+			!isLyricsViewUnobstructed ||
+			manualImmersiveOverrideRef.current ||
+			immersivePlaybackMode === 'manual'
+		) {
+			return
+		}
+		if (immersivePlaybackMode === 'always') {
+			setIsImmersiveActive(true)
+			return
+		}
+		if (isImmersiveActive) return
+		const timer = setTimeout(() => {
+			setIsImmersiveActive(true)
+		}, 3000)
+		return () => clearTimeout(timer)
+	}, [isLyricsViewUnobstructed, immersivePlaybackMode, isImmersiveActive])
 
 	useEffect(() => {
 		immersiveProgress.set(
@@ -825,6 +881,7 @@ export default function PlayerPage() {
 
 	const handleToggleImmersive = useCallback(() => {
 		if (!canUseImmersive) return
+		manualImmersiveOverrideRef.current = true
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 		if (!isImmersiveActive && usePlayerCommentsStore.getState().isOpen) {
 			usePlayerCommentsStore.getState().close()
@@ -917,7 +974,9 @@ export default function PlayerPage() {
 												imageRef={coverRef}
 												onPageScroll={pageScrollHandler}
 												externalOpenOffsetSignal={externalOpenOffsetSignal}
-												externalTrackSwitchSignal={externalTrackSwitchSignal}
+												externalTrackSwitchSignal={
+													transition ? null : externalTrackSwitchSignal
+												}
 												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 												onLongPressCover={longPressCoverHandler}
 												coverAnchorRef={normalCoverRef}
@@ -956,7 +1015,7 @@ export default function PlayerPage() {
 															imageRef={coverRef}
 															onPresent={() => {}}
 															externalTrackSwitchSignal={
-																externalTrackSwitchSignal
+																transition ? null : externalTrackSwitchSignal
 															}
 															externalThumbUpBurstSignal={
 																externalThumbUpBurstSignal
@@ -1010,7 +1069,9 @@ export default function PlayerPage() {
 									<SplitLyricsPlayer
 										imageRef={coverRef}
 										isFocused={isFocused}
-										externalTrackSwitchSignal={externalTrackSwitchSignal}
+										externalTrackSwitchSignal={
+											transition ? null : externalTrackSwitchSignal
+										}
 										externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 										externalOpenOffsetSignal={externalOpenOffsetSignal}
 										onLongPressCover={longPressCoverHandler}

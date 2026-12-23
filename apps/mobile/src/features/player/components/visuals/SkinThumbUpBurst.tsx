@@ -19,6 +19,7 @@ const SkinThumbUpBurst = memo(function SkinThumbUpBurst({
 }: SkinThumbUpBurstProps) {
 	const [visible, setVisible] = useState(false)
 	const playerRef = useRef<SvgaPlayerRef>(null)
+	const lastHandledSignalRef = useRef(playSignal)
 
 	const thumbUpIndex = useSkinStore((state) => state.activeThumbUpIndex)
 	const thumbUp = skin?.thumbUps[thumbUpIndex]
@@ -26,7 +27,11 @@ const SkinThumbUpBurst = memo(function SkinThumbUpBurst({
 	const playbackDuration = thumbUp?.durationMs ?? 2000
 
 	useEffect(() => {
-		if (!animation || playSignal === 0) return
+		if (!animation || playSignal <= lastHandledSignalRef.current) {
+			lastHandledSignalRef.current = playSignal
+			return
+		}
+		lastHandledSignalRef.current = playSignal
 
 		log.debug('[thumbUp] svga animation start', {
 			animation,
