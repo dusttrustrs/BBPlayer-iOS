@@ -603,8 +603,9 @@ public class ExpoOrpheusModule: Module {
         return OrpheusQueueManager.isQueueGroupingEnabled
     }
 
-    AsyncFunction("groupQueueTracks") { (indices: [Int], groupTitle: String?) -> String in
-        return OrpheusQueueManager.groupTracksGlobal(at: indices, title: groupTitle)
+    AsyncFunction("groupQueueTracks") { (indices: [Int], groupTitle: String) -> String in
+        let normalizedTitle = groupTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return OrpheusQueueManager.groupTracksGlobal(at: indices, title: normalizedTitle.isEmpty ? nil : normalizedTitle)
     }
 
     AsyncFunction("ungroupQueueTracks") { (groupId: String) in

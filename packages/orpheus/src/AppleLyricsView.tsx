@@ -484,6 +484,10 @@ export interface NativeLyricsViewProps extends ViewProps {
 	topInset?: number
 	/** 底部完全不可见区域的高度（pt/dp），给覆盖在上面的控件让位 */
 	bottomInset?: number
+	/** 歌词水平对齐方式 */
+	textAlign?: 'left' | 'center' | 'right'
+	/** 歌词行距与译文间距疏密程度 */
+	lineSpacing?: 'compact' | 'normal' | 'relaxed'
 	onLinePress?: (event: { nativeEvent: { index: number } }) => void
 	onBackgroundPress?: () => void
 }

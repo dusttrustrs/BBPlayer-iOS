@@ -345,6 +345,24 @@ export default function MultipagePage() {
 								})
 							}}
 						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracksData
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
 					</>
 				) : null}
 			</Appbar.Header>
@@ -359,6 +377,7 @@ export default function MultipagePage() {
 					selection={selection}
 					showItemCover={false}
 					disableMultiPageExpand
+					enablePlayEntirePlaylist
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

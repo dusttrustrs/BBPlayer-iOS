@@ -8,11 +8,14 @@ import { PlaylistHeader } from '@/features/playlist/remote/components/PlaylistHe
 import { TrackList } from '@/features/playlist/remote/components/RemoteTrackList'
 import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMenu'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
+import { expandTracksMultiPages } from '@/features/playlist/shared/multiPageHelpers'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import { useMostPlayedTracks } from '@/hooks/queries/playHistory'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
+import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
 import type { BilibiliTrack, Track } from '@/types/core/media'
+import { toastAndLogError } from '@/utils/error-handling'
 import { addToQueue } from '@/utils/player'
 import toast from '@/utils/toast'
 
@@ -21,6 +24,7 @@ export default function RecentlyPlayedPage() {
 	const router = useRouter()
 	const theme = useTheme()
 	const { colors } = theme
+	const openModal = useModalStore((state) => state.open)
 
 	const {
 		backgroundColor,
@@ -30,7 +34,14 @@ export default function RecentlyPlayedPage() {
 		secondaryButtonIconColor,
 	} = usePlaylistBackgroundColor(null, theme.dark, colors.background)
 
-	const { selected, selectMode, toggle, enterSelectMode } = useTrackSelection()
+	const {
+		selected,
+		selectMode,
+		toggle,
+		enterSelectMode,
+		exitSelectMode,
+		setSelected,
+	} = useTrackSelection()
 	const selection = useMemo(
 		() => ({
 			active: selectMode,
@@ -71,17 +82,29 @@ export default function RecentlyPlayedPage() {
 	}, [])
 
 	const handlePlayAll = useCallback(async () => {
-		if (!tracksData) {
+		if (!tracksData || tracksData.length === 0) {
 			toast.error('没有可播放的歌曲')
 			return
 		}
 		const playlistTracks = tracksData.map((item) => item.track)
-		await addToQueue({
-			tracks: playlistTracks,
-			playNow: true,
-			clearQueue: true,
-			playNext: false,
-		})
+		const toastId = 'expand-mp-recently'
+		toast.loading('正在展开分 P 曲目…', { id: toastId, duration: Infinity })
+		try {
+			const { tracks: expandedTracks } = await expandTracksMultiPages(
+				playlistTracks,
+				{ isRemote: false },
+			)
+			toast.dismiss(toastId)
+			await addToQueue({
+				tracks: expandedTracks,
+				playNow: true,
+				clearQueue: true,
+				playNext: false,
+			})
+		} catch (e) {
+			toast.dismiss(toastId)
+			toastAndLogError('播放全部失败', e, 'UI.Playlist.Recently')
+		}
 	}, [tracksData])
 
 	const trackMenuItems = usePlaylistMenu(playTrack)
@@ -106,8 +129,77 @@ export default function RecentlyPlayedPage() {
 				elevated
 				style={{ backgroundColor: 'transparent' }}
 			>
-				<Appbar.BackAction onPress={() => router.back()} />
-				<Appbar.Content title='最近常听' />
+				<Appbar.BackAction
+					onPress={() => {
+						if (selectMode) {
+							exitSelectMode()
+						} else {
+							router.back()
+						}
+					}}
+				/>
+				<Appbar.Content
+					title={
+						selectMode ? `已选择\u2009${selected.size}\u2009首` : '最近常听'
+					}
+				/>
+				{selectMode ? (
+					<>
+						<Appbar.Action
+							icon='select-all'
+							onPress={() => setSelected(new Set(tracks.map((t) => t.id)))}
+						/>
+						<Appbar.Action
+							icon='select-compare'
+							onPress={() =>
+								setSelected(
+									new Set(
+										tracks.filter((t) => !selected.has(t.id)).map((t) => t.id),
+									),
+								)
+							}
+						/>
+						<Appbar.Action
+							icon='playlist-plus'
+							onPress={() => {
+								const payloads = []
+								for (const selectedId of selected) {
+									const track = tracks.find((t) => t.id === selectedId)
+									if (track && track.artist) {
+										payloads.push({
+											track,
+											artist: track.artist,
+										})
+									}
+								}
+								openModal('BatchAddTracksToLocalPlaylist', {
+									payloads,
+								})
+							}}
+						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracks
+											.filter(
+												(t): t is BilibiliTrack =>
+													selected.has(t.id) && t.source === 'bilibili',
+											)
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('所选歌曲中没有 B 站曲目')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
+					</>
+				) : null}
 			</Appbar.Header>
 
 			<View style={styles.listContainer}>
@@ -121,6 +213,7 @@ export default function RecentlyPlayedPage() {
 						playTrack={handlePlay}
 						trackMenuItems={trackMenuItems}
 						selection={selection}
+						enablePlayEntirePlaylist
 						ListHeaderComponent={
 							<PlaylistHeader
 								title='最近常听'

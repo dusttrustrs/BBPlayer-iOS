@@ -58,6 +58,8 @@ export interface LyricLineItemProps {
 	preferredLyricType?: 'translation' | 'romaji'
 	fontFamily?: string | null
 	immersiveMode?: boolean
+	textAlign?: 'left' | 'center' | 'right'
+	lineSpacing?: 'compact' | 'normal' | 'relaxed'
 }
 
 export const ModernLyricLineItem = memo(function ModernLyricLineItem({
@@ -71,9 +73,24 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 	preferredLyricType = 'translation',
 	fontFamily,
 	immersiveMode = false,
+	textAlign = 'left',
+	lineSpacing = 'normal',
 }: LyricLineItemProps) {
 	const theme = useTheme()
 	const lyricsFontStyle = fontFamily ? { fontFamily } : undefined
+	const alignItems =
+		textAlign === 'center'
+			? 'center'
+			: textAlign === 'right'
+				? 'flex-end'
+				: 'flex-start'
+	const justifyContent = alignItems
+	const verticalPad =
+		lineSpacing === 'compact' ? 5 : lineSpacing === 'relaxed' ? 12 : 8
+	const subGap =
+		lineSpacing === 'compact' ? 2 : lineSpacing === 'relaxed' ? 10 : 6
+	const highlightShiftX =
+		textAlign === 'center' ? 0 : textAlign === 'right' ? -12 : 12
 
 	const isHighlighted = useDerivedValue(() => {
 		return currentHighlightIndex.value === index
@@ -103,7 +120,7 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 				opacity: withTiming(1, { duration: 300 }),
 				transform: [
 					{ scale: withTiming(1.05, { duration: 300 }) },
-					{ translateX: withTiming(12, { duration: 300 }) },
+					{ translateX: withTiming(highlightShiftX, { duration: 300 }) },
 				],
 			}
 		}
@@ -131,14 +148,20 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 	const renderContent = () => {
 		if (isVerbatim) {
 			return (
-				<View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+				<View
+					style={{
+						flexDirection: 'row',
+						flexWrap: 'wrap',
+						justifyContent,
+					}}
+				>
 					{item.spans.map((span, idx) => (
 						<KaraokeWord
 							// oxlint-disable-next-line react/no-array-index-key
 							key={`${index}_${idx}`}
 							span={span}
 							currentTime={currentTime}
-							baseStyle={styles.modernItemText}
+							baseStyle={[styles.modernItemText, { textAlign }]}
 							activeColor={theme.colors.primary}
 							inactiveColor={theme.colors.onSurfaceDisabled}
 							fontFamily={fontFamily}
@@ -150,7 +173,12 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 
 		return (
 			<Animated.Text
-				style={[styles.modernItemText, lyricsFontStyle, textAnimatedStyle]}
+				style={[
+					styles.modernItemText,
+					{ textAlign },
+					lyricsFontStyle,
+					textAnimatedStyle,
+				]}
 			>
 				{item.content}
 			</Animated.Text>
@@ -184,14 +212,22 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 	}
 
 	return (
-		<View style={styles.modernItemWrapper}>
+		<View style={[styles.modernItemWrapper, { paddingVertical: verticalPad }]}>
 			<Pressable
 				style={StyleSheet.absoluteFill}
 				onTouchStart={immersiveMode ? handleTouchStart : undefined}
 				onPress={immersiveMode ? handlePress : onPressBackground}
 			/>
 			<AnimatedPressable
-				style={[styles.modernItemButton, containerAnimatedStyle]}
+				style={[
+					styles.modernItemButton,
+					{
+						alignItems,
+						alignSelf: alignItems,
+						gap: subGap,
+					},
+					containerAnimatedStyle,
+				]}
 				onTouchStart={handleTouchStart}
 				onPress={handlePress}
 			>
@@ -200,6 +236,7 @@ export const ModernLyricLineItem = memo(function ModernLyricLineItem({
 					<Animated.Text
 						style={[
 							styles.modernItemTranslation,
+							{ textAlign },
 							lyricsFontStyle,
 							textAnimatedStyle,
 						]}
@@ -216,15 +253,13 @@ const styles = StyleSheet.create({
 	modernItemWrapper: {
 		flexDirection: 'column',
 		alignItems: 'stretch',
-		marginVertical: 4,
-		paddingVertical: 2,
 	},
 	modernItemButton: {
 		flexDirection: 'column',
 		alignItems: 'flex-start',
-		gap: 4,
+		gap: 6,
 		borderRadius: 8,
-		paddingVertical: 4,
+		paddingVertical: 2,
 		marginHorizontal: 30,
 		paddingLeft: 8,
 		paddingRight: 8,
@@ -243,6 +278,5 @@ const styles = StyleSheet.create({
 		fontWeight: '400',
 		letterSpacing: 0,
 		lineHeight: 26,
-		marginTop: 2,
 	},
 })

@@ -40,6 +40,7 @@ import type {
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
 import { formatMMSSToSeconds } from '@/utils/time'
+import toast from '@/utils/toast'
 
 const SEARCHBAR_HEIGHT = 72
 
@@ -108,8 +109,14 @@ export default function UploaderPage() {
 		}
 	}
 
-	const { selected, selectMode, toggle, enterSelectMode, exitSelectMode } =
-		useTrackSelection()
+	const {
+		selected,
+		selectMode,
+		toggle,
+		enterSelectMode,
+		exitSelectMode,
+		setSelected,
+	} = useTrackSelection()
 
 	const selection = useMemo(
 		() => ({
@@ -258,6 +265,20 @@ export default function UploaderPage() {
 				{selectMode ? (
 					<>
 						<Appbar.Action
+							icon='select-all'
+							onPress={() => setSelected(new Set(tracks.map((t) => t.id)))}
+						/>
+						<Appbar.Action
+							icon='select-compare'
+							onPress={() =>
+								setSelected(
+									new Set(
+										tracks.filter((t) => !selected.has(t.id)).map((t) => t.id),
+									),
+								)
+							}
+						/>
+						<Appbar.Action
 							icon='playlist-plus'
 							onPress={() => {
 								const payloads = []
@@ -273,6 +294,24 @@ export default function UploaderPage() {
 								openModal('BatchAddTracksToLocalPlaylist', {
 									payloads,
 								})
+							}}
+						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracks
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
 							}}
 						/>
 					</>
@@ -302,6 +341,7 @@ export default function UploaderPage() {
 					playTrack={playTrack}
 					trackMenuItems={trackMenuItems}
 					selection={selection}
+					enablePlayEntirePlaylist
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

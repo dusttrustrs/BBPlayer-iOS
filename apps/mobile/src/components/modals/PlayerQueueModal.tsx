@@ -9,8 +9,23 @@ import {
 } from '@lodev09/react-native-true-sheet'
 import Color from 'color'
 import type { RefObject } from 'react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Dimensions, Pressable, StyleSheet, View } from 'react-native'
+import {
+	memo,
+	useCallback,
+	useDeferredValue,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
+import {
+	Alert,
+	Dimensions,
+	Keyboard,
+	Pressable,
+	StyleSheet,
+	View,
+} from 'react-native'
 import {
 	GestureDetector,
 	GestureHandlerRootView,
@@ -35,7 +50,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import Button from '@/components/common/Button'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import {
@@ -564,13 +578,29 @@ const TrackItem = memo(
 							style={[
 								{
 									height: ROW_HEIGHT,
+									zIndex: 3,
 									backgroundColor: isSelected
-										? (colors.primaryContainer ?? colors.elevation.level3)
-										: groupMeta && enableQueueGrouping
-											? Color(colors.primaryContainer)
-													.alpha(isCurrentTrack ? 0.34 : 0.16)
-													.rgb()
-													.string()
+										? Color(colors.elevation.level1)
+												.mix(
+													Color(
+														colors.primaryContainer ?? colors.elevation.level3,
+													),
+													0.72,
+												)
+												.hex()
+										: groupMeta
+											? Color(colors.elevation.level1)
+													.mix(
+														Color(colors.primaryContainer),
+														enableQueueGrouping
+															? isCurrentTrack
+																? 0.34
+																: 0.16
+															: isCurrentTrack
+																? 0.18
+																: 0.08,
+													)
+													.hex()
 											: isCurrentTrack
 												? colors.elevation.level5
 												: colors.elevation.level1,
@@ -578,14 +608,14 @@ const TrackItem = memo(
 								rForegroundStyle,
 							]}
 						>
-							{groupMeta && enableQueueGrouping && (
+							{groupMeta && (
 								<View
 									pointerEvents='none'
 									style={[
 										styles.groupRail,
 										{
 											backgroundColor: Color(colors.primary)
-												.alpha(0.75)
+												.alpha(enableQueueGrouping ? 0.8 : 0.38)
 												.rgb()
 												.string(),
 											borderTopLeftRadius: groupMeta.isFirstInRun ? 2 : 0,
@@ -604,7 +634,7 @@ const TrackItem = memo(
 									height: ROW_HEIGHT,
 									flexDirection: 'row',
 									alignItems: 'center',
-									paddingLeft: groupMeta && enableQueueGrouping ? 18 : 14,
+									paddingLeft: groupMeta ? 18 : 14,
 									paddingRight: selectMode && canReorder ? 6 : 14,
 								}}
 							>
@@ -641,10 +671,7 @@ const TrackItem = memo(
 												flexDirection: 'column',
 												justifyContent: 'center',
 												paddingRight:
-													groupMeta &&
-													enableQueueGrouping &&
-													groupMeta.isFirstInRun &&
-													!selectMode
+													groupMeta && groupMeta.isFirstInRun && !selectMode
 														? 8
 														: 0,
 											}}
@@ -672,75 +699,88 @@ const TrackItem = memo(
 												>
 													{track.artist ?? '未知作者'}
 												</Text>
-												{groupMeta &&
-													enableQueueGrouping &&
-													!groupMeta.isFirstInRun && (
-														<View
+												{groupMeta && !groupMeta.isFirstInRun && (
+													<View
+														style={[
+															styles.memberIndexPill,
+															{
+																backgroundColor: Color(colors.primary)
+																	.alpha(enableQueueGrouping ? 0.14 : 0.08)
+																	.rgb()
+																	.string(),
+															},
+														]}
+													>
+														<Text
 															style={[
-																styles.memberIndexPill,
+																styles.memberIndexPillText,
 																{
-																	backgroundColor: Color(colors.primary)
-																		.alpha(0.14)
-																		.rgb()
-																		.string(),
+																	color: enableQueueGrouping
+																		? colors.primary
+																		: colors.onSurfaceVariant,
 																},
 															]}
 														>
-															<Text
-																style={[
-																	styles.memberIndexPillText,
-																	{ color: colors.primary },
-																]}
-															>
-																{groupMeta.memberIndex}/{groupMeta.memberCount}
-															</Text>
-														</View>
-													)}
+															{groupMeta.memberIndex}/{groupMeta.memberCount}
+														</Text>
+													</View>
+												)}
 											</View>
 										</View>
 									</View>
 								</Touchable>
-								{groupMeta &&
-									enableQueueGrouping &&
-									groupMeta.isFirstInRun &&
-									!selectMode && (
-										<Pressable
-											onPress={() => onPressGroupBadge(groupMeta)}
-											hitSlop={6}
-											style={({ pressed }) => [
-												styles.groupBadgePill,
+								{groupMeta && groupMeta.isFirstInRun && !selectMode && (
+									<Pressable
+										onPress={() => onPressGroupBadge(groupMeta)}
+										hitSlop={6}
+										style={({ pressed }) => [
+											styles.groupBadgePill,
+											{
+												backgroundColor: enableQueueGrouping
+													? colors.secondaryContainer
+													: colors.surfaceVariant,
+												borderColor: Color(
+													enableQueueGrouping
+														? colors.primary
+														: colors.outlineVariant,
+												)
+													.alpha(enableQueueGrouping ? 0.32 : 0.6)
+													.rgb()
+													.string(),
+												opacity: pressed ? 0.72 : 1,
+											},
+										]}
+									>
+										<PaperIcon
+											source={
+												groupMeta.isMultiPageGroup
+													? 'layers-outline'
+													: 'link-variant'
+											}
+											size={12}
+											color={
+												enableQueueGrouping
+													? colors.onSecondaryContainer
+													: colors.onSurfaceVariant
+											}
+										/>
+										<Text
+											numberOfLines={1}
+											style={[
+												styles.groupBadgeText,
 												{
-													backgroundColor: colors.secondaryContainer,
-													borderColor: Color(colors.primary)
-														.alpha(0.32)
-														.rgb()
-														.string(),
-													opacity: pressed ? 0.72 : 1,
+													color: enableQueueGrouping
+														? colors.onSecondaryContainer
+														: colors.onSurfaceVariant,
 												},
 											]}
 										>
-											<PaperIcon
-												source={
-													groupMeta.isMultiPageGroup
-														? 'layers-outline'
-														: 'link-variant'
-												}
-												size={12}
-												color={colors.onSecondaryContainer}
-											/>
-											<Text
-												numberOfLines={1}
-												style={[
-													styles.groupBadgeText,
-													{ color: colors.onSecondaryContainer },
-												]}
-											>
-												{groupMeta.isMultiPageGroup
-													? `分P组 · ${groupMeta.memberCount}首`
-													: `${groupMeta.groupTitle} · ${groupMeta.memberCount}首`}
-											</Text>
-										</Pressable>
-									)}
+											{groupMeta.isMultiPageGroup
+												? `分P组 · ${groupMeta.memberCount}首`
+												: `${groupMeta.groupTitle} · ${groupMeta.memberCount}首`}
+										</Text>
+									</Pressable>
+								)}
 								{selectMode && canReorder && (
 									<GestureDetector gesture={handleDragPan}>
 										<View style={styles.dragHandle}>
@@ -792,6 +832,19 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	)
 	const [groupEditor, setGroupEditor] = useState<GroupEditorState>(null)
 	const [groupNameInput, setGroupNameInput] = useState('')
+	const [searchMode, setSearchMode] = useState(false)
+	const [searchQuery, setSearchQuery] = useState('')
+	const deferredSearchQuery = useDeferredValue(searchQuery)
+
+	const toggleSearchMode = useCallback(() => {
+		setSearchMode((prev) => {
+			if (prev) {
+				setSearchQuery('')
+				Keyboard.dismiss()
+			}
+			return !prev
+		})
+	}, [])
 
 	const toggleSelectIndex = useCallback((idx: number) => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
@@ -808,6 +861,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 
 	const triggerSelectIndex = useCallback((idx: number) => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+		setSearchMode(false)
+		setSearchQuery('')
 		setSelectedIndices((prev) => {
 			const next = new Set(prev)
 			next.add(idx)
@@ -834,6 +889,30 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	useEffect(() => {
 		queueRef.current = queue
 	}, [queue])
+
+	const normalizedSearchQuery = deferredSearchQuery.trim().toLowerCase()
+	const isFiltering = searchMode && normalizedSearchQuery.length > 0
+
+	const displayItems = useMemo(() => {
+		if (!isFiltering) {
+			return queue.map((track, queueIndex) => ({ track, queueIndex }))
+		}
+		const matched: { track: OrpheusTrack; queueIndex: number }[] = []
+		for (let i = 0; i < queue.length; i++) {
+			const track = queue[i]
+			const title = track.title?.toLowerCase() ?? ''
+			const artist = track.artist?.toLowerCase() ?? ''
+			const groupTitle = track.groupTitle?.toLowerCase() ?? ''
+			if (
+				title.includes(normalizedSearchQuery) ||
+				artist.includes(normalizedSearchQuery) ||
+				groupTitle.includes(normalizedSearchQuery)
+			) {
+				matched.push({ track, queueIndex: i })
+			}
+		}
+		return matched
+	}, [queue, isFiltering, normalizedSearchQuery])
 
 	const { groupMetaMap, hasAnyGroup, groupMetaVersion } = useMemo(() => {
 		const counts = new Map<string, number>()
@@ -892,7 +971,10 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	}, [selectedIndices, queue])
 
 	const openCreateGroupEditor = useCallback(() => {
-		if (selectedIndices.size < 2) return
+		if (selectedIndices.size < 2) {
+			toast.info('请至少选择 2 首歌曲')
+			return
+		}
 		const sorted = Array.from(selectedIndices).sort((a, b) => a - b)
 		setGroupNameInput('')
 		setGroupEditor({ mode: 'create', indices: sorted })
@@ -901,6 +983,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	const handleConfirmGroupEditor = useCallback(async () => {
 		if (!groupEditor) return
 		const trimmed = groupNameInput.trim()
+		Keyboard.dismiss()
 		setClearing(true)
 		try {
 			if (groupEditor.mode === 'create') {
@@ -908,17 +991,29 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 					toast.error('当前版本暂不支持队列分组')
 					return
 				}
-				const gid = await Orpheus.groupQueueTracks(
-					groupEditor.indices,
-					trimmed || undefined,
-				)
+				const targetIndices = Array.from(selectedIndices).sort((a, b) => a - b)
+				if (targetIndices.length < 2) {
+					toast.info('请至少选择 2 首歌曲')
+					return
+				}
+				const gid = await Orpheus.groupQueueTracks(targetIndices, trimmed)
 				await usePlayerQueueStore.getState().sync()
-				if (gid) {
-					void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+				if (!gid) {
+					toast.error('绑定分组失败，请重试')
+					return
+				}
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+				if (!enableQueueGrouping) {
+					toast.success(
+						trimmed
+							? `已绑定分组「${trimmed}」（可在播放设置中开启「播放队列分组捆绑」防打乱）`
+							: `已绑定 ${targetIndices.length} 首歌曲（可在播放设置中开启「播放队列分组捆绑」防打乱）`,
+					)
+				} else {
 					toast.success(
 						trimmed
 							? `已绑定分组「${trimmed}」`
-							: `已将 ${groupEditor.indices.length} 首歌曲绑定为分组`,
+							: `已将 ${targetIndices.length} 首歌曲绑定为分组`,
 					)
 				}
 				exitSelectMode()
@@ -947,7 +1042,13 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		} finally {
 			setClearing(false)
 		}
-	}, [groupEditor, groupNameInput, exitSelectMode])
+	}, [
+		groupEditor,
+		groupNameInput,
+		selectedIndices,
+		enableQueueGrouping,
+		exitSelectMode,
+	])
 
 	const handleUngroupSelected = useCallback(async () => {
 		if (selectedIndices.size === 0) return
@@ -970,43 +1071,48 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		}
 	}, [selectedIndices, exitSelectMode])
 
-	const handlePressGroupBadge = useCallback((meta: QueueGroupMeta) => {
-		useModalStore.getState().close('Alert')
-		Alert.alert(
-			meta.isMultiPageGroup ? '分P曲目分组' : `分组「${meta.groupTitle}」`,
-			`包含 ${meta.memberCount} 首曲目，开启「播放队列分组捆绑」后随机播放不会被拆散。`,
-			[
-				{ text: '取消', style: 'cancel' },
-				{
-					text: '重命名分组',
-					onPress: () => {
-						setGroupNameInput(meta.groupTitle)
-						setGroupEditor({ mode: 'rename', groupId: meta.groupId })
+	const handlePressGroupBadge = useCallback(
+		(meta: QueueGroupMeta) => {
+			useModalStore.getState().close('Alert')
+			Alert.alert(
+				meta.isMultiPageGroup ? '分P曲目分组' : `分组「${meta.groupTitle}」`,
+				enableQueueGrouping
+					? `包含 ${meta.memberCount} 首曲目，随机播放时将捆绑在一起不被拆散。`
+					: `包含 ${meta.memberCount} 首曲目。当前「播放队列分组捆绑」开关已关闭，随机播放不会保持该分组顺序。`,
+				[
+					{ text: '取消', style: 'cancel' },
+					{
+						text: '重命名分组',
+						onPress: () => {
+							setGroupNameInput(meta.groupTitle)
+							setGroupEditor({ mode: 'rename', groupId: meta.groupId })
+						},
 					},
-				},
-				{
-					text: '解散该分组',
-					style: 'destructive',
-					onPress: () => {
-						void (async () => {
-							if (typeof Orpheus.ungroupQueueTracks !== 'function') return
-							setClearing(true)
-							try {
-								await Orpheus.ungroupQueueTracks(meta.groupId)
-								await usePlayerQueueStore.getState().sync()
-								void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
-								toast.success('已解散分组')
-							} catch (e) {
-								toastAndLogError('解散分组失败', e, 'Player.Queue')
-							} finally {
-								setClearing(false)
-							}
-						})()
+					{
+						text: '解散该分组',
+						style: 'destructive',
+						onPress: () => {
+							void (async () => {
+								if (typeof Orpheus.ungroupQueueTracks !== 'function') return
+								setClearing(true)
+								try {
+									await Orpheus.ungroupQueueTracks(meta.groupId)
+									await usePlayerQueueStore.getState().sync()
+									void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+									toast.success('已解散分组')
+								} catch (e) {
+									toastAndLogError('解散分组失败', e, 'Player.Queue')
+								} finally {
+									setClearing(false)
+								}
+							})()
+						},
 					},
-				},
-			],
-		)
-	}, [])
+				],
+			)
+		},
+		[enableQueueGrouping],
+	)
 
 	const removeSelectedTracksHandler = useCallback(() => {
 		if (selectedIndices.size === 0) return
@@ -1188,28 +1294,29 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	}, [])
 
 	const keyExtractor = useCallback(
-		(item: OrpheusTrack, index: number) => `${item.id}-${index}`,
+		(item: { track: OrpheusTrack; queueIndex: number }) =>
+			`${item.track.id}-${item.queueIndex}`,
 		[],
 	)
 
-	const canReorder = queue.length >= 2
+	const canReorder = queue.length >= 2 && !isFiltering
 
 	const renderItem = useCallback(
-		({ item, index }: { item: OrpheusTrack; index: number }) => (
+		({ item }: { item: { track: OrpheusTrack; queueIndex: number } }) => (
 			<TrackItem
-				track={item}
+				track={item.track}
 				onSwitchTrack={switchTrackHandler}
 				onRemoveTrack={removeTrackHandler}
-				index={index}
+				index={item.queueIndex}
 				onDragStart={startDrag}
 				onDragUpdate={updateDrag}
 				onDragEnd={endDrag}
 				canReorder={canReorder}
 				selectMode={selectMode}
-				isSelected={selectedIndices.has(index)}
+				isSelected={selectedIndices.has(item.queueIndex)}
 				onToggleSelect={toggleSelectIndex}
 				onTriggerSelect={triggerSelectIndex}
-				groupMeta={groupMetaMap.get(index)}
+				groupMeta={groupMetaMap.get(item.queueIndex)}
 				enableQueueGrouping={enableQueueGrouping}
 				onPressGroupBadge={handlePressGroupBadge}
 			/>
@@ -1288,6 +1395,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 						title: '多选管理',
 						image: MULTI_SELECT_ICON,
 						onPress: () => {
+							setSearchMode(false)
+							setSearchQuery('')
 							setSelectMode(true)
 						},
 						attributes: { disabled: queue.length === 0 },
@@ -1321,7 +1430,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	)
 
 	const selectedIndicesVersion = useMemo(() => {
-		return `${selectMode}-${canReorder}-${enableQueueGrouping}-${groupMetaVersion}-${selectedIndices.size}-${Array.from(
+		return `${selectMode}-${canReorder}-${enableQueueGrouping}-${groupMetaVersion}-${normalizedSearchQuery}-${selectedIndices.size}-${Array.from(
 			selectedIndices,
 		)
 			.sort((a, b) => a - b)
@@ -1331,6 +1440,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		canReorder,
 		enableQueueGrouping,
 		groupMetaVersion,
+		normalizedSearchQuery,
 		selectedIndices,
 	])
 
@@ -1352,6 +1462,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			onDidDismiss={() => {
 				cancelDrag()
 				exitSelectMode()
+				setSearchMode(false)
+				setSearchQuery('')
 				usePlayerQueueSheetStore.getState().setOpen(false)
 				setDidInitialScroll(false)
 				runPendingAction()
@@ -1415,7 +1527,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 							</View>
 						)}
 						<View style={{ flexDirection: 'row', alignItems: 'center' }}>
-							{selectMode && (
+							{selectMode ? (
 								<>
 									<IconButton
 										icon='link-variant-plus'
@@ -1436,6 +1548,15 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 										testID='player-queue-batch-delete'
 									/>
 								</>
+							) : (
+								<IconButton
+									icon={searchMode ? 'close' : 'magnify'}
+									size={22}
+									disabled={queue.length === 0}
+									onPress={toggleSearchMode}
+									accessibilityLabel={searchMode ? '关闭搜索' : '搜索播放队列'}
+									testID='player-queue-search-toggle'
+								/>
 							)}
 							<MenuView {...menuActions}>
 								<IconButton
@@ -1447,6 +1568,52 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 							</MenuView>
 						</View>
 					</View>
+					{searchMode && !selectMode && (
+						<Animated.View
+							entering={FadeInDown.duration(180).easing(
+								EASING_EMPHASIZED_DECEL,
+							)}
+							exiting={FadeOutUp.duration(120).easing(EASING_EMPHASIZED_ACCEL)}
+							style={[
+								styles.editorBar,
+								{
+									backgroundColor: theme.colors.elevation.level2,
+									borderBottomColor: theme.colors.outlineVariant,
+								},
+							]}
+						>
+							<TextInput
+								mode='outlined'
+								dense
+								placeholder='搜索队列中的歌曲、歌手或分组'
+								value={searchQuery}
+								onChangeText={setSearchQuery}
+								outlineStyle={{ borderRadius: 10 }}
+								style={styles.editorInput}
+								returnKeyType='search'
+								clearButtonMode='while-editing'
+								right={
+									searchQuery.length > 0 ? (
+										<TextInput.Icon
+											icon='close-circle-outline'
+											onPress={() => setSearchQuery('')}
+										/>
+									) : undefined
+								}
+							/>
+							{isFiltering && (
+								<Text
+									variant='labelSmall'
+									style={{
+										color: theme.colors.onSurfaceVariant,
+										paddingHorizontal: 4,
+									}}
+								>
+									{displayItems.length}/{queue.length}
+								</Text>
+							)}
+						</Animated.View>
+					)}
 					{groupEditor && (
 						<Animated.View
 							entering={FadeInDown.duration(200).easing(
@@ -1473,30 +1640,55 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								onChangeText={setGroupNameInput}
 								outlineStyle={{ borderRadius: 10 }}
 								style={styles.editorInput}
-								autoFocus
 								returnKeyType='done'
 								onSubmitEditing={() => void handleConfirmGroupEditor()}
 							/>
-							<Button
-								mode='text'
-								compact
+							<Touchable
+								androidRipple={{}}
 								disabled={clearing}
 								onPress={() => {
+									Keyboard.dismiss()
 									setGroupEditor(null)
 									setGroupNameInput('')
 								}}
+								style={styles.editorActionBtn}
 							>
-								取消
-							</Button>
-							<Button
-								mode='contained-tonal'
-								compact
-								loading={clearing}
+								<Text
+									variant='labelLarge'
+									style={{
+										color: clearing
+											? theme.colors.onSurfaceDisabled
+											: theme.colors.primary,
+									}}
+								>
+									取消
+								</Text>
+							</Touchable>
+							<Touchable
+								androidRipple={{}}
 								disabled={clearing}
 								onPress={() => void handleConfirmGroupEditor()}
+								style={[
+									styles.editorConfirmBtn,
+									{
+										backgroundColor: clearing
+											? theme.colors.surfaceDisabled
+											: theme.colors.secondaryContainer,
+									},
+								]}
 							>
-								{groupEditor.mode === 'create' ? '绑定分组' : '保存'}
-							</Button>
+								<Text
+									variant='labelLarge'
+									style={{
+										color: clearing
+											? theme.colors.onSurfaceDisabled
+											: theme.colors.onSecondaryContainer,
+										fontWeight: '600',
+									}}
+								>
+									{groupEditor.mode === 'create' ? '绑定分组' : '保存'}
+								</Text>
+							</Touchable>
 						</Animated.View>
 					)}
 					<View
@@ -1508,7 +1700,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 						<ReorderableListProvider value={contextValue}>
 							<LegendList
 								ref={flatListRef}
-								data={queue}
+								data={displayItems}
 								extraData={selectedIndicesVersion}
 								renderItem={renderItem}
 								keyExtractor={keyExtractor}
@@ -1516,12 +1708,25 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								showsVerticalScrollIndicator={false}
 								nestedScrollEnabled
 								scrollEnabled={!isDragging}
+								keyboardShouldPersistTaps='handled'
 								onScroll={(event) => {
 									handleScroll(event.nativeEvent.contentOffset.y)
 								}}
 								onContentSizeChange={(_width, height) => {
 									handleContentSizeChange(height)
 								}}
+								ListEmptyComponent={
+									isFiltering ? (
+										<View style={styles.emptySearchContainer}>
+											<Text
+												variant='bodyMedium'
+												style={{ color: theme.colors.onSurfaceVariant }}
+											>
+												未找到匹配的歌曲
+											</Text>
+										</View>
+									) : null
+								}
 							/>
 						</ReorderableListProvider>
 						{activeDrag && draggedTrack && (
@@ -1676,6 +1881,25 @@ const styles = StyleSheet.create({
 		flex: 1,
 		height: 40,
 		fontSize: 14,
+	},
+	editorActionBtn: {
+		paddingHorizontal: 10,
+		paddingVertical: 8,
+		borderRadius: 999,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	editorConfirmBtn: {
+		paddingHorizontal: 14,
+		paddingVertical: 8,
+		borderRadius: 999,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	emptySearchContainer: {
+		paddingVertical: 48,
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 })
 

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatList, StyleSheet, View } from 'react-native'
 import { Dialog, Text, useTheme } from 'react-native-paper'
 
@@ -11,11 +11,14 @@ import { useDealFavoriteForOneVideo } from '@/hooks/mutations/bilibili/favorite'
 import {
 	favoriteListQueryKeys,
 	useGetFavoriteForOneVideo,
+	useGetFavoritePlaylists,
 } from '@/hooks/queries/bilibili/favorite'
 import { usePersonalInformation } from '@/hooks/queries/bilibili/user'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { bilibiliApi } from '@/lib/api/bilibili/api'
 import type { BilibiliPlaylist } from '@/types/apis/bilibili'
+import toast from '@/utils/toast'
 
 const FavoriteListItem = memo(function FavoriteListItem({
 	name,
@@ -48,8 +51,10 @@ FavoriteListItem.displayName = 'FavoriteListItem'
 
 const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 	bvid,
+	bvids,
 }: {
-	bvid: string
+	bvid?: string
+	bvids?: string[]
 }) {
 	const { colors } = useTheme()
 	const queryClient = useQueryClient()
@@ -61,12 +66,25 @@ const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 		[modalClose],
 	)
 
-	const {
-		data: playlists,
-		refetch,
-		isPending,
-		isError,
-	} = useGetFavoriteForOneVideo(bvid, personalInfo?.mid)
+	const batchBvids = useMemo(() => {
+		const raw = bvids && bvids.length > 0 ? bvids : []
+		return Array.from(new Set(raw.filter(Boolean)))
+	}, [bvids])
+	const isBatchMode = batchBvids.length > 0
+	const singleBvid = bvid ?? ''
+
+	const singleQuery = useGetFavoriteForOneVideo(
+		!isBatchMode ? singleBvid : '',
+		personalInfo?.mid,
+	)
+	const batchQuery = useGetFavoritePlaylists(
+		isBatchMode ? personalInfo?.mid : undefined,
+	)
+
+	const playlists = isBatchMode ? batchQuery.data : singleQuery.data
+	const isPending = isBatchMode ? batchQuery.isPending : singleQuery.isPending
+	const isError = isBatchMode ? batchQuery.isError : singleQuery.isError
+	const refetch = isBatchMode ? batchQuery.refetch : singleQuery.refetch
 
 	const { mutate: dealFavorite, isPending: isMutating } =
 		useDealFavoriteForOneVideo()
@@ -74,41 +92,99 @@ const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 	const [checkedList, setCheckedList] = useState<string[]>([])
 
 	useEffect(() => {
-		if (playlists) {
-			const initialCheckedIds = playlists
+		if (!isBatchMode && singleQuery.data) {
+			const initialCheckedIds = singleQuery.data
 				.filter((item) => item.fav_state === 1)
 				.map((item) => item.id.toString())
 
 			// oxlint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- 暂时没想到更好的解决办法
 			setCheckedList(initialCheckedIds)
+		} else if (isBatchMode) {
+			// oxlint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- 切换模式时清空选择
+			setCheckedList([])
 		}
-	}, [playlists])
+	}, [isBatchMode, singleQuery.data])
+
+	const runBatchFavorite = useCallback(
+		async (targetBvids: string[], targetFavIds: string[]) => {
+			const toastId = `batch-fav-${Date.now()}`
+			toast.loading(`正在批量收藏 (0/${targetBvids.length})...`, {
+				id: toastId,
+				duration: Infinity,
+			})
+			let successCount = 0
+			let failedCount = 0
+			for (let i = 0; i < targetBvids.length; i++) {
+				const currentBvid = targetBvids[i]
+				const res = await bilibiliApi.dealFavoriteForOneVideo({
+					bvid: currentBvid,
+					addToFavoriteIds: targetFavIds,
+					delInFavoriteIds: [],
+				})
+				if (res.isOk()) {
+					successCount++
+				} else {
+					failedCount++
+				}
+				toast.loading(`正在批量收藏 (${i + 1}/${targetBvids.length})...`, {
+					id: toastId,
+					duration: Infinity,
+				})
+				if (i < targetBvids.length - 1) {
+					await new Promise((resolve) => setTimeout(resolve, 120))
+				}
+			}
+			await queryClient.refetchQueries({
+				queryKey: ['bilibili', 'favoriteList', 'infiniteFavoriteList'],
+				type: 'active',
+			})
+			if (failedCount === 0) {
+				toast.success(`已成功收藏 ${successCount} 首曲目`, {
+					id: toastId,
+					duration: 2500,
+				})
+			} else {
+				toast.info(`收藏完成：成功 ${successCount}，失败 ${failedCount}`, {
+					id: toastId,
+					duration: 3500,
+				})
+			}
+		},
+		[queryClient],
+	)
 
 	const handleConfirm = useCallback(() => {
 		if (!playlists || isMutating) return
 
+		if (isBatchMode) {
+			if (checkedList.length === 0) {
+				toast.info('请至少选择一个收藏夹')
+				return
+			}
+			const targetBvids = [...batchBvids]
+			const targetFavIds = [...checkedList]
+			close()
+			void runBatchFavorite(targetBvids, targetFavIds)
+			return
+		}
+
+		const singleData = singleQuery.data
+		if (!singleData) return
+
 		const initialCheckedIds = new Set(
-			playlists
+			singleData
 				.filter((item) => item.fav_state === 1)
 				.map((item) => item.id.toString()),
 		)
 
 		const currentCheckedIds = new Set(checkedList)
 
-		const addToFavoriteIds: string[] = []
-		const delInFavoriteIds: string[] = []
-
-		for (const id of currentCheckedIds) {
-			if (!initialCheckedIds.has(id)) {
-				addToFavoriteIds.push(id)
-			}
-		}
-
-		for (const id of initialCheckedIds) {
-			if (!currentCheckedIds.has(id)) {
-				delInFavoriteIds.push(id)
-			}
-		}
+		const addToFavoriteIds = Array.from(currentCheckedIds).filter(
+			(id) => !initialCheckedIds.has(id),
+		)
+		const delInFavoriteIds = Array.from(initialCheckedIds).filter(
+			(id) => !currentCheckedIds.has(id),
+		)
 
 		if (addToFavoriteIds.length === 0 && delInFavoriteIds.length === 0) {
 			close()
@@ -117,7 +193,7 @@ const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 
 		try {
 			dealFavorite({
-				bvid,
+				bvid: singleBvid,
 				addToFavoriteIds,
 				delInFavoriteIds,
 			})
@@ -128,17 +204,21 @@ const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 		close()
 		queryClient.removeQueries({
 			queryKey: favoriteListQueryKeys.favoriteForOneVideo(
-				bvid,
+				singleBvid,
 				personalInfo?.mid,
 			),
 		})
 	}, [
 		playlists,
+		singleQuery.data,
 		isMutating,
+		isBatchMode,
+		batchBvids,
 		checkedList,
 		close,
+		runBatchFavorite,
 		dealFavorite,
-		bvid,
+		singleBvid,
 		queryClient,
 		personalInfo?.mid,
 	])
@@ -247,7 +327,11 @@ const AddToFavoriteListsModal = memo(function AddToFavoriteListsModal({
 
 	return (
 		<>
-			<Dialog.Title>添加到收藏夹</Dialog.Title>
+			<Dialog.Title>
+				{isBatchMode
+					? `批量添加到收藏夹（共 ${batchBvids.length} 首）`
+					: '添加到收藏夹'}
+			</Dialog.Title>
 			{renderContent()}
 		</>
 	)

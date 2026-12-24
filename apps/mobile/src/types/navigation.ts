@@ -13,7 +13,7 @@ export interface ModalPropsMap {
 		initialQuery: string
 		onMatch: (result: MatchResult) => void
 	}
-	AddVideoToBilibiliFavorite: { bvid: string }
+	AddVideoToBilibiliFavorite: { bvid?: string; bvids?: string[] }
 	EditPlaylistMetadata: { playlist: Playlist }
 	EditTrackMetadata: { track: Track }
 	CookieLogin: undefined

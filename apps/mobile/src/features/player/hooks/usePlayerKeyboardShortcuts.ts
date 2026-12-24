@@ -302,6 +302,7 @@ export function usePlayerKeyboardShortcuts({
 					state.doThumbUpAction({
 						bvid: track.bilibiliMetadata.bvid,
 						like: !state.isThumbUp,
+						track,
 					})
 					return
 				}

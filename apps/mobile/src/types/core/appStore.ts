@@ -37,7 +37,10 @@ interface Settings {
 	enableSystemMediaControl?: boolean
 	clearQueueKeepPlaying?: boolean
 	enableQueueGrouping?: boolean
+	playEntirePlaylistOnTrackTap?: boolean
+	likedPlaylistId?: number | null
 	rotatePlayerCover?: boolean
+	rotatePlayerCoverDirection?: 'cw' | 'ccw'
 	spectrumVisualizerStyle?: 'native' | 'wave'
 	playlistOrder?: number[]
 	downloadedOrder?: string[]
@@ -48,6 +51,8 @@ interface Settings {
 	lyricsCustomFontFamily?: string | null
 	lyricsCustomFontDisplayName?: string | null
 	lyricControlButtonMode?: 'always' | 'auto-hide' | 'never'
+	lyricsTextAlign?: 'left' | 'center' | 'right'
+	lyricsLineSpacing?: 'compact' | 'normal' | 'relaxed'
 	separateCustomFonts?: boolean
 	enableLongPressCoverSwitchLayout?: boolean
 	enableImmersivePlayback?: boolean

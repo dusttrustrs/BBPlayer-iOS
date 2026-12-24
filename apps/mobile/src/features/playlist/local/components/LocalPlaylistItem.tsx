@@ -22,11 +22,13 @@ import Animated, {
 import TextTicker from 'react-native-text-ticker'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
+import { MenuView } from '@/components/common/FunctionalMenu'
 import { ReorderableRow } from '@/components/common/ReorderableListAnimation'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { VariantPlainText } from '@/components/common/VariantPlainText'
 import { MultiPageBadge } from '@/features/playlist/shared/MultiPageBadge'
 import useIsCurrentTrack from '@/hooks/player/useIsCurrentTrack'
+import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import {
 	LIST_ITEM_COVER_SIZE,
 	LIST_ITEM_BORDER_RADIUS,
@@ -47,6 +49,7 @@ export interface TrackMenuItem {
 interface TrackListItemProps {
 	index: number
 	onTrackPress: () => void
+	menuItems?: TrackMenuItem[]
 	onMenuPress?: () => void
 	/**
 	 * 拖拽把手上的 RNGH 合成手势回调。
@@ -85,6 +88,7 @@ const DOUBLE_TAP_WINDOW_MS = 240
 export const TrackListItem = memo(function TrackListItem({
 	index,
 	onTrackPress,
+	menuItems,
 	onMenuPress,
 	onDragStart,
 	onDragUpdate,
@@ -113,6 +117,14 @@ export const TrackListItem = memo(function TrackListItem({
 
 	const highlighted =
 		((isCurrentTrack || highlightedOverride) && !selectMode) || isSelected
+
+	const menuActions = useMenuActions(
+		(menuItems ?? []).map(({ leadingIcon, danger, ...item }) => ({
+			...item,
+			image: leadingIcon,
+			...(danger ? { attributes: { destructive: true } } : {}),
+		})),
+	)
 
 	const haloScaleX = useSharedValue(0.1)
 	const haloScaleY = useSharedValue(0.4)
@@ -387,6 +399,19 @@ export const TrackListItem = memo(function TrackListItem({
 											</View>
 										</GestureDetector>
 									) : null
+								) : menuItems && menuItems.length > 0 ? (
+									<MenuView {...menuActions}>
+										<Touchable
+											androidRipple={{}}
+											style={styles.menuButton}
+										>
+											<Icon
+												source='dots-vertical'
+												size={20}
+												color={theme.colors.primary}
+											/>
+										</Touchable>
+									</MenuView>
 								) : (
 									<Touchable
 										androidRipple={{}}

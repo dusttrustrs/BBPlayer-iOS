@@ -1,29 +1,18 @@
 import { DownloadState } from '@bbplayer/orpheus'
-import { Icon as ExpoIcon, Host } from '@expo/ui'
 import type {
 	LegendListProps,
 	LegendListRef,
 } from '@legendapp/list/react-native'
 import { LegendList } from '@legendapp/list/react-native'
-import { TrueSheet } from '@lodev09/react-native-true-sheet'
 import type { RefObject } from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
-import SquircleView from 'react-native-fast-squircle'
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable'
-import {
-	Divider,
-	Icon,
-	List,
-	Text,
-	TouchableRipple,
-	useTheme,
-} from 'react-native-paper'
+import { useCallback, useMemo } from 'react'
+import { StyleSheet, View } from 'react-native'
+import { Divider, Text, useTheme } from 'react-native-paper'
 import type { MD3Theme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
-import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
+import { alert } from '@/components/modals/AlertModal'
 import {
 	type LocalDisplayRow,
 	buildLocalDisplayRows,
@@ -32,21 +21,20 @@ import {
 	MultiPageLoadingRow,
 	MultiPageSubRow,
 } from '@/features/playlist/shared/MultiPageSubRow'
+import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useBatchDownloadStatus } from '@/hooks/queries/orpheus'
-import usePreventRemove from '@/hooks/router/usePreventRemove'
-import { useDeferredSheetAction } from '@/hooks/ui/useDeferredSheetAction'
-import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { BilibiliTrack, Playlist, Track } from '@/types/core/media'
 import type {
 	ListRenderItemInfoWithExtraData,
 	SelectionState,
 } from '@/types/legendlist'
 import * as Haptics from '@/utils/haptics'
-import { resolveTrackCover } from '@/utils/imageUrl'
 
 import type { TrackMenuItem } from './LocalPlaylistItem'
 import { TrackListItem } from './LocalPlaylistItem'
+
+// Swipe actions powered by ReanimatedSwipeable via SwipeableTrackRow
 
 const EMPTY_IDS: string[] = []
 const EMPTY_SET: Set<string> = new Set()
@@ -98,6 +86,8 @@ interface LocalTrackListProps extends Omit<
 	downloadStatus?: Record<string, DownloadState>
 	/** 左滑删除回调（仅本地可编辑歌单有效） */
 	onDeleteTrack?: (trackId: number) => void
+	/** 左滑批量删除分 P 组回调（仅本地可编辑歌单有效） */
+	onDeleteTracks?: (trackIds: number[]) => void
 	/** 当前展开的分 P bvid 集合 */
 	expandedBvids?: Set<string>
 	/** 异步拉取的分 P 列表映射 */
@@ -135,7 +125,10 @@ interface LocalTrackListProps extends Omit<
 
 interface ExtraData {
 	handleTrackPress: (track: Track) => void
-	handleMenuPress: (track: Track, downloadState?: DownloadState) => void
+	trackMenuItems: (
+		track: Track,
+		downloadState?: DownloadState,
+	) => TrackMenuItem[]
 	selection: SelectionState
 	playlist: Playlist
 	downloadStatus?: Record<string, DownloadState>
@@ -144,6 +137,7 @@ interface ExtraData {
 	playableOfflineKeys?: Set<string>
 	isSearching?: boolean
 	onDeleteTrack?: (trackId: number) => void
+	onDeleteTracks?: (trackIds: number[]) => void
 	fetchedPartsByBvid: Record<string, BilibiliTrack[]>
 	onToggleMultiPageExpand?: (
 		bvid: string,
@@ -165,35 +159,6 @@ interface ExtraData {
 	isReadOnly: boolean
 }
 
-const SwipeDeleteAction = ({
-	colors,
-	onPress,
-}: {
-	colors: MD3Theme['colors']
-	onPress: () => void
-}) => (
-	<Pressable
-		onPress={() => {
-			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-			onPress()
-		}}
-		style={({ pressed }) => [
-			styles.swipeDeleteAction,
-			{
-				backgroundColor: colors.error,
-				opacity: pressed ? 0.85 : 1,
-			},
-		]}
-		accessibilityLabel='删除歌曲'
-	>
-		<Icon
-			source='trash-can-outline'
-			size={22}
-			color={colors.onError}
-		/>
-	</Pressable>
-)
-
 const renderItem = ({
 	item: row,
 	extraData,
@@ -201,7 +166,7 @@ const renderItem = ({
 	if (!extraData) throw new Error('Extradata 不存在')
 	const {
 		handleTrackPress,
-		handleMenuPress,
+		trackMenuItems,
 		selection,
 		playlist,
 		downloadStatus,
@@ -210,6 +175,7 @@ const renderItem = ({
 		playableOfflineKeys,
 		isSearching,
 		onDeleteTrack,
+		onDeleteTracks,
 		fetchedPartsByBvid,
 		onToggleMultiPageExpand,
 		onPlayMultiPageGroup,
@@ -251,11 +217,19 @@ const renderItem = ({
 							handleTrackPress(row.track)
 						}
 					}}
-					onMenuPress={() => handleMenuPress(row.track, partDownloadState)}
+					menuItems={trackMenuItems(row.track, partDownloadState)}
 				/>
 			</View>
 		)
 	}
+
+	const canSwipeSelect = !selection.active && !isReadOnly
+	const canSwipeDelete =
+		!selection.active &&
+		!isReadOnly &&
+		playlist.type === 'local' &&
+		(typeof onDeleteTrack === 'function' ||
+			typeof onDeleteTracks === 'function')
 
 	if (row.kind === 'multipage-group') {
 		const firstPart = row.parts[0]
@@ -268,61 +242,91 @@ const renderItem = ({
 			currentTrackKey && row.parts.some((p) => p.uniqueKey === currentTrackKey),
 		)
 
+		const groupNode = (
+			<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
+				<TrackListItem
+					index={row.displayIndex}
+					onTrackPress={() => {
+						if (onPlayMultiPageGroup) {
+							onPlayMultiPageGroup(row.bvid, row.parentTrack, row.parts)
+						} else {
+							handleTrackPress(firstPart)
+						}
+					}}
+					menuItems={trackMenuItems(firstPart, downloadState)}
+					onDragStart={
+						isReadOnly || !onDragStart
+							? undefined
+							: (absoluteY) =>
+									onDragStart(row.originalIndex, row.parentTrack.id, absoluteY)
+					}
+					onDragUpdate={isReadOnly ? undefined : onDragUpdate}
+					onDragEnd={isReadOnly ? undefined : onDragEnd}
+					disabled={
+						row.parentTrack.source === 'bilibili' &&
+						!row.parentTrack.bilibiliMetadata.videoIsValid
+					}
+					data={row.parentTrack}
+					playlist={playlist}
+					toggleSelected={(id: number) => {
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+						selection.toggle(id)
+					}}
+					isSelected={selection.selected.has(row.parentTrack.id)}
+					selectMode={selection.active}
+					isSearching={isSearching}
+					enterSelectMode={(id: number) => {
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+						selection.enter(id)
+					}}
+					downloadState={downloadState}
+					isReadOnly={isReadOnly}
+					isMultiPage
+					multiPageCount={row.pageCount}
+					isMultiPageExpanded={row.isExpanded}
+					onDoubleTapExpand={
+						onToggleMultiPageExpand
+							? () => onToggleMultiPageExpand(row.bvid, row.parentTrack, true)
+							: undefined
+					}
+					highlightedOverride={isHighlighted}
+				/>
+			</View>
+		)
+
 		return (
 			<>
-				<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
-					<TrackListItem
-						index={row.displayIndex}
-						onTrackPress={() => {
-							if (onPlayMultiPageGroup) {
-								onPlayMultiPageGroup(row.bvid, row.parentTrack, row.parts)
-							} else {
-								handleTrackPress(firstPart)
-							}
-						}}
-						onMenuPress={() => handleMenuPress(firstPart, downloadState)}
-						onDragStart={
-							isReadOnly || !onDragStart
-								? undefined
-								: (absoluteY) =>
-										onDragStart(
-											row.originalIndex,
-											row.parentTrack.id,
-											absoluteY,
-										)
-						}
-						onDragUpdate={isReadOnly ? undefined : onDragUpdate}
-						onDragEnd={isReadOnly ? undefined : onDragEnd}
-						disabled={
-							row.parentTrack.source === 'bilibili' &&
-							!row.parentTrack.bilibiliMetadata.videoIsValid
-						}
-						data={row.parentTrack}
-						playlist={playlist}
-						toggleSelected={(id: number) => {
-							void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-							selection.toggle(id)
-						}}
-						isSelected={selection.selected.has(row.parentTrack.id)}
-						selectMode={selection.active}
-						isSearching={isSearching}
-						enterSelectMode={(id: number) => {
-							void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
-							selection.enter(id)
-						}}
-						downloadState={downloadState}
-						isReadOnly={isReadOnly}
-						isMultiPage
-						multiPageCount={row.pageCount}
-						isMultiPageExpanded={row.isExpanded}
-						onDoubleTapExpand={
-							onToggleMultiPageExpand
-								? () => onToggleMultiPageExpand(row.bvid, row.parentTrack, true)
-								: undefined
-						}
-						highlightedOverride={isHighlighted}
-					/>
-				</View>
+				<SwipeableTrackRow
+					enabled={canSwipeSelect || canSwipeDelete}
+					canSelect={canSwipeSelect}
+					canDelete={canSwipeDelete}
+					onSwipeSelect={() => {
+						selection.enter(row.parentTrack.id)
+					}}
+					onSwipeDelete={() => {
+						const partIds = row.parts.map((p) => p.id)
+						alert(
+							'移除分 P 歌曲',
+							`确定从播放列表移除「${row.parentTrack.title}」的 ${partIds.length} 个分 P 吗？`,
+							[
+								{ text: '取消' },
+								{
+									text: '确定',
+									onPress: () => {
+										if (onDeleteTracks) {
+											onDeleteTracks(partIds)
+										} else if (onDeleteTrack) {
+											for (const pid of partIds) onDeleteTrack(pid)
+										}
+									},
+								},
+							],
+							{ cancelable: true },
+						)
+					}}
+				>
+					{groupNode}
+				</SwipeableTrackRow>
 				{insertAfterIndex === row.originalIndex && (
 					<View
 						pointerEvents='none'
@@ -360,9 +364,7 @@ const renderItem = ({
 						handleTrackPress(item)
 					}
 				}}
-				onMenuPress={() => {
-					handleMenuPress(item, downloadState)
-				}}
+				menuItems={trackMenuItems(item, downloadState)}
 				onDragStart={
 					isReadOnly || !onDragStart
 						? undefined
@@ -401,31 +403,32 @@ const renderItem = ({
 		</View>
 	)
 
-	const canSwipeDelete =
-		!selection.active &&
-		!isReadOnly &&
-		playlist.type === 'local' &&
-		typeof onDeleteTrack === 'function'
-
 	return (
 		<>
-			{canSwipeDelete ? (
-				<ReanimatedSwipeable
-					friction={2}
-					overshootRight={false}
-					rightThreshold={48}
-					renderRightActions={() => (
-						<SwipeDeleteAction
-							colors={colors}
-							onPress={() => onDeleteTrack(item.id)}
-						/>
-					)}
-				>
-					{itemNode}
-				</ReanimatedSwipeable>
-			) : (
-				itemNode
-			)}
+			<SwipeableTrackRow
+				enabled={canSwipeSelect || canSwipeDelete}
+				canSelect={canSwipeSelect}
+				canDelete={canSwipeDelete}
+				onSwipeSelect={() => {
+					selection.enter(item.id)
+				}}
+				onSwipeDelete={() => {
+					alert(
+						'移除歌曲',
+						`确定从播放列表移除「${item.title}」吗？`,
+						[
+							{ text: '取消' },
+							{
+								text: '确定',
+								onPress: () => onDeleteTrack?.(item.id),
+							},
+						],
+						{ cancelable: true },
+					)
+				}}
+			>
+				{itemNode}
+			</SwipeableTrackRow>
 			{insertAfterIndex === row.originalIndex && (
 				<View
 					pointerEvents='none'
@@ -437,60 +440,6 @@ const renderItem = ({
 				/>
 			)}
 		</>
-	)
-}
-
-const HighFreqButton = ({
-	item,
-	onDismiss,
-}: {
-	item: TrackMenuItem
-	onDismiss: (action: () => void) => void
-}) => {
-	const theme = useTheme()
-
-	return (
-		<SquircleView
-			style={{
-				borderRadius: 16,
-				overflow: 'hidden',
-				backgroundColor: theme.colors.elevation.level2,
-				flex: 1,
-				marginHorizontal: 4,
-			}}
-			cornerSmoothing={0.6}
-		>
-			<TouchableRipple
-				onPress={() => {
-					onDismiss(item.onPress)
-				}}
-				style={{ flex: 1 }}
-			>
-				<View
-					style={{
-						alignItems: 'center',
-						justifyContent: 'center',
-						paddingVertical: 16,
-						height: 80,
-					}}
-				>
-					<Host matchContents>
-						<ExpoIcon
-							name={item.leadingIcon}
-							size={28}
-							color={theme.colors.onSurface}
-						/>
-					</Host>
-					<Text
-						variant='labelMedium'
-						style={{ marginTop: 8 }}
-						numberOfLines={1}
-					>
-						{item.title}
-					</Text>
-				</View>
-			</TouchableRipple>
-		</SquircleView>
 	)
 }
 
@@ -510,6 +459,7 @@ export function LocalTrackList({
 	isSearching,
 	downloadStatus: downloadStatusProp,
 	onDeleteTrack,
+	onDeleteTracks,
 	expandedBvids,
 	fetchedPartsByBvid,
 	loadingBvids,
@@ -536,10 +486,6 @@ export function LocalTrackList({
 	)
 	const { data: fetchedDownloadStatus } = useBatchDownloadStatus(ids)
 	const downloadStatus = downloadStatusProp ?? fetchedDownloadStatus
-	const sheetRef = useRef<TrueSheet>(null)
-	const menuScrollViewRef = useRef<ScrollView>(null)
-	const [menuSheetMounted, setMenuSheetMounted] = useState(false)
-	const { deferAction, runPendingAction } = useDeferredSheetAction()
 
 	const resolvedPartsByBvid = fetchedPartsByBvid ?? EMPTY_PARTS_MAP
 	const collapseEnabled =
@@ -565,57 +511,6 @@ export function LocalTrackList({
 		],
 	)
 
-	const [menuState, setMenuState] = useState<{
-		visible: boolean
-		track: Track | null
-		downloadState?: DownloadState
-	}>({
-		visible: false,
-		track: null,
-		downloadState: undefined,
-	})
-	const setMenuSheetRef = useCallback((sheet: TrueSheet | null) => {
-		sheetRef.current = sheet
-		if (sheet) {
-			sheet.present().catch(() => {
-				setMenuState((prev) => ({ ...prev, visible: false }))
-			})
-		}
-	}, [])
-
-	const handleMenuPress = useCallback(
-		(track: Track, downloadState?: DownloadState) => {
-			setMenuState({ visible: true, track, downloadState })
-			if (sheetRef.current) {
-				sheetRef.current?.present().catch(() => {
-					setMenuState((prev) => ({ ...prev, visible: false }))
-				})
-				return
-			}
-			setMenuSheetMounted(true)
-		},
-		[],
-	)
-
-	const dismissMenu = useCallback(
-		(action?: () => void) => {
-			if (action) deferAction(action)
-			sheetRef.current?.dismiss().catch(() => {
-				// ignore error
-			})
-		},
-		[deferAction],
-	)
-
-	const { highFreqItems, normalItems } = (() => {
-		if (!menuState.track) return { highFreqItems: [], normalItems: [] }
-		const allItems = trackMenuItems(menuState.track, menuState.downloadState)
-		return {
-			highFreqItems: allItems.filter((i) => i.isHighFreq),
-			normalItems: allItems.filter((i) => !i.isHighFreq),
-		}
-	})()
-
 	const handleViewableItemsChanged = useCallback(
 		({ viewableItems }: { viewableItems: { item: LocalDisplayRow }[] }) => {
 			if (!onViewableTrackKeysChange) return
@@ -638,7 +533,7 @@ export function LocalTrackList({
 		() => ({
 			selection,
 			handleTrackPress,
-			handleMenuPress,
+			trackMenuItems,
 			playlist,
 			downloadStatus,
 			isStale,
@@ -646,6 +541,7 @@ export function LocalTrackList({
 			playableOfflineKeys,
 			isSearching,
 			onDeleteTrack,
+			onDeleteTracks,
 			fetchedPartsByBvid: resolvedPartsByBvid,
 			onToggleMultiPageExpand,
 			onPlayMultiPageGroup,
@@ -660,7 +556,7 @@ export function LocalTrackList({
 		[
 			selection,
 			handleTrackPress,
-			handleMenuPress,
+			trackMenuItems,
 			playlist,
 			downloadStatus,
 			isStale,
@@ -668,6 +564,7 @@ export function LocalTrackList({
 			playableOfflineKeys,
 			isSearching,
 			onDeleteTrack,
+			onDeleteTracks,
 			resolvedPartsByBvid,
 			onToggleMultiPageExpand,
 			onPlayMultiPageGroup,
@@ -681,175 +578,42 @@ export function LocalTrackList({
 		],
 	)
 
-	usePreventRemove(
-		menuState.visible,
-		() => {
-			setMenuState({ visible: false, track: null, downloadState: undefined })
-			sheetRef.current?.dismiss().catch(() => {
-				// ignore error
-			})
-		},
-		{ disableIosSwipeBack: true },
-	)
-
 	return (
-		<>
-			<LegendList
-				ref={listRef}
-				data={displayRows}
-				renderItem={renderItem}
-				getItemType={getItemType}
-				extraData={extraData}
-				recycleItems
-				ItemSeparatorComponent={ListDivider}
-				ListHeaderComponent={ListHeaderComponent}
-				keyExtractor={keyExtractor}
-				onViewableItemsChanged={
-					onViewableTrackKeysChange ? handleViewableItemsChanged : undefined
-				}
-				contentContainerStyle={{
-					pointerEvents: menuState.visible ? 'none' : 'auto',
-					paddingBottom: haveTrack ? 70 + insets.bottom : insets.bottom,
-				}}
-				showsVerticalScrollIndicator={false}
-				ListFooterComponent={
-					(isFetchingNextPage ? (
-						<View style={styles.footerLoadingContainer}>
-							<ActivityIndicator size='small' />
-						</View>
-					) : hasNextPage ? (
-						<Text
-							variant='titleMedium'
-							style={styles.footerReachedEnd}
-						>
-							•
-						</Text>
-					) : null) ?? flashListProps.ListFooterComponent
-				}
-				onEndReached={onEndReached}
-				onEndReachedThreshold={0.8}
-				{...flashListProps}
-			/>
-			{menuSheetMounted && (
-				<TrueSheet
-					ref={setMenuSheetRef}
-					detents={['auto']}
-					cornerRadius={24}
-					backgroundColor={theme.colors.elevation.level1}
-					style={{ flex: 1 }}
-					onDidDismiss={() => {
-						setMenuState((prev) => ({ ...prev, visible: false }))
-						runPendingAction()
-					}}
-					scrollableRef={menuScrollViewRef}
-				>
-					<ScrollView
-						ref={menuScrollViewRef}
-						style={{ marginTop: 32, flex: 1 }}
+		<LegendList
+			ref={listRef}
+			data={displayRows}
+			renderItem={renderItem}
+			getItemType={getItemType}
+			extraData={extraData}
+			recycleItems
+			ItemSeparatorComponent={ListDivider}
+			ListHeaderComponent={ListHeaderComponent}
+			keyExtractor={keyExtractor}
+			onViewableItemsChanged={
+				onViewableTrackKeysChange ? handleViewableItemsChanged : undefined
+			}
+			contentContainerStyle={{
+				paddingBottom: haveTrack ? 70 + insets.bottom : insets.bottom,
+			}}
+			showsVerticalScrollIndicator={false}
+			ListFooterComponent={
+				(isFetchingNextPage ? (
+					<View style={styles.footerLoadingContainer}>
+						<ActivityIndicator size='small' />
+					</View>
+				) : hasNextPage ? (
+					<Text
+						variant='titleMedium'
+						style={styles.footerReachedEnd}
 					>
-						{menuState.track && (
-							<>
-								<View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-									<View
-										style={{
-											flexDirection: 'row',
-											gap: 8,
-											alignItems: 'center',
-										}}
-									>
-										<CoverWithPlaceHolder
-											id={menuState.track.id}
-											cover={
-												menuState.downloadState === DownloadState.COMPLETED
-													? resolveTrackCover(
-															menuState.track.uniqueKey,
-															menuState.track.coverUrl,
-														)
-													: menuState.track.coverUrl
-											}
-											title={menuState.track.title}
-											size={LIST_ITEM_COVER_SIZE}
-										/>
-										<View style={{ flex: 1, flexDirection: 'column' }}>
-											<Text variant='titleMedium'>{menuState.track.title}</Text>
-											<Text
-												variant='bodySmall'
-												style={{ opacity: 0.6 }}
-												numberOfLines={1}
-											>
-												{menuState.track.artist?.name ?? '未知艺术家'}
-											</Text>
-										</View>
-									</View>
-									<Divider style={{ marginTop: 12 }} />
-									{highFreqItems.length > 0 && (
-										<View
-											style={{
-												flexDirection: 'row',
-												paddingBottom: 12,
-												paddingTop: 16,
-												width: '100%',
-											}}
-										>
-											{highFreqItems.map((item, index) => (
-												<HighFreqButton
-													// oxlint-disable-next-line react/no-array-index-key
-													key={index}
-													item={item}
-													onDismiss={dismissMenu}
-												/>
-											))}
-										</View>
-									)}
-								</View>
-
-								{normalItems.map((menuItem, index) => (
-									<List.Item
-										// oxlint-disable-next-line react/no-array-index-key
-										key={index}
-										title={menuItem.title}
-										titleStyle={
-											menuItem.danger ? { color: theme.colors.error } : {}
-										}
-										left={(props) =>
-											menuItem.leadingIcon ? (
-												<View
-													style={[
-														props.style,
-														{
-															width: 40,
-															height: 40,
-															alignItems: 'center',
-															justifyContent: 'center',
-														},
-													]}
-													pointerEvents='none'
-												>
-													<Host matchContents>
-														<ExpoIcon
-															name={menuItem.leadingIcon}
-															size={24}
-															color={
-																menuItem.danger
-																	? theme.colors.error
-																	: theme.colors.onSurface
-															}
-														/>
-													</Host>
-												</View>
-											) : null
-										}
-										onPress={() => {
-											dismissMenu(menuItem.onPress)
-										}}
-									/>
-								))}
-							</>
-						)}
-					</ScrollView>
-				</TrueSheet>
-			)}
-		</>
+						•
+					</Text>
+				) : null) ?? flashListProps.ListFooterComponent
+			}
+			onEndReached={onEndReached}
+			onEndReachedThreshold={0.8}
+			{...flashListProps}
+		/>
 	)
 }
 
@@ -863,10 +627,5 @@ const styles = StyleSheet.create({
 	footerReachedEnd: {
 		textAlign: 'center',
 		paddingTop: 10,
-	},
-	swipeDeleteAction: {
-		width: 72,
-		alignItems: 'center',
-		justifyContent: 'center',
 	},
 })

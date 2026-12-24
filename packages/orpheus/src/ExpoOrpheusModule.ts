@@ -347,7 +347,7 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	/** 查询是否启用了队列分组捆绑。 */
 	getQueueGroupingEnabled?(): Promise<boolean>
 	/** 将队列中指定索引的曲目合并为一个分组（移动到首个选中项处连续排列），返回新 groupId。 */
-	groupQueueTracks?(indices: number[], groupTitle?: string): Promise<string>
+	groupQueueTracks?(indices: number[], groupTitle: string): Promise<string>
 	/** 解散指定 groupId 的分组（保留曲目在队列中）。 */
 	ungroupQueueTracks?(groupId: string): Promise<void>
 	/** 将队列中指定索引的曲目移出其所在分组。 */

@@ -26,6 +26,7 @@ import { queryClient } from '@/lib/config/queryClient'
 import type { BilibiliSeriesArchives } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
+import toast from '@/utils/toast'
 
 const mapApiItemToTrack = (
 	apiItem: NonNullable<BilibiliSeriesArchives['archives']>[number],
@@ -254,6 +255,24 @@ export default function SeriesPage() {
 								})
 							}}
 						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracks
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
 					</>
 				) : null}
 			</Appbar.Header>
@@ -265,6 +284,7 @@ export default function SeriesPage() {
 					playTrack={playTrack}
 					trackMenuItems={trackMenuItems}
 					selection={selection}
+					enablePlayEntirePlaylist
 					isFetchingNextPage={isFetchingNextPage}
 					hasNextPage={hasNextPage && !isFetchNextPageError}
 					{...(isFetchNextPageError

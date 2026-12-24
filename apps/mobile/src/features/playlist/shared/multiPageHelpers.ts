@@ -1,8 +1,14 @@
-import { getCachedOrFetchMultiPageList } from '@/lib/cache/multiPageCache'
+import {
+	getCachedMultiPageCount,
+	getCachedMultiPageListSync,
+	getCachedOrFetchMultiPageList,
+} from '@/lib/cache/multiPageCache'
 import { syncFacade } from '@/lib/facades/syncBilibiliPlaylist'
 import type { BilibiliMultipageVideo } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { addToQueue } from '@/utils/player'
+
+const inFlightMultiPagePlays = new Set<string>()
 
 export type LocalDisplayRow =
 	| {
@@ -71,6 +77,146 @@ export function buildSubPartTracks(
 	}))
 }
 
+export async function expandTracksMultiPages(
+	tracks: Track[],
+	options?: {
+		startFromKey?: string
+		isOffline?: boolean
+		playableOfflineKeys?: Set<string>
+		isRemote?: boolean
+		onProgress?: (expanding: boolean) => void
+	},
+): Promise<{ tracks: Track[]; startFromKey?: string }> {
+	const isOffline = Boolean(options?.isOffline)
+	const playableOfflineKeys = options?.playableOfflineKeys
+	const isRemote = Boolean(options?.isRemote)
+
+	const candidates = new Map<string, BilibiliTrack>()
+	const bvidsToFetch: string[] = []
+	const fetchedPagesByBvid = new Map<string, BilibiliMultipageVideo[]>()
+
+	for (const track of tracks) {
+		if (track.source !== 'bilibili') continue
+		if (track.bilibiliMetadata.isMultiPage) continue
+		if (track.bilibiliMetadata.cid) continue
+		if (!track.bilibiliMetadata.videoIsValid) continue
+
+		const bvid = track.bilibiliMetadata.bvid
+		if (candidates.has(bvid)) continue
+
+		const knownCount =
+			track.bilibiliMetadata.pageCount ?? getCachedMultiPageCount(bvid) ?? 0
+		const cachedPages = getCachedMultiPageListSync(bvid)
+		if (cachedPages && cachedPages.length > 1) {
+			candidates.set(bvid, track)
+			fetchedPagesByBvid.set(bvid, cachedPages)
+			continue
+		}
+		if (!isOffline && knownCount > 1) {
+			candidates.set(bvid, track)
+			bvidsToFetch.push(bvid)
+		}
+	}
+
+	if (bvidsToFetch.length > 0) {
+		options?.onProgress?.(true)
+		try {
+			const concurrency = 4
+			let cursor = 0
+			const worker = async () => {
+				while (cursor < bvidsToFetch.length) {
+					const idx = cursor++
+					const bvid = bvidsToFetch[idx]
+					const pages = await getCachedOrFetchMultiPageList(bvid)
+					if (pages && pages.length > 1) {
+						fetchedPagesByBvid.set(bvid, pages)
+					}
+				}
+			}
+			await Promise.allSettled(
+				Array.from({ length: Math.min(concurrency, bvidsToFetch.length) }, () =>
+					worker(),
+				),
+			)
+		} finally {
+			options?.onProgress?.(false)
+		}
+	}
+
+	let resolvedStartFromKey = options?.startFromKey
+	const seenKeys = new Set<string>()
+	const expandedTracks: Track[] = []
+	const tracksToSyncBg: BilibiliTrack[] = []
+	let startTrackToSyncAwait: BilibiliTrack | null = null
+
+	for (const track of tracks) {
+		if (
+			track.source === 'bilibili' &&
+			!track.bilibiliMetadata.isMultiPage &&
+			!track.bilibiliMetadata.cid
+		) {
+			const bvid = track.bilibiliMetadata.bvid
+			const pages = fetchedPagesByBvid.get(bvid)
+			if (pages && pages.length > 1) {
+				let parts = buildSubPartTracks(track, pages)
+				if (isOffline && playableOfflineKeys) {
+					const offlinePlayableParts = parts.filter((p) =>
+						playableOfflineKeys.has(p.uniqueKey),
+					)
+					if (offlinePlayableParts.length > 0) {
+						parts = offlinePlayableParts
+					} else if (playableOfflineKeys.has(track.uniqueKey)) {
+						if (!seenKeys.has(track.uniqueKey)) {
+							seenKeys.add(track.uniqueKey)
+							expandedTracks.push(track)
+						}
+						continue
+					} else {
+						continue
+					}
+				}
+				if (options?.startFromKey === track.uniqueKey && parts[0]) {
+					resolvedStartFromKey = parts[0].uniqueKey
+				}
+				for (const part of parts) {
+					if (seenKeys.has(part.uniqueKey)) continue
+					seenKeys.add(part.uniqueKey)
+					expandedTracks.push(part)
+					if (isRemote || !track.bilibiliMetadata.cid) {
+						if (
+							resolvedStartFromKey === part.uniqueKey &&
+							!startTrackToSyncAwait
+						) {
+							startTrackToSyncAwait = part
+						} else {
+							tracksToSyncBg.push(part)
+						}
+					}
+				}
+				continue
+			}
+		}
+
+		if (seenKeys.has(track.uniqueKey)) continue
+		seenKeys.add(track.uniqueKey)
+		expandedTracks.push(track)
+	}
+
+	if (startTrackToSyncAwait) {
+		await syncFacade.addTrackToLocal(startTrackToSyncAwait)
+	}
+	if (tracksToSyncBg.length > 0) {
+		void Promise.allSettled(
+			tracksToSyncBg.map((t) => syncFacade.addTrackToLocal(t)),
+		)
+	}
+
+	return {
+		tracks: expandedTracks,
+		startFromKey: resolvedStartFromKey,
+	}
+}
+
 export async function playMultiPageFromFirstPart({
 	bvid,
 	parentTrack,
@@ -88,72 +234,82 @@ export async function playMultiPageFromFirstPart({
 	isRemote?: boolean
 	playNext?: boolean
 }): Promise<boolean> {
-	let targetParts: Track[] = []
-
-	if (existingParts && existingParts.length > 0) {
-		targetParts = existingParts
-	} else if (parentTrack.source === 'bilibili') {
-		const pages = await getCachedOrFetchMultiPageList(bvid)
-		if (pages && pages.length > 1) {
-			targetParts = buildSubPartTracks(parentTrack, pages)
-		}
+	const flightKey = `${bvid}::${startPartKey ?? ''}::${playNext ? 'next' : 'play'}`
+	if (inFlightMultiPagePlays.has(flightKey)) {
+		return false
 	}
+	inFlightMultiPagePlays.add(flightKey)
 
-	if (targetParts.length > 0) {
-		const startTrack =
-			(startPartKey
-				? targetParts.find((t) => t.uniqueKey === startPartKey)
-				: undefined) ?? targetParts[0]
+	try {
+		let targetParts: Track[] = []
 
-		if (playNext) {
-			if (isRemote && startTrack.source === 'bilibili') {
-				await syncFacade.addTrackToLocal(startTrack)
+		if (existingParts && existingParts.length > 0) {
+			targetParts = existingParts
+		} else if (parentTrack.source === 'bilibili') {
+			const pages = await getCachedOrFetchMultiPageList(bvid)
+			if (pages && pages.length > 1) {
+				targetParts = buildSubPartTracks(parentTrack, pages)
 			}
-			return addToQueue({
+		}
+
+		if (targetParts.length > 0) {
+			const startTrack =
+				(startPartKey
+					? targetParts.find((t) => t.uniqueKey === startPartKey)
+					: undefined) ?? targetParts[0]
+
+			if (playNext) {
+				if (isRemote && startTrack.source === 'bilibili') {
+					await syncFacade.addTrackToLocal(startTrack)
+				}
+				return await addToQueue({
+					playlistId,
+					tracks: [startTrack],
+					playNow: false,
+					clearQueue: false,
+					playNext: true,
+				})
+			}
+
+			if ((isRemote || !existingParts) && startTrack.source === 'bilibili') {
+				await syncFacade.addTrackToLocal(startTrack)
+				const others = targetParts.filter(
+					(t): t is BilibiliTrack =>
+						t.source === 'bilibili' && t.uniqueKey !== startTrack.uniqueKey,
+				)
+				if (others.length > 0) {
+					void Promise.allSettled(
+						others.map((t) => syncFacade.addTrackToLocal(t)),
+					)
+				}
+			}
+
+			return await addToQueue({
 				playlistId,
-				tracks: [startTrack],
-				playNow: false,
+				tracks: targetParts,
+				playNow: true,
 				clearQueue: false,
-				playNext: true,
+				startFromKey: startTrack.uniqueKey,
+				playNext: false,
 			})
 		}
 
-		if ((isRemote || !existingParts) && startTrack.source === 'bilibili') {
-			await syncFacade.addTrackToLocal(startTrack)
-			const others = targetParts.filter(
-				(t): t is BilibiliTrack =>
-					t.source === 'bilibili' && t.uniqueKey !== startTrack.uniqueKey,
-			)
-			if (others.length > 0) {
-				void Promise.allSettled(
-					others.map((t) => syncFacade.addTrackToLocal(t)),
-				)
-			}
+		if (isRemote && parentTrack.source === 'bilibili') {
+			const saved = await syncFacade.addTrackToLocal(parentTrack)
+			if (saved.isErr()) return false
 		}
 
-		return addToQueue({
+		return await addToQueue({
 			playlistId,
-			tracks: targetParts,
-			playNow: true,
+			tracks: [parentTrack],
+			playNow: !playNext,
 			clearQueue: false,
-			startFromKey: startTrack.uniqueKey,
-			playNext: false,
+			startFromKey: parentTrack.uniqueKey,
+			playNext,
 		})
+	} finally {
+		inFlightMultiPagePlays.delete(flightKey)
 	}
-
-	if (isRemote && parentTrack.source === 'bilibili') {
-		const saved = await syncFacade.addTrackToLocal(parentTrack)
-		if (saved.isErr()) return false
-	}
-
-	return addToQueue({
-		playlistId,
-		tracks: [parentTrack],
-		playNow: !playNext,
-		clearQueue: false,
-		startFromKey: parentTrack.uniqueKey,
-		playNext,
-	})
 }
 
 export function buildLocalDisplayRows(

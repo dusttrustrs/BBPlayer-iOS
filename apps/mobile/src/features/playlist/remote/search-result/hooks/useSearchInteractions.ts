@@ -1,15 +1,18 @@
+import { Orpheus } from '@bbplayer/orpheus'
 import { Icon } from '@expo/ui'
 import { useRouter } from 'expo-router'
 import { useCallback } from 'react'
 
 import { MULTIPAGE_VIDEO_KEYWORDS } from '@/features/playlist/remote/search-result/constants'
 import { playMultiPageFromFirstPart } from '@/features/playlist/shared/multiPageHelpers'
+import { orpheusQueryKeys } from '@/hooks/queries/orpheus'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { queryClient } from '@/lib/config/queryClient'
 import { syncFacade } from '@/lib/facades/syncBilibiliPlaylist'
 import type { BilibiliTrack } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
 import { reportErrorToSentry } from '@/utils/log'
-import { addToQueue } from '@/utils/player'
+import { addToQueue, getInternalPlayUri } from '@/utils/player'
 import toast from '@/utils/toast'
 
 const PLAY_NEXT_ICON = Icon.select({
@@ -22,9 +25,19 @@ const INFO_ICON = Icon.select({
 	android: import('@expo/material-symbols/description.xml'),
 })
 
+const DOWNLOAD_ICON = Icon.select({
+	ios: 'arrow.down.circle',
+	android: import('@expo/material-symbols/download.xml'),
+})
+
 const ADD_TO_PLAYLIST_ICON = Icon.select({
 	ios: 'plus.rectangle.on.rectangle',
 	android: import('@expo/material-symbols/playlist_add.xml'),
+})
+
+const ADD_TO_BILIBILI_FAV_ICON = Icon.select({
+	ios: 'star.circle',
+	android: import('@expo/material-symbols/star.xml'),
 })
 
 const ARTIST_ICON = Icon.select({
@@ -84,6 +97,38 @@ export function useSearchInteractions() {
 		[],
 	)
 
+	const handleDownload = useCallback(async (item: BilibiliTrack) => {
+		try {
+			await syncFacade.addTrackToLocal(item)
+			const url = getInternalPlayUri(item)
+			if (!url) {
+				toastAndLogError(
+					'获取内部播放地址失败',
+					'失败了！',
+					'UI.Playlist.Remote',
+				)
+				return
+			}
+			await Orpheus.downloadTrack({
+				id: item.uniqueKey,
+				url: url,
+				title: item.title,
+				artist: item.artist?.name,
+				artwork: item.coverUrl ?? undefined,
+				duration: item.duration,
+			})
+			void queryClient.invalidateQueries({
+				queryKey: orpheusQueryKeys.downloadTasks(),
+			})
+			void queryClient.invalidateQueries({
+				queryKey: orpheusQueryKeys.batchDownloadStatus([item.uniqueKey]),
+			})
+			toast.success('已添加到下载队列')
+		} catch (error) {
+			toastAndLogError('下载音频失败', error, 'UI.Playlist.Remote')
+		}
+	}, [])
+
 	const trackMenuItems = useCallback(
 		(item: BilibiliTrack) => [
 			{
@@ -109,6 +154,20 @@ export function useSearchInteractions() {
 				},
 			},
 			{
+				title: '添加到 B 站收藏夹',
+				leadingIcon: ADD_TO_BILIBILI_FAV_ICON,
+				onPress: () => {
+					openModal('AddVideoToBilibiliFavorite', {
+						bvid: item.bilibiliMetadata.bvid,
+					})
+				},
+			},
+			{
+				title: '下载',
+				leadingIcon: DOWNLOAD_ICON,
+				onPress: () => handleDownload(item),
+			},
+			{
 				title: '查看 up 主作品',
 				leadingIcon: ARTIST_ICON,
 				onPress: () => {
@@ -122,7 +181,7 @@ export function useSearchInteractions() {
 				},
 			},
 		],
-		[router, openModal, playTrack],
+		[router, openModal, playTrack, handleDownload],
 	)
 
 	return {
