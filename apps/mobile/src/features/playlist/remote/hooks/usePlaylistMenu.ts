@@ -91,20 +91,20 @@ export function usePlaylistMenu(
 					toast.success('添加到下一首播放成功')
 				},
 			},
-			{
-				title: '查看详细信息',
-				leadingIcon: INFO_ICON,
-				onPress: () => {
-					if (pathname.includes('multipage')) {
-						toast.info('你已经在这里了，没法更深入了！')
-						return
-					}
-					router.navigate({
-						pathname: '/playlist/remote/multipage/[bvid]',
-						params: { bvid: item.bilibiliMetadata.bvid },
-					})
-				},
-			},
+			...(!pathname.includes('multipage')
+				? [
+						{
+							title: '查看详细信息',
+							leadingIcon: INFO_ICON,
+							onPress: () => {
+								router.navigate({
+									pathname: '/playlist/remote/multipage/[bvid]',
+									params: { bvid: item.bilibiliMetadata.bvid },
+								})
+							},
+						},
+					]
+				: []),
 			{
 				title: '添加到本地歌单',
 				leadingIcon: ADD_TO_PLAYLIST_ICON,

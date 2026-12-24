@@ -155,6 +155,17 @@ export const TrackListItem = memo(function TrackListItem({
 		}
 	}, [])
 
+	const handleBadgePress = useCallback(() => {
+		if (!onDoubleTapExpand) return
+		if (singleTapTimerRef.current) {
+			clearTimeout(singleTapTimerRef.current)
+			singleTapTimerRef.current = null
+		}
+		lastTapAtRef.current = 0
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		onDoubleTapExpand()
+	}, [onDoubleTapExpand])
+
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...item }) => ({
 			...item,
@@ -307,6 +318,11 @@ export const TrackListItem = memo(function TrackListItem({
 									count={multiPageCount}
 									expanded={isMultiPageExpanded}
 									showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+									onPress={
+										!selectMode && onDoubleTapExpand
+											? handleBadgePress
+											: undefined
+									}
 								/>
 							)}
 						</View>

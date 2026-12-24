@@ -1,6 +1,7 @@
-import { useEqualizerEnabled } from '@bbplayer/orpheus'
 import { useRouter } from 'expo-router'
-import { Divider, List } from 'react-native-paper'
+import { useState } from 'react'
+import { Divider, List, Text, useTheme } from 'react-native-paper'
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated'
 
 import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -13,6 +14,7 @@ import {
 	PlaybackStatusAction,
 	PlayerDownloadButton,
 	PlayerModeSwitch,
+	QuickPlaylistBarRow,
 	SharedTrackActions,
 	ShareSongAction,
 	type PlayerMenuContentProps,
@@ -22,10 +24,12 @@ export function MusicFunctionalMenu({
 	onAction: handleAction,
 }: PlayerMenuContentProps) {
 	const router = useRouter()
+	const { colors } = useTheme()
 	const currentTrack = useCurrentTrack()
-	const equalizerEnabled = useEqualizerEnabled()
 	const openModal = useModalStore((state) => state.open)
 	const audioQualityLabel = formatAudioQualityLabel(usePreferredAudioQuality())
+	const [playbackControlsExpanded, setPlaybackControlsExpanded] =
+		useState(false)
 
 	const handleSearchLyrics = () =>
 		handleAction(() => {
@@ -38,7 +42,7 @@ export function MusicFunctionalMenu({
 
 	return (
 		<>
-			<HighFreqRow style={{ paddingBottom: 12 }}>
+			<HighFreqRow style={{ paddingBottom: 8 }}>
 				<HighFreqButton
 					icon='speedometer'
 					label='倍速'
@@ -53,34 +57,75 @@ export function MusicFunctionalMenu({
 				/>
 				<PlayerDownloadButton onAction={handleAction} />
 			</HighFreqRow>
-			<List.Item
-				testID='player-menu-audio-quality'
-				title='默认音质'
-				description={audioQualityLabel}
-				left={(props) => (
-					<List.Icon
-						{...props}
-						icon='music-note'
-					/>
-				)}
-				onPress={() => handleAction(() => openModal('AudioQuality', undefined))}
-			/>
-			<List.Item
-				testID='player-menu-equalizer'
-				title='均衡器'
-				description={equalizerEnabled ? '已开启' : '已关闭'}
-				left={(props) => (
-					<List.Icon
-						{...props}
-						icon='equalizer'
-					/>
-				)}
-				onPress={() => handleAction(() => router.push('/settings/equalizer'))}
-			/>
-			<PlaybackStatusAction onAction={handleAction} />
-			<PlayerModeSwitch onAction={handleAction} />
+			<QuickPlaylistBarRow onAction={handleAction} />
 			<Divider />
+			<PlayerModeSwitch onAction={handleAction} />
 			<SharedTrackActions onAction={handleAction} />
+			<List.Item
+				testID='player-menu-playback-controls'
+				title='播放控制'
+				left={(props) => (
+					<List.Icon
+						{...props}
+						icon='tune-vertical'
+					/>
+				)}
+				right={(props) => (
+					<List.Icon
+						{...props}
+						icon={playbackControlsExpanded ? 'chevron-up' : 'chevron-down'}
+					/>
+				)}
+				onPress={() => setPlaybackControlsExpanded((prev) => !prev)}
+			/>
+			{playbackControlsExpanded && (
+				<Animated.View
+					entering={FadeInDown.duration(160)}
+					exiting={FadeOutUp.duration(120)}
+					style={{ paddingLeft: 16 }}
+				>
+					<List.Item
+						testID='player-menu-audio-quality'
+						title='默认音质'
+						left={(props) => (
+							<List.Icon
+								{...props}
+								icon='music-note'
+							/>
+						)}
+						right={() => (
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+								style={{
+									color: colors.onSurfaceVariant,
+									alignSelf: 'center',
+									marginRight: 8,
+								}}
+							>
+								{audioQualityLabel}
+							</Text>
+						)}
+						onPress={() =>
+							handleAction(() => openModal('AudioQuality', undefined))
+						}
+					/>
+					<List.Item
+						testID='player-menu-equalizer'
+						title='均衡器'
+						left={(props) => (
+							<List.Icon
+								{...props}
+								icon='equalizer'
+							/>
+						)}
+						onPress={() =>
+							handleAction(() => router.push('/settings/equalizer'))
+						}
+					/>
+					<PlaybackStatusAction onAction={handleAction} />
+				</Animated.View>
+			)}
 			<List.Item
 				title='搜索歌词'
 				left={(props) => (

@@ -1,5 +1,5 @@
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Surface, useTheme } from 'react-native-paper'
@@ -99,6 +99,17 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 			}
 		}
 	}, [])
+
+	const handleBadgePress = useCallback(() => {
+		if (!onDoubleTapExpand) return
+		if (singleTapTimerRef.current) {
+			clearTimeout(singleTapTimerRef.current)
+			singleTapTimerRef.current = null
+		}
+		lastTapAtRef.current = 0
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		onDoubleTapExpand()
+	}, [onDoubleTapExpand])
 
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...menuItem }) => ({
@@ -226,6 +237,11 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 									count={multiPageCount}
 									expanded={isMultiPageExpanded}
 									showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+									onPress={
+										!selectMode && onDoubleTapExpand
+											? handleBadgePress
+											: undefined
+									}
 								/>
 							)}
 						</View>

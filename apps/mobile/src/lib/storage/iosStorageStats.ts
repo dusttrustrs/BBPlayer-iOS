@@ -1,4 +1,5 @@
 import { Orpheus } from '@bbplayer/orpheus'
+import * as Application from 'expo-application'
 import * as FileSystem from 'expo-file-system'
 import { Image } from 'expo-image'
 
@@ -10,16 +11,27 @@ import {
 	notifyImageCacheCleared,
 } from '@/lib/storage/accountAvatarCache'
 
-const PROTECTED_CACHE_ENTRIES = new Set([
-	'com.hackemist.SDImageCache',
-	'com.roitium.bbplayer',
-	'com.apple.nsurlsessiond',
+const SYSTEM_MANAGED_CACHE_DIRS = new Set([
 	'com.apple.dyld',
 	'com.apple.metal',
 	'com.apple.opengl',
+	'com.apple.nsurlsessiond',
 	'Snapshots',
-	'WebKit',
 ])
+const SD_IMAGE_CACHE_DIR = 'com.hackemist.SDImageCache'
+const URL_CACHE_PROTECTED_FILES = new Set([
+	'Cache.db',
+	'Cache.db-shm',
+	'Cache.db-wal',
+])
+
+function getBundleCacheDirNames(): Set<string> {
+	const names = new Set<string>(['com.roitium.bbplayer'])
+	if (Application.applicationId) {
+		names.add(Application.applicationId)
+	}
+	return names
+}
 
 export interface IOSStorageBreakdown {
 	totalDiskBytes: number
@@ -31,15 +43,28 @@ export interface IOSStorageBreakdown {
 	appTotalBytes: number
 }
 
+export interface ClearIOSAppCacheResult {
+	beforeBytes: number
+	afterBytes: number
+	freedBytes: number
+	breakdown: IOSStorageBreakdown
+}
+
 /**
  * 递归统计目录占用字节数（支持 expo-file-system v57 Directory / File API）
  */
-function measureDirectorySizeSync(dir: FileSystem.Directory): number {
+function measureDirectorySizeSync(
+	dir: FileSystem.Directory,
+	skipNames?: ReadonlySet<string>,
+): number {
 	try {
 		if (!dir.exists) return 0
 		let total = 0
 		const entries = dir.list()
 		for (const entry of entries) {
+			if (skipNames?.has(entry.name)) {
+				continue
+			}
 			if (entry instanceof FileSystem.File) {
 				try {
 					total += entry.size ?? 0
@@ -48,6 +73,37 @@ function measureDirectorySizeSync(dir: FileSystem.Directory): number {
 				}
 			} else if (entry instanceof FileSystem.Directory) {
 				total += measureDirectorySizeSync(entry)
+			}
+		}
+		return total
+	} catch {
+		return 0
+	}
+}
+
+function measureClearableCacheBytesSync(
+	cacheDir: FileSystem.Directory,
+): number {
+	try {
+		if (!cacheDir.exists) return 0
+		const bundleDirs = getBundleCacheDirNames()
+		let total = 0
+		for (const entry of cacheDir.list()) {
+			if (SYSTEM_MANAGED_CACHE_DIRS.has(entry.name)) {
+				continue
+			}
+			if (entry instanceof FileSystem.File) {
+				try {
+					total += entry.size ?? 0
+				} catch {
+					// 忽略无权读取的单个文件
+				}
+			} else if (entry instanceof FileSystem.Directory) {
+				if (bundleDirs.has(entry.name)) {
+					total += measureDirectorySizeSync(entry, URL_CACHE_PROTECTED_FILES)
+				} else {
+					total += measureDirectorySizeSync(entry)
+				}
 			}
 		}
 		return total
@@ -71,6 +127,25 @@ function clearDirectoryContentsSync(
 				entry.delete()
 			} catch {
 				// 忽略系统占用或只读条目
+			}
+		}
+	} catch {
+		// 忽略目录不可访问异常
+	}
+}
+
+function clearFilesKeepingDirsSync(dir: FileSystem.Directory): void {
+	try {
+		if (!dir.exists) return
+		for (const entry of dir.list()) {
+			if (entry instanceof FileSystem.File) {
+				try {
+					entry.delete()
+				} catch {
+					// 忽略正在占用的文件
+				}
+			} else if (entry instanceof FileSystem.Directory) {
+				clearFilesKeepingDirsSync(entry)
 			}
 		}
 	} catch {
@@ -102,14 +177,15 @@ export async function getIOSStorageBreakdown(): Promise<IOSStorageBreakdown> {
 		'downloads',
 	)
 
-	const cacheBytes = measureDirectorySizeSync(cacheDir)
+	const totalCacheDirBytes = measureDirectorySizeSync(cacheDir)
+	const cacheBytes = measureClearableCacheBytesSync(cacheDir)
+	const systemCacheBytes = Math.max(0, totalCacheDirBytes - cacheBytes)
 	const lyricsBytes = measureDirectorySizeSync(lyricsDir)
 	const downloadsBytes = measureDirectorySizeSync(downloadsDir)
 	const docsTotalBytes = measureDirectorySizeSync(docsDir)
-	const otherAppBytes = Math.max(
-		0,
-		docsTotalBytes - lyricsBytes - downloadsBytes,
-	)
+	const otherAppBytes =
+		Math.max(0, docsTotalBytes - lyricsBytes - downloadsBytes) +
+		systemCacheBytes
 	const appTotalBytes =
 		cacheBytes + lyricsBytes + downloadsBytes + otherAppBytes
 
@@ -127,7 +203,10 @@ export async function getIOSStorageBreakdown(): Promise<IOSStorageBreakdown> {
 /**
  * 清理软件缓存（图片磁盘/内存缓存 + 临时目录 + 播放器流缓存）
  */
-export async function clearIOSAppCache(): Promise<void> {
+export async function clearIOSAppCache(): Promise<ClearIOSAppCacheResult> {
+	const cacheDir = new FileSystem.Directory(FileSystem.Paths.cache)
+	const beforeBytes = measureClearableCacheBytesSync(cacheDir)
+
 	const appState = useAppStore.getState()
 	await Promise.allSettled([
 		ensureAvatarPersisted('bbplayer', appState.bbplayerAccount?.face),
@@ -148,16 +227,49 @@ export async function clearIOSAppCache(): Promise<void> {
 	} catch {
 		// iOS 端如未实现独立流缓存目录则忽略
 	}
-	const cacheDir = new FileSystem.Directory(FileSystem.Paths.cache)
-	clearDirectoryContentsSync(cacheDir, PROTECTED_CACHE_ENTRIES)
-	// 仅清理 NSURLCache 下的 fsCachedData 缓存数据文件，保留 Cache.db* 避免破坏活跃缓存实例
-	const urlCacheDataDir = new FileSystem.Directory(
-		FileSystem.Paths.cache,
-		'com.roitium.bbplayer',
-		'fsCachedData',
-	)
-	clearDirectoryContentsSync(urlCacheDataDir)
+
+	const bundleDirs = getBundleCacheDirNames()
+	try {
+		if (cacheDir.exists) {
+			for (const entry of cacheDir.list()) {
+				if (SYSTEM_MANAGED_CACHE_DIRS.has(entry.name)) {
+					continue
+				}
+				if (
+					entry instanceof FileSystem.Directory &&
+					entry.name === SD_IMAGE_CACHE_DIR
+				) {
+					clearFilesKeepingDirsSync(entry)
+					continue
+				}
+				if (
+					entry instanceof FileSystem.Directory &&
+					bundleDirs.has(entry.name)
+				) {
+					clearDirectoryContentsSync(entry, URL_CACHE_PROTECTED_FILES)
+					continue
+				}
+				try {
+					entry.delete()
+				} catch {
+					// 忽略系统占用或只读条目
+				}
+			}
+		}
+	} catch {
+		// 忽略目录不可访问异常
+	}
+
 	notifyImageCacheCleared()
+
+	const breakdown = await getIOSStorageBreakdown()
+	const freedBytes = Math.max(0, beforeBytes - breakdown.cacheBytes)
+	return {
+		beforeBytes,
+		afterBytes: breakdown.cacheBytes,
+		freedBytes,
+		breakdown,
+	}
 }
 
 /**

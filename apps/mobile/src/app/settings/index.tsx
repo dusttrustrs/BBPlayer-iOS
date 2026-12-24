@@ -109,7 +109,7 @@ export default function SettingsPage() {
 						onPress={() => router.navigate('/settings/lyrics')}
 					/>
 
-					<SettingsSectionTitle title='媒体库与存储' />
+					<SettingsSectionTitle title='数据存储' />
 					<List.Item
 						title='下载与存储'
 						description='下载并发、存储与缓存'
@@ -127,8 +127,7 @@ export default function SettingsPage() {
 						)}
 						onPress={() => router.navigate('/settings/storage')}
 					/>
-
-					<SettingsSectionTitle title='数据' />
+					<Divider style={styles.divider} />
 					<List.Item
 						title='数据与备份'
 						description={

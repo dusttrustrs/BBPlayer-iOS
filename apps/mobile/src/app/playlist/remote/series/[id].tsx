@@ -224,11 +224,13 @@ export default function SeriesPage() {
 				{selectMode ? (
 					<>
 						<Appbar.Action
-							icon='select-all'
+							icon='checkbox-multiple-marked-outline'
+							accessibilityLabel='全选'
 							onPress={() => setSelected(new Set(tracks.map((t) => t.id)))}
 						/>
 						<Appbar.Action
-							icon='select-compare'
+							icon='contrast-box'
+							accessibilityLabel='反选'
 							onPress={() =>
 								setSelected(
 									new Set(

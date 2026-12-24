@@ -62,6 +62,9 @@ interface SearchResultHeaderProps {
 	onSubmitSearch: (nextQuery: string) => void | Promise<void>
 	onSearchStateChange?: (state: SearchInputOverlayState) => void
 	onBatchAdd?: () => void
+	onSelectAll?: () => void
+	onBatchDownload?: () => void
+	onBatchAddToFav?: () => void
 	placeholder?: string
 	isSubmitting?: boolean
 }
@@ -77,6 +80,9 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 	onSubmitSearch,
 	onSearchStateChange,
 	onBatchAdd,
+	onSelectAll,
+	onBatchDownload,
+	onBatchAddToFav,
 	placeholder = '关键词 / b23.tv / 视频链接 / av / BV',
 	isSubmitting = false,
 }: SearchResultHeaderProps) {
@@ -394,39 +400,73 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 					<Appbar.BackAction onPress={handleBackPress} />
 				</View>
 
-				{/* 中间标题与向右锚定、向左延展的搜索框共享裁剪舞台，保证飞出的标题不会遮挡返回按钮 */}
-				<View
-					style={styles.stage}
-					onLayout={handleStageLayout}
-				>
-					<Animated.View
-						pointerEvents={isSearchOpen ? 'none' : 'box-none'}
-						style={[styles.titleLayer, titleAnimatedStyle]}
-					>
+				{selectMode ? (
+					<View style={styles.selectModeRow}>
 						<Pressable
-							style={styles.titlePressable}
+							style={styles.selectModeTitle}
 							onPress={onDoubleTap}
 						>
 							<Text
 								variant='titleLarge'
 								numberOfLines={1}
-								style={[styles.titleText, { color: colors.onSurface }]}
+								style={{ color: colors.onSurface }}
 							>
-								{selectMode
-									? `已选择\u2009${selectedCount}\u2009首`
-									: `搜索结果\u2009-\u2009${query}`}
+								{`已选择\u2009${selectedCount}\u2009首`}
 							</Text>
 						</Pressable>
-					</Animated.View>
-
-					{selectMode ? (
-						<View style={styles.selectActionSlot}>
+						<View style={styles.selectModeActions}>
+							{onSelectAll && (
+								<Appbar.Action
+									icon='checkbox-multiple-marked-outline'
+									accessibilityLabel='全选'
+									onPress={onSelectAll}
+								/>
+							)}
+							{onBatchDownload && (
+								<Appbar.Action
+									icon='download-outline'
+									accessibilityLabel='批量下载'
+									onPress={onBatchDownload}
+								/>
+							)}
 							<Appbar.Action
 								icon='playlist-plus'
+								accessibilityLabel='添加到本地歌单'
 								onPress={onBatchAdd}
 							/>
+							{onBatchAddToFav && (
+								<Appbar.Action
+									icon='star-plus-outline'
+									accessibilityLabel='添加到 B 站收藏夹'
+									onPress={onBatchAddToFav}
+								/>
+							)}
 						</View>
-					) : (
+					</View>
+				) : (
+					/* 中间标题与向右锚定、向左延展的搜索框共享裁剪舞台，保证飞出的标题不会遮挡返回按钮 */
+					<View
+						style={styles.stage}
+						onLayout={handleStageLayout}
+					>
+						<Animated.View
+							pointerEvents={isSearchOpen ? 'none' : 'box-none'}
+							style={[styles.titleLayer, titleAnimatedStyle]}
+						>
+							<Pressable
+								style={styles.titlePressable}
+								onPress={onDoubleTap}
+							>
+								<Text
+									variant='titleLarge'
+									numberOfLines={1}
+									style={[styles.titleText, { color: colors.onSurface }]}
+								>
+									{`搜索结果\u2009-\u2009${query}`}
+								</Text>
+							</Pressable>
+						</Animated.View>
+
 						<Animated.View
 							style={[
 								styles.searchPill,
@@ -513,8 +553,8 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 								</Pressable>
 							</Animated.View>
 						</Animated.View>
-					)}
-				</View>
+					</View>
+				)}
 			</View>
 		</View>
 	)
@@ -538,6 +578,21 @@ const styles = StyleSheet.create({
 		zIndex: 3,
 		alignItems: 'center',
 		justifyContent: 'center',
+	},
+	selectModeRow: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		marginLeft: 4,
+	},
+	selectModeTitle: {
+		flex: 1,
+		justifyContent: 'center',
+	},
+	selectModeActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
 	},
 	stage: {
 		flex: 1,
@@ -566,15 +621,6 @@ const styles = StyleSheet.create({
 	titleText: {
 		textAlign: 'center',
 		fontSize: Platform.OS === 'ios' ? 20 : 21,
-	},
-	selectActionSlot: {
-		position: 'absolute',
-		right: 0,
-		top: 0,
-		bottom: 0,
-		justifyContent: 'center',
-		alignItems: 'center',
-		zIndex: 2,
 	},
 	searchPill: {
 		position: 'absolute',

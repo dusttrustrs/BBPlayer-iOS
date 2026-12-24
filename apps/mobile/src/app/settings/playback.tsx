@@ -651,12 +651,13 @@ export default function PlaybackSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
-						<Text>播放队列分组捆绑</Text>
+						<Text>分 P 曲目分组捆绑</Text>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							随机播放时将同组曲目（含分 P 曲目）捆绑在一起连续播放，不被打乱
+							开启后，随机播放时将同一视频的分 P
+							曲目捆绑在一起连续播放；手动创建的自定义分组始终生效，不受此开关影响
 						</Text>
 					</View>
 					<UniversalSwitch

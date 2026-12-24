@@ -239,13 +239,12 @@ export default function StorageSettingsPage() {
 		if (clearingAction) return
 		setClearingAction('appCache')
 		try {
-			const before = iosStats?.cacheBytes ?? 0
-			await clearIOSAppCache()
-			await refreshIOSStorage()
+			const { freedBytes, breakdown } = await clearIOSAppCache()
+			setIosStats(breakdown)
 			toast.success(
-				before > 0
-					? `软件缓存已清理（释放约 ${formatBytes(before)}）`
-					: '软件缓存已清理',
+				freedBytes > 0
+					? `软件缓存已清理（释放约 ${formatBytes(freedBytes)}）`
+					: '当前暂无可清理的软件缓存',
 			)
 		} catch (e) {
 			toastAndLogError('清理软件缓存失败', e, 'StorageSettings')

@@ -297,6 +297,7 @@ const renderItem = ({
 		return (
 			<>
 				<SwipeableTrackRow
+					resetKey={row.key}
 					enabled={canSwipeSelect || canSwipeDelete}
 					canSelect={canSwipeSelect}
 					canDelete={canSwipeDelete}
@@ -406,6 +407,7 @@ const renderItem = ({
 	return (
 		<>
 			<SwipeableTrackRow
+				resetKey={row.key}
 				enabled={canSwipeSelect || canSwipeDelete}
 				canSelect={canSwipeSelect}
 				canDelete={canSwipeDelete}

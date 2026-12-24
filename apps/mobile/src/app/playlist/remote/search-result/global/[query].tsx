@@ -23,6 +23,7 @@ import {
 } from '@/features/playlist/remote/search-result/components/SearchResultHeader'
 import { SearchUserHeader } from '@/features/playlist/remote/search-result/components/SearchUserHeader'
 import { useSearchInteractions } from '@/features/playlist/remote/search-result/hooks/useSearchInteractions'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import {
 	PlaylistTrackListSkeleton,
 	TrackListItemSkeletonGroup,
@@ -43,6 +44,7 @@ import {
 	navigateWithSearchStrategy,
 } from '@/utils/search'
 import { formatMMSSToSeconds } from '@/utils/time'
+import toast from '@/utils/toast'
 
 const SEARCH_HISTORY_KEY = 'bilibili_search_history'
 const MAX_SEARCH_HISTORY = 10
@@ -81,8 +83,14 @@ export default function SearchResultsPage() {
 	const { query } = useLocalSearchParams<{ query: string }>()
 	const router = useRouter()
 
-	const { selected, selectMode, toggle, enterSelectMode, exitSelectMode } =
-		useTrackSelection()
+	const {
+		selected,
+		selectMode,
+		toggle,
+		enterSelectMode,
+		exitSelectMode,
+		setSelected,
+	} = useTrackSelection()
 	const selection = useMemo(
 		() => ({
 			active: selectMode,
@@ -225,6 +233,40 @@ export default function SearchResultsPage() {
 		})
 	}, [openModal, selected, uniqueSearchData])
 
+	const handleSelectAll = useCallback(() => {
+		setSelected(new Set(uniqueSearchData.map((t) => t.id)))
+	}, [setSelected, uniqueSearchData])
+
+	const handleBatchDownload = useCallback(() => {
+		const selectedTracks = uniqueSearchData.filter((t) => selected.has(t.id))
+		if (selectedTracks.length === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		void batchDownloadTracks(selectedTracks, {
+			syncRemoteToLocal: true,
+			scope: 'UI.Search',
+		}).then((count) => {
+			if (count > 0) exitSelectMode()
+		})
+	}, [exitSelectMode, selected, uniqueSearchData])
+
+	const handleBatchAddToFav = useCallback(() => {
+		const bvids = Array.from(
+			new Set(
+				uniqueSearchData
+					.filter((t) => selected.has(t.id))
+					.map((t) => t.bilibiliMetadata.bvid)
+					.filter(Boolean),
+			),
+		)
+		if (bvids.length === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		openModal('AddVideoToBilibiliFavorite', { bvids })
+	}, [openModal, selected, uniqueSearchData])
+
 	if (!isListReady) {
 		return <PlaylistTrackListSkeleton animate={isListReady} />
 	}
@@ -246,6 +288,9 @@ export default function SearchResultsPage() {
 				onSubmitSearch={handleSubmitSearch}
 				onSearchStateChange={setSearchOverlayState}
 				onBatchAdd={handleBatchAdd}
+				onSelectAll={handleSelectAll}
+				onBatchDownload={handleBatchDownload}
+				onBatchAddToFav={handleBatchAddToFav}
 				isSubmitting={isSearching}
 			/>
 

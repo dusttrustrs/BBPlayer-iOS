@@ -191,23 +191,27 @@ class OrpheusQueueManager {
         shuffleIndices = buildShuffledIndices(anchorBackingIndex: anchor)
     }
 
+    private static func isCustomGroup(_ groupId: String?) -> Bool {
+        guard let gid = groupId, !gid.isEmpty else { return false }
+        return gid.hasPrefix("custom::")
+    }
+
+    private static func effectiveShuffleGroupId(for track: Track) -> String? {
+        guard let gid = track.groupId, !gid.isEmpty else { return nil }
+        if isCustomGroup(gid) {
+            return gid
+        }
+        return isQueueGroupingEnabled ? gid : nil
+    }
+
     private func buildShuffledIndices(anchorBackingIndex: Int?) -> [Int] {
         guard !backingQueue.isEmpty else { return [] }
-
-        if !Self.isQueueGroupingEnabled {
-            var newIndices = Array(0..<backingQueue.count).shuffled()
-            if let anchor = anchorBackingIndex, anchor >= 0, anchor < backingQueue.count,
-               let pos = newIndices.firstIndex(of: anchor) {
-                newIndices.swapAt(0, pos)
-            }
-            return newIndices
-        }
 
         var units: [[Int]] = []
         var groupUnitIndex: [String: Int] = [:]
 
         for i in 0..<backingQueue.count {
-            if let gid = backingQueue[i].groupId, !gid.isEmpty {
+            if let gid = Self.effectiveShuffleGroupId(for: backingQueue[i]) {
                 if let existingPos = groupUnitIndex[gid] {
                     units[existingPos].append(i)
                 } else {
@@ -538,49 +542,41 @@ class OrpheusQueueManager {
             generateShuffleIndices()
             pendingShuffleInit = false
         } else if var indices = shuffleIndices {
-            if Self.isQueueGroupingEnabled {
-                var existingUnits: [[Int]] = []
-                for idx in indices {
-                    guard idx >= 0 && idx < backingQueue.count else { continue }
-                    let gid = backingQueue[idx].groupId
-                    if let gid = gid, !gid.isEmpty,
-                       let lastIdx = existingUnits.last?.last,
-                       lastIdx >= 0 && lastIdx < backingQueue.count,
-                       backingQueue[lastIdx].groupId == gid {
-                        existingUnits[existingUnits.count - 1].append(idx)
-                    } else {
-                        existingUnits.append([idx])
-                    }
-                }
-
-                var newUnits: [[Int]] = []
-                var groupUnitIndex: [String: Int] = [:]
-                for offset in 0..<uniqueNewTracks.count {
-                    let backingIdx = startIndex + offset
-                    if let gid = uniqueNewTracks[offset].groupId, !gid.isEmpty {
-                        if let existingPos = groupUnitIndex[gid] {
-                            newUnits[existingPos].append(backingIdx)
-                        } else {
-                            groupUnitIndex[gid] = newUnits.count
-                            newUnits.append([backingIdx])
-                        }
-                    } else {
-                        newUnits.append([backingIdx])
-                    }
-                }
-
-                for unit in newUnits {
-                    let insertPos = Int.random(in: 0...existingUnits.count)
-                    existingUnits.insert(unit, at: insertPos)
-                }
-                indices = existingUnits.flatMap { $0 }
-            } else {
-                for offset in 0..<uniqueNewTracks.count {
-                    let backingIdx = startIndex + offset
-                    let insertPos = Int.random(in: 0...indices.count)
-                    indices.insert(backingIdx, at: insertPos)
+            var existingUnits: [[Int]] = []
+            for idx in indices {
+                guard idx >= 0 && idx < backingQueue.count else { continue }
+                let gid = Self.effectiveShuffleGroupId(for: backingQueue[idx])
+                if let gid = gid,
+                   let lastIdx = existingUnits.last?.last,
+                   lastIdx >= 0 && lastIdx < backingQueue.count,
+                   Self.effectiveShuffleGroupId(for: backingQueue[lastIdx]) == gid {
+                    existingUnits[existingUnits.count - 1].append(idx)
+                } else {
+                    existingUnits.append([idx])
                 }
             }
+
+            var newUnits: [[Int]] = []
+            var groupUnitIndex: [String: Int] = [:]
+            for offset in 0..<uniqueNewTracks.count {
+                let backingIdx = startIndex + offset
+                if let gid = Self.effectiveShuffleGroupId(for: uniqueNewTracks[offset]) {
+                    if let existingPos = groupUnitIndex[gid] {
+                        newUnits[existingPos].append(backingIdx)
+                    } else {
+                        groupUnitIndex[gid] = newUnits.count
+                        newUnits.append([backingIdx])
+                    }
+                } else {
+                    newUnits.append([backingIdx])
+                }
+            }
+
+            for unit in newUnits {
+                let insertPos = Int.random(in: 0...existingUnits.count)
+                existingUnits.insert(unit, at: insertPos)
+            }
+            indices = existingUnits.flatMap { $0 }
             shuffleIndices = indices
         }
     }

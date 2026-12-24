@@ -140,24 +140,69 @@ export function PlayerDownloadButton({ onAction }: PlayerMenuContentProps) {
 	)
 }
 
-export function SharedTrackActions({
+export function ActionBarButton({
+	icon,
+	label,
+	onPress,
+}: {
+	icon: string
+	label: string
+	onPress: () => void
+}) {
+	const { colors } = useTheme()
+	return (
+		<SquircleView
+			style={{
+				borderRadius: 16,
+				overflow: 'hidden',
+				backgroundColor: colors.elevation.level2,
+				flex: 1,
+				marginHorizontal: 4,
+				height: 46,
+			}}
+			cornerSmoothing={0.6}
+		>
+			<TouchableRipple
+				onPress={onPress}
+				style={{ flex: 1 }}
+			>
+				<View
+					style={{
+						flex: 1,
+						flexDirection: 'row',
+						alignItems: 'center',
+						justifyContent: 'center',
+						paddingHorizontal: 10,
+						gap: 6,
+					}}
+				>
+					<Icon
+						source={icon}
+						size={18}
+					/>
+					<Text
+						variant='labelMedium'
+						numberOfLines={1}
+					>
+						{label}
+					</Text>
+				</View>
+			</TouchableRipple>
+		</SquircleView>
+	)
+}
+
+export function QuickPlaylistBarRow({
 	onAction: handleAction,
 }: PlayerMenuContentProps) {
 	const currentTrack = useCurrentTrack()
-	const router = useRouter()
 	const openModal = useModalStore((state) => state.open)
-	const uploaderMid = Number(currentTrack?.artist?.remoteId ?? undefined)
 	return (
-		<>
+		<HighFreqRow style={{ paddingBottom: 12 }}>
 			{currentTrack?.source === 'bilibili' && (
-				<List.Item
-					title='添加到 bilibili 收藏夹'
-					left={(props) => (
-						<List.Icon
-							{...props}
-							icon='playlist-plus'
-						/>
-					)}
+				<ActionBarButton
+					icon='star-plus-outline'
+					label='添加到 B 站收藏夹'
 					onPress={() =>
 						handleAction(() => {
 							if (!currentTrack) return
@@ -168,14 +213,9 @@ export function SharedTrackActions({
 					}
 				/>
 			)}
-			<List.Item
-				title='添加到本地歌单'
-				left={(props) => (
-					<List.Icon
-						{...props}
-						icon='playlist-plus'
-					/>
-				)}
+			<ActionBarButton
+				icon='playlist-plus'
+				label='添加到本地歌单'
 				onPress={() =>
 					handleAction(() => {
 						if (!currentTrack) return
@@ -183,6 +223,19 @@ export function SharedTrackActions({
 					})
 				}
 			/>
+		</HighFreqRow>
+	)
+}
+
+export function SharedTrackActions({
+	onAction: handleAction,
+}: PlayerMenuContentProps) {
+	const currentTrack = useCurrentTrack()
+	const router = useRouter()
+	const openModal = useModalStore((state) => state.open)
+	const uploaderMid = Number(currentTrack?.artist?.remoteId ?? undefined)
+	return (
+		<>
 			<List.Item
 				title='编辑信息'
 				left={(props) => (
@@ -274,7 +327,6 @@ export function PlaybackStatusAction({ onAction }: PlayerMenuContentProps) {
 		<List.Item
 			testID='player-menu-playback-status'
 			title='播放状态'
-			description='音质、解码和输出链路'
 			left={(props) => (
 				<List.Icon
 					{...props}

@@ -17,6 +17,7 @@ import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMen
 import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
 import { useMultiPageResume } from '@/features/playlist/resume/useMultiPageResume'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import { usePlaylistSync } from '@/hooks/mutations/db/playlist'
 import {
@@ -311,20 +312,28 @@ export default function MultipagePage() {
 				{selectMode ? (
 					<>
 						<Appbar.Action
-							icon='select-all'
+							icon='checkbox-multiple-marked-outline'
+							accessibilityLabel='全选'
 							onPress={() => setSelected(new Set(tracksData.map((t) => t.id)))}
 						/>
 						<Appbar.Action
-							icon='select-compare'
-							onPress={() =>
-								setSelected(
-									new Set(
-										tracksData
-											.filter((t) => !selected.has(t.id))
-											.map((t) => t.id),
-									),
+							icon='download-outline'
+							accessibilityLabel='批量下载'
+							onPress={() => {
+								const selectedTracks = tracksData.filter((t) =>
+									selected.has(t.id),
 								)
-							}
+								if (selectedTracks.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								void batchDownloadTracks(selectedTracks, {
+									syncRemoteToLocal: true,
+									scope: 'UI.Playlist.Multipage',
+								}).then((count) => {
+									if (count > 0) exitSelectMode()
+								})
+							}}
 						/>
 						<Appbar.Action
 							icon='playlist-plus'

@@ -517,7 +517,7 @@ function MyPageContent() {
 						left={(props) => (
 							<List.Icon
 								{...props}
-								icon='clock-outline'
+								icon='timer-outline'
 							/>
 						)}
 						right={chevron}
@@ -544,7 +544,7 @@ function MyPageContent() {
 						/>
 					)}
 					<List.Item
-						title='那月今日'
+						title='那年今日'
 						left={(props) => (
 							<List.Icon
 								{...props}

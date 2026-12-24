@@ -169,6 +169,9 @@ const TrackItem = memo(
 	}) => {
 		const colors = useTheme().colors
 		const isCurrentTrack = useIsCurrentTrack(track.id)
+		const isGroupActive = groupMeta
+			? !groupMeta.isMultiPageGroup || enableQueueGrouping
+			: false
 
 		const translateX = useSharedValue(0)
 		const hasTriggeredThreshold = useSharedValue(false)
@@ -305,20 +308,27 @@ const TrackItem = memo(
 								-SCREEN_WIDTH - 40,
 								{ duration: 165, easing: Easing.out(Easing.cubic) },
 								(finished) => {
-									if (finished) {
-										rowOpacity.set(withTiming(0, { duration: 120 }))
-										rowHeight.set(
-											withTiming(
-												0,
-												{ duration: 145, easing: Easing.inOut(Easing.cubic) },
-												(collapseFinished) => {
-													if (collapseFinished) {
-														scheduleOnRN(handleRemove, index)
-													}
-												},
-											),
-										)
+									'worklet'
+									if (!finished) {
+										if (isDeleting.value) {
+											isDeleting.set(false)
+											translateX.set(0)
+										}
+										return
 									}
+									rowOpacity.set(withTiming(0, { duration: 120 }))
+									rowHeight.set(
+										withTiming(
+											0,
+											{ duration: 145, easing: Easing.inOut(Easing.cubic) },
+											() => {
+												'worklet'
+												if (isDeleting.value) {
+													scheduleOnRN(handleRemove, index)
+												}
+											},
+										),
+									)
 								},
 							),
 						)
@@ -592,7 +602,7 @@ const TrackItem = memo(
 											? Color(colors.elevation.level1)
 													.mix(
 														Color(colors.primaryContainer),
-														enableQueueGrouping
+														isGroupActive
 															? isCurrentTrack
 																? 0.34
 																: 0.16
@@ -615,7 +625,7 @@ const TrackItem = memo(
 										styles.groupRail,
 										{
 											backgroundColor: Color(colors.primary)
-												.alpha(enableQueueGrouping ? 0.8 : 0.38)
+												.alpha(isGroupActive ? 0.8 : 0.38)
 												.rgb()
 												.string(),
 											borderTopLeftRadius: groupMeta.isFirstInRun ? 2 : 0,
@@ -705,7 +715,7 @@ const TrackItem = memo(
 															styles.memberIndexPill,
 															{
 																backgroundColor: Color(colors.primary)
-																	.alpha(enableQueueGrouping ? 0.14 : 0.08)
+																	.alpha(isGroupActive ? 0.14 : 0.08)
 																	.rgb()
 																	.string(),
 															},
@@ -715,7 +725,7 @@ const TrackItem = memo(
 															style={[
 																styles.memberIndexPillText,
 																{
-																	color: enableQueueGrouping
+																	color: isGroupActive
 																		? colors.primary
 																		: colors.onSurfaceVariant,
 																},
@@ -736,15 +746,15 @@ const TrackItem = memo(
 										style={({ pressed }) => [
 											styles.groupBadgePill,
 											{
-												backgroundColor: enableQueueGrouping
+												backgroundColor: isGroupActive
 													? colors.secondaryContainer
 													: colors.surfaceVariant,
 												borderColor: Color(
-													enableQueueGrouping
+													isGroupActive
 														? colors.primary
 														: colors.outlineVariant,
 												)
-													.alpha(enableQueueGrouping ? 0.32 : 0.6)
+													.alpha(isGroupActive ? 0.32 : 0.6)
 													.rgb()
 													.string(),
 												opacity: pressed ? 0.72 : 1,
@@ -759,7 +769,7 @@ const TrackItem = memo(
 											}
 											size={12}
 											color={
-												enableQueueGrouping
+												isGroupActive
 													? colors.onSecondaryContainer
 													: colors.onSurfaceVariant
 											}
@@ -769,7 +779,7 @@ const TrackItem = memo(
 											style={[
 												styles.groupBadgeText,
 												{
-													color: enableQueueGrouping
+													color: isGroupActive
 														? colors.onSecondaryContainer
 														: colors.onSurfaceVariant,
 												},
@@ -914,7 +924,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		return matched
 	}, [queue, isFiltering, normalizedSearchQuery])
 
-	const { groupMetaMap, hasAnyGroup, groupMetaVersion } = useMemo(() => {
+	const { groupMetaMap, hasActiveGroup, groupMetaVersion } = useMemo(() => {
 		const counts = new Map<string, number>()
 		for (const track of queue) {
 			const gid = track.groupId
@@ -925,7 +935,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		const seenPerGroup = new Map<string, number>()
 		const map = new Map<number, QueueGroupMeta>()
 		const versionParts: string[] = []
-		let anyGroup = false
+		let hasCustomGroup = false
+		let hasMultiPageGroup = false
 
 		for (let i = 0; i < queue.length; i++) {
 			const track = queue[i]
@@ -933,12 +944,16 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			if (!gid) continue
 			const total = counts.get(gid) ?? 0
 			if (total < 2) continue
-			anyGroup = true
 			const memberIndex = (seenPerGroup.get(gid) ?? 0) + 1
 			seenPerGroup.set(gid, memberIndex)
 			const prevGid = i > 0 ? queue[i - 1]?.groupId : undefined
 			const nextGid = i < queue.length - 1 ? queue[i + 1]?.groupId : undefined
 			const isMultiPageGroup = gid.startsWith('bvid::')
+			if (isMultiPageGroup) {
+				hasMultiPageGroup = true
+			} else {
+				hasCustomGroup = true
+			}
 			const groupTitle =
 				track.groupTitle?.trim() ||
 				(isMultiPageGroup ? '分P合集' : '自定义分组')
@@ -958,10 +973,11 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 
 		return {
 			groupMetaMap: map,
-			hasAnyGroup: anyGroup,
+			hasActiveGroup:
+				hasCustomGroup || (enableQueueGrouping && hasMultiPageGroup),
 			groupMetaVersion: versionParts.join('|'),
 		}
-	}, [queue])
+	}, [queue, enableQueueGrouping])
 
 	const hasSelectedGroupedTrack = useMemo(() => {
 		for (const idx of selectedIndices) {
@@ -1003,19 +1019,11 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 					return
 				}
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
-				if (!enableQueueGrouping) {
-					toast.success(
-						trimmed
-							? `已绑定分组「${trimmed}」（可在播放设置中开启「播放队列分组捆绑」防打乱）`
-							: `已绑定 ${targetIndices.length} 首歌曲（可在播放设置中开启「播放队列分组捆绑」防打乱）`,
-					)
-				} else {
-					toast.success(
-						trimmed
-							? `已绑定分组「${trimmed}」`
-							: `已将 ${targetIndices.length} 首歌曲绑定为分组`,
-					)
-				}
+				toast.success(
+					trimmed
+						? `已绑定分组「${trimmed}」`
+						: `已将 ${targetIndices.length} 首歌曲绑定为分组`,
+				)
 				exitSelectMode()
 			} else {
 				if (typeof Orpheus.renameQueueGroup !== 'function') {
@@ -1042,13 +1050,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		} finally {
 			setClearing(false)
 		}
-	}, [
-		groupEditor,
-		groupNameInput,
-		selectedIndices,
-		enableQueueGrouping,
-		exitSelectMode,
-	])
+	}, [groupEditor, groupNameInput, selectedIndices, exitSelectMode])
 
 	const handleUngroupSelected = useCallback(async () => {
 		if (selectedIndices.size === 0) return
@@ -1073,12 +1075,15 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 
 	const handlePressGroupBadge = useCallback(
 		(meta: QueueGroupMeta) => {
+			const isActive = !meta.isMultiPageGroup || enableQueueGrouping
 			useModalStore.getState().close('Alert')
 			Alert.alert(
 				meta.isMultiPageGroup ? '分P曲目分组' : `分组「${meta.groupTitle}」`,
-				enableQueueGrouping
-					? `包含 ${meta.memberCount} 首曲目，随机播放时将捆绑在一起不被拆散。`
-					: `包含 ${meta.memberCount} 首曲目。当前「播放队列分组捆绑」开关已关闭，随机播放不会保持该分组顺序。`,
+				meta.isMultiPageGroup
+					? isActive
+						? `包含 ${meta.memberCount} 首分P曲目，随机播放时将捆绑在一起不被拆散。`
+						: `包含 ${meta.memberCount} 首分P曲目。当前「分P曲目分组捆绑」开关已关闭，随机播放不会保持该分P顺序。`
+					: `包含 ${meta.memberCount} 首曲目，随机播放时将始终捆绑在一起不被拆散。`,
 				[
 					{ text: '取消', style: 'cancel' },
 					{
@@ -1502,7 +1507,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
 							>
 								<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
-								{shuffleMode && enableQueueGrouping && hasAnyGroup && (
+								{shuffleMode && hasActiveGroup && (
 									<View
 										style={[
 											styles.shuffleGroupPill,
