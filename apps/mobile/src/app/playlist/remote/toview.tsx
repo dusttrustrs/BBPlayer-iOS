@@ -319,11 +319,25 @@ export default function ToViewPage() {
 				/>
 				{selectMode ? (
 					<>
-						<Appbar.Action
-							icon='checkbox-multiple-marked-outline'
-							accessibilityLabel='全选'
-							onPress={() => setSelected(new Set(tracksData.map((t) => t.id)))}
-						/>
+						{(() => {
+							const isAllSelected =
+								tracksData.length > 0 &&
+								tracksData.every((t) => selected.has(t.id))
+							return (
+								<Appbar.Action
+									icon='checkbox-multiple-marked-outline'
+									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
+									iconColor={isAllSelected ? colors.primary : undefined}
+									onPress={() =>
+										setSelected(
+											isAllSelected
+												? new Set()
+												: new Set(tracksData.map((t) => t.id)),
+										)
+									}
+								/>
+							)
+						})()}
 						<Appbar.Action
 							icon='contrast-box'
 							accessibilityLabel='反选'
@@ -402,6 +416,11 @@ export default function ToViewPage() {
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}
+							coverIcon={{
+								name: 'timer-outline',
+								backgroundColor: colors.primary,
+								color: colors.onPrimary,
+							}}
 							title={'稍后再看'}
 							subtitles={`有\u2009${tracksData.length}\u2009首待播放的歌曲`}
 							description={undefined}

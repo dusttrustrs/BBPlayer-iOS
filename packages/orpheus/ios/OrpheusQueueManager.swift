@@ -86,6 +86,22 @@ class OrpheusQueueManager {
         }
     }
 
+    static func skipToNextGroupGlobal() -> Bool {
+        guard let mgr = ensureActive() else { return false }
+        let mode = OrpheusPlayerManager.shared.repeatMode
+        guard let targetIndex = mgr.getNextGroupSkipIndex(repeatMode: mode) else { return false }
+        OrpheusPlayerManager.shared.skipTo(index: targetIndex)
+        return true
+    }
+
+    static func skipToPreviousGroupGlobal() -> Bool {
+        guard let mgr = ensureActive() else { return false }
+        let mode = OrpheusPlayerManager.shared.repeatMode
+        guard let targetIndex = mgr.getPreviousGroupSkipIndex(repeatMode: mode) else { return false }
+        OrpheusPlayerManager.shared.skipTo(index: targetIndex)
+        return true
+    }
+
     private static func notifyQueueChanged() {
         if let mgr = Self.sharedActive {
             let snapshot = mgr.getQueue()
@@ -399,6 +415,73 @@ class OrpheusQueueManager {
         }
 
         return getBackingIndex(from: prevPlaybackIndex)
+    }
+
+    private func currentGroupIdIfGroupedLocked() -> String? {
+        guard currentIndex >= 0, currentIndex < backingQueue.count else { return nil }
+        guard let gid = backingQueue[currentIndex].groupId, !gid.isEmpty else { return nil }
+        var count = 0
+        for track in backingQueue {
+            if track.groupId == gid {
+                count += 1
+                if count >= 2 { return gid }
+            }
+        }
+        return nil
+    }
+
+    func getNextGroupSkipIndex(repeatMode: RepeatMode) -> Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !backingQueue.isEmpty,
+              let currentGid = currentGroupIdIfGroupedLocked() else { return nil }
+
+        let total = shuffleIndices?.count ?? backingQueue.count
+        guard total > 1 else { return nil }
+        let playbackIndex = getPlaybackIndex(for: currentIndex)
+        guard playbackIndex >= 0 else { return nil }
+
+        let shouldWrap = (repeatMode == .queue || repeatMode == .track)
+        for step in 1..<total {
+            let rawPos = playbackIndex + step
+            if !shouldWrap && rawPos >= total {
+                return nil
+            }
+            let candidatePlaybackPos = rawPos % total
+            if let backingIdx = getBackingIndex(from: candidatePlaybackPos),
+               backingIdx >= 0, backingIdx < backingQueue.count,
+               backingQueue[backingIdx].groupId != currentGid {
+                return backingIdx
+            }
+        }
+        return nil
+    }
+
+    func getPreviousGroupSkipIndex(repeatMode: RepeatMode) -> Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !backingQueue.isEmpty,
+              let currentGid = currentGroupIdIfGroupedLocked() else { return nil }
+
+        let total = shuffleIndices?.count ?? backingQueue.count
+        guard total > 1 else { return nil }
+        let playbackIndex = getPlaybackIndex(for: currentIndex)
+        guard playbackIndex >= 0 else { return nil }
+
+        let shouldWrap = (repeatMode == .queue || repeatMode == .track)
+        for step in 1..<total {
+            let rawPos = playbackIndex - step
+            if !shouldWrap && rawPos < 0 {
+                return nil
+            }
+            let candidatePlaybackPos = ((rawPos % total) + total) % total
+            if let backingIdx = getBackingIndex(from: candidatePlaybackPos),
+               backingIdx >= 0, backingIdx < backingQueue.count,
+               backingQueue[backingIdx].groupId != currentGid {
+                return backingIdx
+            }
+        }
+        return nil
     }
 
     func skipTo(backingIndex: Int) {

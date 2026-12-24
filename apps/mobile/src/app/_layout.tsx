@@ -147,6 +147,7 @@ function runAppInit() {
 			void Orpheus.setDownloadMaxParallelTasks(
 				settings.downloadMaxParallelTasks,
 			)
+			Orpheus.setDownloadAudioOnly?.(settings.downloadAudioOnly ?? true)
 			Orpheus.setAllowSimultaneousPlayback(
 				settings.allowSimultaneousPlayback,
 			).catch((e) => {

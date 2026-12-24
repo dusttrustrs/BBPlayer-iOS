@@ -12,6 +12,7 @@ interface Settings {
 	enableAppleStyleLyrics: boolean
 	enableDataCollection: boolean
 	downloadMaxParallelTasks: number
+	downloadAudioOnly?: boolean
 	enableMinimalistMode: boolean
 	allowSimultaneousPlayback: boolean
 	expandMultiPageOnSync: boolean | null // null = 用户尚未选择过（首次同步时询问）

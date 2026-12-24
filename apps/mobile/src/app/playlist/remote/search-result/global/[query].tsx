@@ -233,9 +233,15 @@ export default function SearchResultsPage() {
 		})
 	}, [openModal, selected, uniqueSearchData])
 
+	const isAllSelected =
+		uniqueSearchData.length > 0 &&
+		uniqueSearchData.every((t) => selected.has(t.id))
+
 	const handleSelectAll = useCallback(() => {
-		setSelected(new Set(uniqueSearchData.map((t) => t.id)))
-	}, [setSelected, uniqueSearchData])
+		setSelected(
+			isAllSelected ? new Set() : new Set(uniqueSearchData.map((t) => t.id)),
+		)
+	}, [isAllSelected, setSelected, uniqueSearchData])
 
 	const handleBatchDownload = useCallback(() => {
 		const selectedTracks = uniqueSearchData.filter((t) => selected.has(t.id))
@@ -289,6 +295,7 @@ export default function SearchResultsPage() {
 				onSearchStateChange={setSearchOverlayState}
 				onBatchAdd={handleBatchAdd}
 				onSelectAll={handleSelectAll}
+				isAllSelected={isAllSelected}
 				onBatchDownload={handleBatchDownload}
 				onBatchAddToFav={handleBatchAddToFav}
 				isSubmitting={isSearching}

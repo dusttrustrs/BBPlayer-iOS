@@ -3,7 +3,9 @@ import { Icon } from '@expo/ui'
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native'
 import type { TrueSheet as TrueSheetType } from '@lodev09/react-native-true-sheet'
 import Color from 'color'
+import * as FileSystem from 'expo-file-system/legacy'
 import { useRouter } from 'expo-router'
+import * as Sharing from 'expo-sharing'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	StyleSheet,
@@ -719,10 +721,126 @@ export default function DownloadedPage() {
 		return await Orpheus.selectDirectory()
 	}, [])
 
-	const handleSingleExport = useCallback(
+	const exportTracksOnIOS = useCallback(
+		async (ids: string[]) => {
+			if (ids.length === 0) {
+				toast.info('没有可导出的歌曲')
+				return
+			}
+
+			const customNames: Record<string, string> = {}
+			for (const id of ids) {
+				const task = completedTasks.find((t) => t.id === id)
+				const title = task?.track?.title ?? id
+				const artist = task?.track?.artist ?? ''
+				customNames[id] = artist ? `${artist} - ${title}` : title
+			}
+
+			const fallbackViaPickerOrShare = async () => {
+				if (Orpheus.exportDownloadedTracksViaPicker) {
+					const pickerResult = await Orpheus.exportDownloadedTracksViaPicker(
+						ids,
+						customNames,
+					)
+					if (pickerResult.exportedCount > 0) {
+						if (selectMode) exitSelectMode()
+						toast.success(
+							pickerResult.failedCount > 0
+								? `已导出 ${pickerResult.exportedCount} 首歌曲（${pickerResult.failedCount} 首失败）`
+								: `已导出 ${pickerResult.exportedCount} 首歌曲`,
+						)
+					}
+					return
+				}
+
+				const targetId = ids[0]
+				if (!targetId) return
+				const exportDir = `${FileSystem.documentDirectory}Music/`
+				const safeTitle = (customNames[targetId] ?? targetId)
+					.replace(/[\\/:*?"<>|]/g, '_')
+					.trim()
+				const sourceUri = `${FileSystem.documentDirectory}downloads/${targetId}.mp4`
+				const exportUri = `${exportDir}${safeTitle}.m4a`
+				await FileSystem.makeDirectoryAsync(exportDir, { intermediates: true })
+				await FileSystem.copyAsync({ from: sourceUri, to: exportUri })
+				if (await Sharing.isAvailableAsync()) {
+					await Sharing.shareAsync(exportUri, {
+						mimeType: 'audio/mp4',
+						UTI: 'public.audio',
+					})
+				} else {
+					toast.success('歌曲已导出至「文件 - BBPlayer - Music」')
+				}
+				if (selectMode) exitSelectMode()
+			}
+
+			try {
+				if (!Orpheus.exportDownloadedTracksToSavedDirectory) {
+					await fallbackViaPickerOrShare()
+					return
+				}
+
+				const info = await Orpheus.getExportDirectoryInfo?.()
+				if (!info?.configured) {
+					try {
+						const picked = await Orpheus.pickExportDirectory?.()
+						if (!picked?.selected) {
+							return
+						}
+					} catch {
+						await fallbackViaPickerOrShare()
+						return
+					}
+				}
+
+				let res = await Orpheus.exportDownloadedTracksToSavedDirectory(
+					ids,
+					customNames,
+				)
+				if (res.needsPick) {
+					toast.info('已记住的导出目录已失效，请重新选择')
+					try {
+						const repicked = await Orpheus.pickExportDirectory?.()
+						if (!repicked?.selected) {
+							return
+						}
+						res = await Orpheus.exportDownloadedTracksToSavedDirectory(
+							ids,
+							customNames,
+						)
+					} catch {
+						await fallbackViaPickerOrShare()
+						return
+					}
+				}
+
+				if (res.exportedCount > 0) {
+					if (selectMode) {
+						exitSelectMode()
+					}
+					toast.success(
+						res.failedCount > 0
+							? `已导出 ${res.exportedCount} 首歌曲至「${res.directoryName}」（${res.failedCount} 首失败）`
+							: `已导出 ${res.exportedCount} 首歌曲至「${res.directoryName}」`,
+					)
+				} else if (res.failedCount > 0) {
+					toast.error('未找到可导出的本地音频文件')
+				}
+			} catch (error) {
+				toastAndLogError('导出音频失败', error, 'Downloaded.Export')
+			}
+		},
+		[completedTasks, exitSelectMode, selectMode],
+	)
+
+	const handleExportSingleTrack = useCallback(
 		async (id: string) => {
+			if (Platform.OS === 'ios') {
+				await exportTracksOnIOS([id])
+				return
+			}
 			if (Platform.OS !== 'android') {
-				Alert.alert('提示', '音频导出功能目前仅支持 Android 系统')
+				Alert.alert('提示', '音频导出功能目前仅支持 Android / iOS 系统')
 				return
 			}
 
@@ -732,7 +850,7 @@ export default function DownloadedPage() {
 				void exportSheetRef.current?.present()
 			}
 		},
-		[resolveExportDestination],
+		[exportTracksOnIOS, resolveExportDestination],
 	)
 
 	const handleDelete = useCallback(
@@ -774,7 +892,7 @@ export default function DownloadedPage() {
 		}
 	}, [])
 
-	const handleExport = async () => {
+	const handleExportTracks = async () => {
 		const idsToExport =
 			selected.size > 0 ? Array.from(selected) : completedTasks.map((t) => t.id)
 
@@ -791,8 +909,13 @@ export default function DownloadedPage() {
 			return
 		}
 
+		if (Platform.OS === 'ios') {
+			await exportTracksOnIOS(idsToExport)
+			return
+		}
+
 		if (Platform.OS !== 'android') {
-			Alert.alert('提示', '音频导出功能目前仅支持 Android 系统')
+			Alert.alert('提示', '音频导出功能目前仅支持 Android / iOS 系统')
 			return
 		}
 
@@ -856,7 +979,7 @@ export default function DownloadedPage() {
 				enterSelectMode(id)
 			},
 			onItemPress: handlePlayItem,
-			onSingleExport: handleSingleExport,
+			onSingleExport: handleExportSingleTrack,
 			onDelete: handleDelete,
 			onPlayNext: handlePlayNext,
 			onDragStart: startDrag,
@@ -871,7 +994,7 @@ export default function DownloadedPage() {
 			toggle,
 			enterSelectMode,
 			handlePlayItem,
-			handleSingleExport,
+			handleExportSingleTrack,
 			handleDelete,
 			handlePlayNext,
 			startDrag,
@@ -893,6 +1016,8 @@ export default function DownloadedPage() {
 	}
 
 	const draggedTask = activeDrag ? filteredTasks[activeDrag.from] : undefined
+	const isAllSelected =
+		filteredTasks.length > 0 && filteredTasks.every((t) => selected.has(t.id))
 
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -907,10 +1032,16 @@ export default function DownloadedPage() {
 					<>
 						<Appbar.Action
 							icon='checkbox-multiple-marked-outline'
-							accessibilityLabel='全选'
-							onPress={() =>
-								setSelected(new Set(filteredTasks.map((t) => t.id)))
-							}
+							accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
+							iconColor={isAllSelected ? colors.primary : undefined}
+							onPress={() => {
+								setSelected(
+									isAllSelected
+										? new Set()
+										: new Set(filteredTasks.map((t) => t.id)),
+								)
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+							}}
 						/>
 						<Appbar.Action
 							icon='contrast-box'
@@ -924,7 +1055,7 @@ export default function DownloadedPage() {
 						/>
 						<Appbar.Action
 							icon='export-variant'
-							onPress={handleExport}
+							onPress={handleExportTracks}
 							disabled={selected.size === 0}
 						/>
 					</>
@@ -940,7 +1071,7 @@ export default function DownloadedPage() {
 						/>
 						<Appbar.Action
 							icon='export-variant'
-							onPress={handleExport}
+							onPress={handleExportTracks}
 							disabled={completedTasks.length === 0}
 						/>
 					</>

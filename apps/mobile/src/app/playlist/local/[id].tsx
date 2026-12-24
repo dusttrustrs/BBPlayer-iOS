@@ -881,7 +881,10 @@ function LocalPlaylistContent({
 				setIsResolvingSelection(false)
 				return
 			}
-			setSelected(new Set(tracks.map((track) => track.id)))
+			const allIds = tracks.map((track) => track.id)
+			const isAllSelected =
+				allIds.length > 0 && allIds.every((trackId) => selected.has(trackId))
+			setSelected(isAllSelected ? new Set() : new Set(allIds))
 			setIsResolvingSelection(false)
 		} catch {
 			setIsResolvingSelection(false)

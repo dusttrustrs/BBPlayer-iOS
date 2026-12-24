@@ -1,9 +1,16 @@
 import { clearCacheAsync } from '@bbplayer/native'
 import { Orpheus } from '@bbplayer/orpheus'
 import { Image } from 'expo-image'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native'
+import {
+	Alert,
+	Platform,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	View,
+} from 'react-native'
 import {
 	Appbar,
 	Button,
@@ -18,6 +25,7 @@ import Svg, { Circle } from 'react-native-svg'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
+import UniversalSwitch from '@/components/common/UniversalSwitch'
 import { alert } from '@/components/modals/AlertModal'
 import StorageUsageChart, {
 	type StorageSegment,
@@ -101,6 +109,74 @@ export default function StorageSettingsPage() {
 	const downloadMaxParallelTasks = useAppStore(
 		(state) => state.settings.downloadMaxParallelTasks,
 	)
+	const downloadAudioOnly = useAppStore(
+		(state) => state.settings.downloadAudioOnly ?? true,
+	)
+	const [exportDirInfo, setExportDirInfo] = useState<{
+		configured: boolean
+		directoryName?: string | null
+		folderPickerBlockedReason?: string | null
+	} | null>(null)
+
+	const refreshExportDirInfo = useCallback(async () => {
+		if (isAndroid) return
+		try {
+			const info = await Orpheus.getExportDirectoryInfo?.()
+			if (info) {
+				setExportDirInfo(info)
+			}
+		} catch {
+			setExportDirInfo(null)
+		}
+	}, [isAndroid])
+
+	useFocusEffect(
+		useCallback(() => {
+			if (!isAndroid) {
+				void refreshExportDirInfo()
+			}
+		}, [isAndroid, refreshExportDirInfo]),
+	)
+
+	const handlePickExportDirectory = useCallback(async () => {
+		try {
+			const result = await Orpheus.pickExportDirectory?.()
+			if (result?.selected) {
+				await refreshExportDirInfo()
+				toast.success(
+					`歌曲导出位置已设为「${result.directoryName ?? '已选目录'}」`,
+				)
+			}
+		} catch (e) {
+			toastAndLogError('选择导出位置失败', e, 'StorageSettings')
+		}
+	}, [refreshExportDirInfo])
+
+	const handleClearExportDirectory = useCallback(async () => {
+		try {
+			await Orpheus.clearExportDirectory?.()
+			await refreshExportDirInfo()
+			toast.success('已清除记忆的导出位置')
+		} catch (e) {
+			toastAndLogError('清除导出位置失败', e, 'StorageSettings')
+		}
+	}, [refreshExportDirInfo])
+
+	const exportDirMenuActions = useMenuActions([
+		{
+			title: '更改导出位置',
+			onPress: () => {
+				void handlePickExportDirectory()
+			},
+		},
+		{
+			title: '清除记忆目录',
+			attributes: { destructive: true },
+			onPress: () => {
+				void handleClearExportDirectory()
+			},
+		},
+	])
 
 	const menuActions = useMenuActions(
 		DOWNLOAD_PARALLEL_OPTIONS.map((option): MenuEntry => ({
@@ -365,6 +441,58 @@ export default function StorageSettingsPage() {
 					title='下载'
 					first
 				/>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>仅下载音频文件</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							去除画面仅保存纯音频，大幅缩减文件占用体积
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={downloadAudioOnly}
+						onValueChange={(val) => {
+							setSettings({ downloadAudioOnly: val })
+						}}
+					/>
+				</View>
+				{!isAndroid && (
+					<Pressable
+						style={({ pressed }) => [
+							styles.settingRow,
+							{ opacity: pressed ? 0.7 : 1 },
+						]}
+						onPress={() => void handlePickExportDirectory()}
+					>
+						<View style={styles.settingTextContainer}>
+							<Text>歌曲导出位置</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								{exportDirInfo?.configured && exportDirInfo.directoryName
+									? `当前保存至「${exportDirInfo.directoryName}」`
+									: '首次导出时选择并记住保存目录'}
+							</Text>
+						</View>
+						{exportDirInfo?.configured ? (
+							<MenuView {...exportDirMenuActions}>
+								<IconButton
+									icon='folder-edit-outline'
+									size={20}
+								/>
+							</MenuView>
+						) : (
+							<IconButton
+								icon='folder-open-outline'
+								size={20}
+								onPress={() => void handlePickExportDirectory()}
+							/>
+						)}
+					</Pressable>
+				)}
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
 						<Text>同时下载数量</Text>

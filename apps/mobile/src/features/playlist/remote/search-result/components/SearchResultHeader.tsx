@@ -63,6 +63,7 @@ interface SearchResultHeaderProps {
 	onSearchStateChange?: (state: SearchInputOverlayState) => void
 	onBatchAdd?: () => void
 	onSelectAll?: () => void
+	isAllSelected?: boolean
 	onBatchDownload?: () => void
 	onBatchAddToFav?: () => void
 	placeholder?: string
@@ -81,6 +82,7 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 	onSearchStateChange,
 	onBatchAdd,
 	onSelectAll,
+	isAllSelected = false,
 	onBatchDownload,
 	onBatchAddToFav,
 	placeholder = '关键词 / b23.tv / 视频链接 / av / BV',
@@ -418,7 +420,8 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 							{onSelectAll && (
 								<Appbar.Action
 									icon='checkbox-multiple-marked-outline'
-									accessibilityLabel='全选'
+									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
+									iconColor={isAllSelected ? colors.primary : undefined}
 									onPress={onSelectAll}
 								/>
 							)}

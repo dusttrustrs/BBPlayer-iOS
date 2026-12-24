@@ -3,7 +3,8 @@ import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
 import { memo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Divider, Text, TouchableRipple } from 'react-native-paper'
+import SquircleView from 'react-native-fast-squircle'
+import { Divider, Icon, Text, TouchableRipple } from 'react-native-paper'
 import type { IconSource } from 'react-native-paper/lib/typescript/components/Icon'
 
 import Button from '@/components/common/Button'
@@ -14,6 +15,7 @@ import toast from '@/utils/toast'
 
 interface PlaylistHeaderProps {
 	cover?: string | undefined | ImageRef
+	coverIcon?: { name: string; backgroundColor: string; color: string }
 	title: string | undefined
 	subtitles: string | string[] | undefined // 通常格式： "Author • n Tracks"
 	description: string | undefined
@@ -41,6 +43,7 @@ interface PlaylistHeaderProps {
  */
 export const PlaylistHeader = memo(function PlaylistHeader({
 	cover,
+	coverIcon,
 	title,
 	subtitles,
 	description,
@@ -64,12 +67,28 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 		<View style={styles.container}>
 			{/* 收藏夹信息 */}
 			<View style={styles.headerContainer}>
-				<CoverWithPlaceHolder
-					id={id}
-					cover={cover}
-					title={title}
-					size={120}
-				/>
+				{coverIcon ? (
+					<SquircleView
+						style={[
+							styles.iconCover,
+							{ backgroundColor: coverIcon.backgroundColor },
+						]}
+						cornerSmoothing={0.6}
+					>
+						<Icon
+							source={coverIcon.name}
+							size={56}
+							color={coverIcon.color}
+						/>
+					</SquircleView>
+				) : (
+					<CoverWithPlaceHolder
+						id={id}
+						cover={cover}
+						title={title}
+						size={120}
+					/>
+				)}
 				<View style={styles.headerTextContainer}>
 					<TouchableRipple
 						onPress={() => setShowFullTitle(!showFullTitle)}
@@ -185,6 +204,14 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		padding: 16,
 		alignItems: 'center',
+	},
+	iconCover: {
+		width: 120,
+		height: 120,
+		borderRadius: 120 * 0.22,
+		alignItems: 'center',
+		justifyContent: 'center',
+		overflow: 'hidden',
 	},
 	headerTextContainer: {
 		marginLeft: 16,
