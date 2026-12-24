@@ -33,6 +33,7 @@ import { analyticsService } from '@/lib/services/analyticsService'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
 import { tintLottieSource } from '@/utils/lottie'
+import toast from '@/utils/toast'
 
 const skipPrevSource =
 	require('@/assets/lottie/skip-prev.json') as AnimationObject
@@ -108,6 +109,116 @@ export function MainPlaybackControls({
 		transform: [{ scale: nextScale.value }],
 	}))
 
+	const currentTrackId = useCurrentTrackId()
+	const isCurrentTrackGroupedRef = useRef(false)
+	const pendingSkipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const pendingSkipDirRef = useRef<'prev' | 'next' | null>(null)
+
+	const clearPendingSkip = () => {
+		if (pendingSkipTimerRef.current !== null) {
+			clearTimeout(pendingSkipTimerRef.current)
+			pendingSkipTimerRef.current = null
+		}
+		pendingSkipDirRef.current = null
+	}
+
+	const performSingleSkip = (dir: 'prev' | 'next') => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		if (dir === 'prev') {
+			prevLottieRef.current?.play(0, 60)
+			void Orpheus.skipToPrevious()
+			void analyticsService.logPlayerAction('skip_prev')
+		} else {
+			nextLottieRef.current?.play(0, 60)
+			void Orpheus.skipToNext()
+			void analyticsService.logPlayerAction('skip_next')
+		}
+	}
+
+	const handleSkipPress = (dir: 'prev' | 'next') => {
+		if (suppressNextPressRef.current === dir) {
+			suppressNextPressRef.current = null
+			return
+		}
+		onInteraction?.()
+
+		if (!isCurrentTrackGroupedRef.current) {
+			clearPendingSkip()
+			performSingleSkip(dir)
+			return
+		}
+
+		if (
+			pendingSkipDirRef.current === dir &&
+			pendingSkipTimerRef.current !== null
+		) {
+			clearPendingSkip()
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+			if (dir === 'prev') {
+				prevLottieRef.current?.play(0, 60)
+				void analyticsService.logPlayerAction('skip_prev')
+			} else {
+				nextLottieRef.current?.play(0, 60)
+				void analyticsService.logPlayerAction('skip_next')
+			}
+			const skipGroupFn =
+				dir === 'next' ? Orpheus.skipToNextGroup : Orpheus.skipToPreviousGroup
+			if (skipGroupFn) {
+				void skipGroupFn()
+					.then((skipped) => {
+						toast.info(
+							skipped ? '已跳过当前分组' : '当前方向没有其他分组的歌曲',
+							{ id: 'skip-group-toast' },
+						)
+					})
+					.catch((e) => {
+						toastAndLogError('跳过分组失败', e, 'UI.Player.Controls')
+					})
+			} else {
+				performSingleSkip(dir)
+			}
+			return
+		}
+
+		clearPendingSkip()
+		pendingSkipDirRef.current = dir
+		pendingSkipTimerRef.current = setTimeout(() => {
+			pendingSkipTimerRef.current = null
+			pendingSkipDirRef.current = null
+			performSingleSkip(dir)
+		}, 250)
+	}
+
+	useEffect(() => {
+		let cancelled = false
+		const refreshGroupedState = () => {
+			if (!currentTrackId) {
+				isCurrentTrackGroupedRef.current = false
+				return
+			}
+			void Orpheus.getQueue()
+				.then((queue) => {
+					if (cancelled) return
+					const cur = queue.find((t) => t.id === currentTrackId)
+					const gid = cur?.groupId
+					isCurrentTrackGroupedRef.current =
+						!!gid && queue.filter((t) => t.groupId === gid).length >= 2
+				})
+				.catch(() => {
+					if (!cancelled) {
+						isCurrentTrackGroupedRef.current = false
+					}
+				})
+		}
+
+		refreshGroupedState()
+		const sub = Orpheus.addListener('onQueueChanged', refreshGroupedState)
+		return () => {
+			cancelled = true
+			sub.remove()
+		}
+	}, [currentTrackId])
+
 	const endHoldSpeed = () => {
 		if (holdSpeedActiveRef.current === null) return
 		holdSpeedActiveRef.current = null
@@ -120,6 +231,7 @@ export function MainPlaybackControls({
 
 	const startHoldSpeed = (dir: 'prev' | 'next') => {
 		if (holdSpeedActiveRef.current !== null) return
+		clearPendingSkip()
 		holdSpeedActiveRef.current = dir
 		suppressNextPressRef.current = dir
 		const sessionId = ++holdSessionIdRef.current
@@ -152,11 +264,13 @@ export function MainPlaybackControls({
 	useEffect(() => {
 		const sub = AppState.addEventListener('change', (nextState) => {
 			if (nextState !== 'active') {
+				clearPendingSkip()
 				endHoldSpeed()
 			}
 		})
 		return () => {
 			sub.remove()
+			clearPendingSkip()
 			endHoldSpeed()
 		}
 	}, [])
@@ -308,17 +422,7 @@ export function MainPlaybackControls({
 						prevScale.set(withSpring(1, SPRING_SNAPPY))
 						endHoldSpeed()
 					}}
-					onPress={() => {
-						if (suppressNextPressRef.current === 'prev') {
-							suppressNextPressRef.current = null
-							return
-						}
-						onInteraction?.()
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						prevLottieRef.current?.play(0, 60)
-						void Orpheus.skipToPrevious()
-						void analyticsService.logPlayerAction('skip_prev')
-					}}
+					onPress={() => handleSkipPress('prev')}
 					testID='player-prev'
 				>
 					<LottieView
@@ -415,17 +519,7 @@ export function MainPlaybackControls({
 						nextScale.set(withSpring(1, SPRING_SNAPPY))
 						endHoldSpeed()
 					}}
-					onPress={() => {
-						if (suppressNextPressRef.current === 'next') {
-							suppressNextPressRef.current = null
-							return
-						}
-						onInteraction?.()
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						nextLottieRef.current?.play(0, 60)
-						void Orpheus.skipToNext()
-						void analyticsService.logPlayerAction('skip_next')
-					}}
+					onPress={() => handleSkipPress('next')}
 					testID='player-next'
 				>
 					<LottieView

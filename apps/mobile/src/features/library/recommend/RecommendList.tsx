@@ -225,12 +225,12 @@ export const RecommendListComponent = memo(function RecommendListComponent() {
 				<View style={styles.actionsRow}>
 					{category === 'feed' && (
 						<Button
-							mode='text'
+							mode='outlined'
 							compact
 							icon='autorenew'
 							loading={feedQuery.isFetching}
 							onPress={onNextBatch}
-							style={styles.actionBtn}
+							style={[styles.actionBtn, { borderColor: colors.primary }]}
 						>
 							换一批
 						</Button>

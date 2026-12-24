@@ -74,69 +74,71 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 					},
 				]}
 			/>
-			<Pressable
-				onPress={onPress}
-				style={({ pressed }) => [
-					styles.pressable,
-					{ opacity: pressed ? 0.72 : 1 },
-				]}
-			>
-				<View
-					style={[
-						styles.partPill,
-						{
-							backgroundColor: isCurrentTrack
-								? colors.primary
-								: Color(colors.primary).alpha(0.14).rgb().string(),
-						},
+			<View style={styles.row}>
+				<Pressable
+					onPress={onPress}
+					style={({ pressed }) => [
+						styles.pressable,
+						{ opacity: pressed ? 0.72 : 1 },
 					]}
 				>
-					<Text
+					<View
 						style={[
-							styles.partPillText,
+							styles.partPill,
 							{
-								color: isCurrentTrack ? colors.onPrimary : colors.primary,
+								backgroundColor: isCurrentTrack
+									? colors.primary
+									: Color(colors.primary).alpha(0.14).rgb().string(),
 							},
 						]}
 					>
-						P{partNumber}
-					</Text>
-				</View>
-
-				<View style={styles.content}>
-					<Text
-						variant='bodySmall'
-						numberOfLines={1}
-						style={{
-							color: isCurrentTrack ? colors.primary : colors.onSurface,
-							fontWeight: isCurrentTrack ? '700' : '500',
-						}}
-					>
-						{track.title}
-					</Text>
-					<View style={styles.metaRow}>
 						<Text
-							variant='labelSmall'
-							style={{ color: colors.onSurfaceVariant }}
+							style={[
+								styles.partPillText,
+								{
+									color: isCurrentTrack ? colors.onPrimary : colors.primary,
+								},
+							]}
 						>
-							{track.duration ? formatDurationToHHMMSS(track.duration) : ''}
+							P{partNumber}
 						</Text>
-						{downloadState === DownloadState.COMPLETED && (
-							<Icon
-								source='check-circle-outline'
-								size={12}
-								color={colors.primary}
-							/>
-						)}
-						{downloadState === DownloadState.FAILED && (
-							<Icon
-								source='alert-circle-outline'
-								size={12}
-								color={colors.error}
-							/>
-						)}
 					</View>
-				</View>
+
+					<View style={styles.content}>
+						<Text
+							variant='bodySmall'
+							numberOfLines={1}
+							style={{
+								color: isCurrentTrack ? colors.primary : colors.onSurface,
+								fontWeight: isCurrentTrack ? '700' : '500',
+							}}
+						>
+							{track.title}
+						</Text>
+						<View style={styles.metaRow}>
+							<Text
+								variant='labelSmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								{track.duration ? formatDurationToHHMMSS(track.duration) : ''}
+							</Text>
+							{downloadState === DownloadState.COMPLETED && (
+								<Icon
+									source='check-circle-outline'
+									size={12}
+									color={colors.primary}
+								/>
+							)}
+							{downloadState === DownloadState.FAILED && (
+								<Icon
+									source='alert-circle-outline'
+									size={12}
+									color={colors.error}
+								/>
+							)}
+						</View>
+					</View>
+				</Pressable>
 
 				{onMenuPress ? (
 					<Pressable
@@ -164,7 +166,7 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 						</View>
 					</MenuView>
 				) : null}
-			</Pressable>
+			</View>
 		</Animated.View>
 	)
 })
@@ -217,11 +219,17 @@ const styles = StyleSheet.create({
 		top: 0,
 		width: 2,
 	},
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingRight: 8,
+	},
 	pressable: {
+		flex: 1,
 		flexDirection: 'row',
 		alignItems: 'center',
 		paddingVertical: 9,
-		paddingRight: 8,
+		paddingRight: 4,
 		gap: 10,
 	},
 	partPill: {

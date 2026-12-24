@@ -204,20 +204,23 @@ const Button = forwardRef<ComponentRef<typeof Pressable>, ButtonProps>(
 			opacity: pressOpacity.value,
 		}))
 
-		const iconStyle =
+		const isReverse =
 			StyleSheet.flatten(contentStyle)?.flexDirection === 'row-reverse'
-				? [
-						styles.iconReverse,
-						styles[`md3IconReverse${compact ? 'Compact' : ''}`],
-						isMode('text') &&
-							styles[`md3IconReverseTextMode${compact ? 'Compact' : ''}`],
-					]
-				: [
-						styles.icon,
-						styles[`md3Icon${compact ? 'Compact' : ''}`],
-						isMode('text') &&
-							styles[`md3IconTextMode${compact ? 'Compact' : ''}`],
-					]
+		const hasIcon = Boolean(icon || loading)
+
+		const iconStyle = isReverse
+			? [
+					styles.iconReverse,
+					styles[`md3IconReverse${compact ? 'Compact' : ''}`],
+					isMode('text') &&
+						styles[`md3IconReverseTextMode${compact ? 'Compact' : ''}`],
+				]
+			: [
+					styles.icon,
+					styles[`md3Icon${compact ? 'Compact' : ''}`],
+					isMode('text') &&
+						styles[`md3IconTextMode${compact ? 'Compact' : ''}`],
+				]
 
 		return (
 			<Animated.View
@@ -248,16 +251,11 @@ const Button = forwardRef<ComponentRef<typeof Pressable>, ButtonProps>(
 						pressOpacity.set(withSpring(1, SPRING_SNAPPY))
 					}}
 					android_ripple={{ color: rippleColor }}
-					style={[
-						styles.button,
-						compact && styles.compact,
-						contentStyle,
-						{ borderRadius },
-					]}
+					style={[styles.button, compact && styles.compact, { borderRadius }]}
 					testID={testID}
 					{...rest}
 				>
-					<View style={styles.content}>
+					<View style={[styles.content, contentStyle]}>
 						{loading ? (
 							<ActivityIndicator
 								size={18}
@@ -282,10 +280,14 @@ const Button = forwardRef<ComponentRef<typeof Pressable>, ButtonProps>(
 								{ color: textColor },
 								font,
 								isMode('text')
-									? icon || loading
+									? hasIcon
 										? styles.md3LabelTextAddons
 										: styles.md3LabelText
-									: styles.md3Label,
+									: hasIcon && !compact
+										? isReverse
+											? styles.md3LabelWithIconReverse
+											: styles.md3LabelWithIcon
+										: styles.md3Label,
 								compact && styles.compactLabel,
 								labelStyle,
 							]}
@@ -324,6 +326,7 @@ const styles = StyleSheet.create({
 		minWidth: 64,
 		borderStyle: 'solid',
 		overflow: 'hidden',
+		justifyContent: 'center',
 	},
 	compact: {
 		minWidth: 'auto',
@@ -386,6 +389,16 @@ const styles = StyleSheet.create({
 	md3Label: {
 		marginVertical: 10,
 		marginHorizontal: 24,
+	},
+	md3LabelWithIcon: {
+		marginVertical: 10,
+		marginLeft: 24,
+		marginRight: 16,
+	},
+	md3LabelWithIconReverse: {
+		marginVertical: 10,
+		marginLeft: 16,
+		marginRight: 24,
 	},
 	md3LabelText: {
 		marginHorizontal: 12,

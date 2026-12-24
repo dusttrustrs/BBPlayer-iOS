@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import { useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useReducer } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, View } from 'react-native'
 import { Appbar, Text, useTheme, Icon } from 'react-native-paper'
 import QRCode from 'react-native-qrcode-svg'
 import * as setCookieParser from 'set-cookie-parser'
@@ -160,14 +160,18 @@ export default function QrCodeLoginPage() {
 		return () => clearInterval(interval)
 	}, [qrcodeKey, queryClient, router, setCookie, status])
 
-	const handleOpenLink = () => {
+	const handleOpenLink = async () => {
 		if (!qrcodeUrl) return
-		WebBrowser.openBrowserAsync(qrcodeUrl).catch((e) => {
-			void Clipboard.setStringAsync(qrcodeUrl)
-			toast.error('无法调用浏览器打开网页，已将链接复制到剪贴板', {
-				description: String(e),
+		try {
+			await Linking.openURL(qrcodeUrl)
+		} catch {
+			WebBrowser.openBrowserAsync(qrcodeUrl).catch((e) => {
+				void Clipboard.setStringAsync(qrcodeUrl)
+				toast.error('无法调用浏览器打开网页，已将链接复制到剪贴板', {
+					description: String(e),
+				})
 			})
-		})
+		}
 	}
 
 	const getDotColor = () => {
@@ -384,6 +388,7 @@ const styles = StyleSheet.create({
 	brandButton: {
 		width: '100%',
 		maxWidth: 280,
+		alignSelf: 'center',
 	},
 	brandButtonContent: {
 		height: 48,
@@ -391,6 +396,7 @@ const styles = StyleSheet.create({
 	brandButtonLabel: {
 		color: '#fff',
 		fontWeight: 'bold',
+		textAlign: 'center',
 	},
 	hintText: {
 		textAlign: 'center',

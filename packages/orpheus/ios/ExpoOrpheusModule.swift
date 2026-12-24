@@ -563,6 +563,14 @@ public class ExpoOrpheusModule: Module {
         OrpheusPlayerManager.shared.skipToPrevious()
     }
 
+    AsyncFunction("skipToNextGroup") { () -> Bool in
+        return OrpheusQueueManager.skipToNextGroupGlobal()
+    }
+
+    AsyncFunction("skipToPreviousGroup") { () -> Bool in
+        return OrpheusQueueManager.skipToPreviousGroupGlobal()
+    }
+
     AsyncFunction("seekTo") { (seconds: Double) in
         OrpheusPlayerManager.shared.seek(to: seconds)
     }
@@ -749,9 +757,64 @@ public class ExpoOrpheusModule: Module {
         OrpheusDownloadManager.shared.downloadTrack(track: track)
     }
 
+    Function("setDownloadAudioOnly") { (audioOnly: Bool) in
+        OrpheusDownloadManager.shared.setDownloadAudioOnly(audioOnly)
+    }
+
     Function("setDownloadMaxParallelTasks") { (_: Int) in
         // iOS download concurrency is currently managed by URLSession.
     }
+
+    AsyncFunction("getExportDirectoryInfo") { (promise: Promise) in
+        OrpheusExportDirectoryManager.shared.getInfo { info in
+            promise.resolve(info)
+        }
+    }
+
+    AsyncFunction("pickExportDirectory") { (promise: Promise) in
+        let presenter = self.appContext?.utilities?.currentViewController()
+        OrpheusExportDirectoryManager.shared.pickDirectory(
+            from: presenter,
+            completion: { result in
+                promise.resolve(result)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }.runOnQueue(.main)
+
+    AsyncFunction("clearExportDirectory") {
+        OrpheusExportDirectoryManager.shared.clearDirectory()
+    }
+
+    AsyncFunction("exportDownloadedTracksToSavedDirectory") { (trackIds: [String], customNames: [String: String], promise: Promise) in
+        OrpheusExportDirectoryManager.shared.exportTracksToSavedDirectory(
+            trackIds: trackIds,
+            customNames: customNames,
+            completion: { result in
+                promise.resolve(result)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }
+
+    AsyncFunction("exportDownloadedTracksViaPicker") { (trackIds: [String], customNames: [String: String], promise: Promise) in
+        let presenter = self.appContext?.utilities?.currentViewController()
+        OrpheusExportDirectoryManager.shared.exportTracksViaPicker(
+            trackIds: trackIds,
+            customNames: customNames,
+            from: presenter,
+            completion: { result in
+                promise.resolve(result)
+            },
+            onError: { error in
+                promise.reject(error)
+            }
+        )
+    }.runOnQueue(.main)
 
     Function("removeDownload") { (id: String) in
         OrpheusDownloadManager.shared.removeDownload(id: id)

@@ -4,9 +4,11 @@ import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import SquircleView from 'react-native-fast-squircle'
 import {
 	Avatar,
 	Divider,
+	Icon,
 	Text,
 	TouchableRipple,
 	useTheme,
@@ -19,7 +21,9 @@ import { alert } from '@/components/modals/AlertModal'
 import { ResumeCard } from '@/features/playlist/resume/ResumeCard'
 import type { ResumeCardInfo } from '@/features/playlist/resume/useMultiPageResume'
 import type { SharedPlaylistMember } from '@/hooks/queries/sharedPlaylistMembers'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { LIKED_PLAYLIST_TITLE } from '@/lib/services/likedPlaylistService'
 import { playlistService } from '@/lib/services/playlistService'
 import type { Playlist } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -161,18 +165,39 @@ export const PlaylistHeader = memo(function PlaylistHeader({
 		})
 	}, [playlist.id, router])
 
+	const likedPlaylistId = useAppStore((state) => state.settings.likedPlaylistId)
+	const isLikedPlaylist =
+		playlist.type === 'local' &&
+		((likedPlaylistId !== null &&
+			likedPlaylistId !== undefined &&
+			playlist.id === likedPlaylistId) ||
+			playlist.title === LIKED_PLAYLIST_TITLE)
+
 	if (!playlist.title) return null
 
 	return (
 		<View style={styles.container}>
 			{/* 顶部信息 */}
 			<View style={styles.headerContainer}>
-				<CoverWithPlaceHolder
-					id={playlist.id}
-					cover={coverRef ?? playlist.coverUrl}
-					title={playlist.title}
-					size={120}
-				/>
+				{isLikedPlaylist ? (
+					<SquircleView
+						style={styles.likedCover}
+						cornerSmoothing={0.6}
+					>
+						<Icon
+							source='heart'
+							size={56}
+							color='#ffffff'
+						/>
+					</SquircleView>
+				) : (
+					<CoverWithPlaceHolder
+						id={playlist.id}
+						cover={coverRef ?? playlist.coverUrl}
+						title={playlist.title}
+						size={120}
+					/>
+				)}
 
 				<View style={styles.headerTextContainer}>
 					<TouchableRipple
@@ -460,6 +485,15 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		margin: 16,
 		alignItems: 'center',
+	},
+	likedCover: {
+		width: 120,
+		height: 120,
+		borderRadius: 120 * 0.22,
+		backgroundColor: '#fb7299',
+		alignItems: 'center',
+		justifyContent: 'center',
+		overflow: 'hidden',
 	},
 	headerTextContainer: {
 		marginLeft: 16,

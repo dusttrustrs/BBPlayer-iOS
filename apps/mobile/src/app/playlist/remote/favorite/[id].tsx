@@ -223,11 +223,24 @@ export default function FavoritePage() {
 				/>
 				{selectMode ? (
 					<>
-						<Appbar.Action
-							icon='checkbox-multiple-marked-outline'
-							accessibilityLabel='全选'
-							onPress={() => setSelected(new Set(tracks.map((t) => t.id)))}
-						/>
+						{(() => {
+							const isAllSelected =
+								tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+							return (
+								<Appbar.Action
+									icon='checkbox-multiple-marked-outline'
+									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
+									iconColor={isAllSelected ? colors.primary : undefined}
+									onPress={() =>
+										setSelected(
+											isAllSelected
+												? new Set()
+												: new Set(tracks.map((t) => t.id)),
+										)
+									}
+								/>
+							)
+						})()}
 						<Appbar.Action
 							icon='contrast-box'
 							accessibilityLabel='反选'

@@ -179,9 +179,12 @@ export default function SearchResultsPage() {
 		})
 	}, [openModal, selected, tracks])
 
+	const isAllSelected =
+		tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+
 	const handleSelectAll = useCallback(() => {
-		setSelected(new Set(tracks.map((t) => t.id)))
-	}, [setSelected, tracks])
+		setSelected(isAllSelected ? new Set() : new Set(tracks.map((t) => t.id)))
+	}, [isAllSelected, setSelected, tracks])
 
 	const handleBatchDownload = useCallback(() => {
 		const selectedTracks = tracks.filter((t) => selected.has(t.id))
@@ -235,6 +238,7 @@ export default function SearchResultsPage() {
 				onSearchStateChange={setSearchOverlayState}
 				onBatchAdd={handleBatchAdd}
 				onSelectAll={handleSelectAll}
+				isAllSelected={isAllSelected}
 				onBatchDownload={handleBatchDownload}
 				onBatchAddToFav={handleBatchAddToFav}
 				placeholder='搜索收藏夹内视频'

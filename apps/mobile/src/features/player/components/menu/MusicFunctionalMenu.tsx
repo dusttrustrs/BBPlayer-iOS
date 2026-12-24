@@ -60,7 +60,6 @@ export function MusicFunctionalMenu({
 			<QuickPlaylistBarRow onAction={handleAction} />
 			<Divider />
 			<PlayerModeSwitch onAction={handleAction} />
-			<SharedTrackActions onAction={handleAction} />
 			<List.Item
 				testID='player-menu-playback-controls'
 				title='播放控制'
@@ -126,6 +125,7 @@ export function MusicFunctionalMenu({
 					<PlaybackStatusAction onAction={handleAction} />
 				</Animated.View>
 			)}
+			<SharedTrackActions onAction={handleAction} />
 			<List.Item
 				title='搜索歌词'
 				left={(props) => (

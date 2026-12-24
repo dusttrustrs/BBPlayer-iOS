@@ -319,6 +319,10 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	 * 在单曲循环模式下，Android 会从第一首回绕到最后一首。
 	 */
 	skipToPrevious(): Promise<void>
+	/** 跳过当前分组，跳转到播放顺序中下一组/下一首非当前分组曲目。 */
+	skipToNextGroup?(): Promise<boolean>
+	/** 跳过当前分组，跳转到播放顺序中上一组/上一首非当前分组曲目。 */
+	skipToPreviousGroup?(): Promise<boolean>
 	/** 在当前曲目内跳转；`seconds` 会在原生端转换为毫秒。 */
 	seekTo(seconds: number): Promise<void>
 	/** 设置重复模式；Android 会把未知数字值当作 `RepeatMode.OFF` 处理。 */
@@ -410,8 +414,26 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	resumeDownload(id: string): Promise<void>
 	/** 重新添加曲目下载请求，让 Media3 可以重试失败任务。 */
 	retryDownload(track: Track): Promise<void>
+	/** 设置 iOS 下载时是否仅保存纯音频流。 */
+	setDownloadAudioOnly?(audioOnly: boolean): void
 	/** 设置 Media3 下载任务的最大并行数量。 */
 	setDownloadMaxParallelTasks(maxParallelTasks: number): Promise<void>
+	/** 查询 iOS 已记住的歌曲导出目录信息。 */
+	getExportDirectoryInfo?(): Promise<ExportDirectoryInfo>
+	/** 打开 iOS 系统目录选择器并记住歌曲导出目录。 */
+	pickExportDirectory?(): Promise<PickExportDirectoryResult>
+	/** 清除 iOS 已记住的歌曲导出目录。 */
+	clearExportDirectory?(): Promise<void>
+	/** 将已下载曲目批量拷贝到 iOS 已记住的导出目录。 */
+	exportDownloadedTracksToSavedDirectory?(
+		trackIds: string[],
+		customNames: Record<string, string>,
+	): Promise<ExportSongsResult>
+	/** 使用系统文件导出器导出已下载曲目（自签等无法授权目录时的兜底方案）。 */
+	exportDownloadedTracksViaPicker?(
+		trackIds: string[],
+		customNames: Record<string, string>,
+	): Promise<ExportSongsResult>
 	/** 设置是否允许与其他软件同时播放（Android）。默认关闭，打开后音频不会因其他应用而暂停。 */
 	setAllowSimultaneousPlayback(enabled: boolean): Promise<void>
 	/** 移除所有下载任务以及全部本地缓存封面。 */
@@ -634,4 +656,23 @@ export interface DownloadTask {
 	bytesDownloaded: number
 	contentLength: number
 	track?: Track
+}
+
+export interface ExportDirectoryInfo {
+	configured: boolean
+	directoryName?: string | null
+	folderPickerBlockedReason?: string | null
+}
+
+export interface PickExportDirectoryResult {
+	selected: boolean
+	directoryName?: string | null
+}
+
+export interface ExportSongsResult {
+	exportedCount: number
+	failedCount: number
+	directoryName: string
+	needsPick: boolean
+	usedFallbackPicker: boolean
 }

@@ -138,6 +138,7 @@ export const useAppStore = create<AppState>()(
 					enableAppleStyleLyrics: true,
 					enableDataCollection: true,
 					downloadMaxParallelTasks: 1,
+					downloadAudioOnly: true,
 					enableMinimalistMode: false,
 					allowSimultaneousPlayback: false,
 					expandMultiPageOnSync: null,
@@ -269,6 +270,9 @@ export const useAppStore = create<AppState>()(
 						void Orpheus.setDownloadMaxParallelTasks(
 							updates.downloadMaxParallelTasks,
 						)
+					}
+					if (updates.downloadAudioOnly !== undefined) {
+						Orpheus.setDownloadAudioOnly?.(updates.downloadAudioOnly)
 					}
 					if (updates.allowSimultaneousPlayback !== undefined) {
 						Orpheus.setAllowSimultaneousPlayback(

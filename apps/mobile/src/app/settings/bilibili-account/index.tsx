@@ -128,7 +128,12 @@ export default function BilibiliAccountSettingsPage() {
 							</View>
 						</Surface>
 						<SettingsSectionTitle title='隐私' />
-						<View style={styles.section}>
+						<View
+							style={[
+								styles.switchSection,
+								{ backgroundColor: colors.elevation.level1 },
+							]}
+						>
 							<View style={styles.settingRow}>
 								<View style={styles.settingText}>
 									<Text variant='bodyLarge'>上报观看进度</Text>
@@ -139,28 +144,38 @@ export default function BilibiliAccountSettingsPage() {
 										播放 Bilibili 来源歌曲时同步观看记录
 									</Text>
 								</View>
-								<UniversalSwitch
-									value={sendPlayHistory}
-									onValueChange={() =>
-										setSettings({ sendPlayHistory: !sendPlayHistory })
-									}
-								/>
+								<View style={styles.switchWrapper}>
+									<UniversalSwitch
+										value={sendPlayHistory}
+										onValueChange={() =>
+											setSettings({ sendPlayHistory: !sendPlayHistory })
+										}
+									/>
+								</View>
 							</View>
 						</View>
 						<SettingsSectionTitle title='登录方式' />
-						<View style={styles.section}>
+						<View
+							style={[
+								styles.section,
+								{ backgroundColor: colors.elevation.level1 },
+							]}
+						>
 							<List.Item
+								style={styles.listItem}
 								title='重新扫码登录'
 								description='适合在当前 Cookie 失效后重新授权'
 								left={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='qrcode-scan'
 									/>
 								)}
 								right={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='chevron-right'
 									/>
 								)}
@@ -170,17 +185,20 @@ export default function BilibiliAccountSettingsPage() {
 							/>
 							<Divider />
 							<List.Item
+								style={styles.listItem}
 								title='手机号登录'
 								description='使用短信验证码登录 Bilibili'
 								left={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='cellphone-key'
 									/>
 								)}
 								right={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='chevron-right'
 									/>
 								)}
@@ -190,17 +208,20 @@ export default function BilibiliAccountSettingsPage() {
 							/>
 							<Divider />
 							<List.Item
+								style={styles.listItem}
 								title='修改 Cookie'
 								description='手动粘贴或清空 Bilibili Cookie'
 								left={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='cookie'
 									/>
 								)}
 								right={(props) => (
 									<List.Icon
 										{...props}
+										style={[props.style, styles.listIcon]}
 										icon='chevron-right'
 									/>
 								)}
@@ -209,6 +230,8 @@ export default function BilibiliAccountSettingsPage() {
 						</View>
 						<Button
 							mode='outlined'
+							style={styles.actionButton}
+							contentStyle={styles.actionButtonContent}
 							onPress={clearAccount}
 						>
 							退出 Bilibili 账号
@@ -235,7 +258,10 @@ export default function BilibiliAccountSettingsPage() {
 								<Text variant='headlineSmall'>连接 Bilibili</Text>
 								<Text
 									variant='bodyMedium'
-									style={{ color: colors.onSurfaceVariant }}
+									style={[
+										styles.loginHeroSubtitle,
+										{ color: colors.onSurfaceVariant },
+									]}
 								>
 									登录后可以读取收藏夹、稍后再看、上传播放记录，并访问需要账号权限的内容。
 								</Text>
@@ -246,6 +272,8 @@ export default function BilibiliAccountSettingsPage() {
 							<Button
 								mode='contained'
 								icon='qrcode-scan'
+								style={styles.actionButton}
+								contentStyle={styles.actionButtonContent}
 								onPress={() =>
 									router.navigate('/settings/bilibili-account/qrcode-login')
 								}
@@ -255,6 +283,8 @@ export default function BilibiliAccountSettingsPage() {
 							<Button
 								mode='outlined'
 								icon='cellphone-key'
+								style={styles.actionButton}
+								contentStyle={styles.actionButtonContent}
 								onPress={() =>
 									router.navigate('/settings/bilibili-account/phone-login')
 								}
@@ -264,6 +294,8 @@ export default function BilibiliAccountSettingsPage() {
 							<Button
 								mode='outlined'
 								icon='cookie'
+								style={styles.actionButton}
+								contentStyle={styles.actionButtonContent}
 								onPress={() => openModal('CookieLogin', undefined)}
 							>
 								添加 Cookie
@@ -292,7 +324,7 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 16,
-		borderRadius: 8,
+		borderRadius: 12,
 		padding: 18,
 	},
 	profileImage: {
@@ -316,8 +348,11 @@ const styles = StyleSheet.create({
 		flex: 1,
 		gap: 4,
 	},
+	switchSection: {
+		borderRadius: 12,
+	},
 	section: {
-		borderRadius: 8,
+		borderRadius: 12,
 		overflow: 'hidden',
 	},
 	settingRow: {
@@ -326,11 +361,27 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		paddingHorizontal: 16,
+		paddingVertical: 12,
 		gap: 16,
 	},
 	settingText: {
 		flex: 1,
 		gap: 2,
+	},
+	switchWrapper: {
+		flexShrink: 0,
+		justifyContent: 'center',
+		alignItems: 'flex-end',
+	},
+	listItem: {
+		paddingLeft: 16,
+		paddingRight: 16,
+		paddingVertical: 8,
+	},
+	listIcon: {
+		marginLeft: 0,
+		marginRight: 0,
+		alignSelf: 'center',
 	},
 	loginHero: {
 		alignItems: 'center',
@@ -341,7 +392,16 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		gap: 8,
 	},
+	loginHeroSubtitle: {
+		textAlign: 'center',
+	},
 	loginActions: {
 		gap: 12,
+	},
+	actionButton: {
+		width: '100%',
+	},
+	actionButtonContent: {
+		minHeight: 44,
 	},
 })
