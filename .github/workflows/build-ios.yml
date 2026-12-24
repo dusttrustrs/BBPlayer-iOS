@@ -4770,8 +4770,29 @@ jobs:
           echo "🗜️ 剥离可执行文件冗余调试符号以减小安装包体积..."
           find Payload -name "*.dSYM" -o -name "*.bcsymbolmap" | xargs rm -rf || true
           APP_EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist" 2>/dev/null || echo "")
+          APP_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist")
           if [ -n "$APP_EXEC" ] && [ -f "Payload/$(basename "$APP_PATH")/$APP_EXEC" ]; then
-            xcrun strip -S "Payload/$(basename "$APP_PATH")/$APP_EXEC" || true
+            MAIN_BIN="Payload/$(basename "$APP_PATH")/$APP_EXEC"
+            xcrun strip -S "$MAIN_BIN" || true
+            TMP_ENT=$(mktemp /tmp/bbplayer-entitlements.XXXXXX.plist)
+            TMP_BIN=$(mktemp /tmp/bbplayer-main-bin.XXXXXX)
+            rm -f "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :application-identifier string TROLLTROLL.${APP_BUNDLE_ID}" "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string TROLLTROLL" "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :keychain-access-groups array" "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :keychain-access-groups:0 string TROLLTROLL.*" "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :keychain-access-groups:1 string TROLLTROLL.${APP_BUNDLE_ID}" "$TMP_ENT"
+            /usr/libexec/PlistBuddy -c "Add :keychain-access-groups:2 string com.apple.token" "$TMP_ENT"
+            echo "🔑 为 old-dev 主二进制写入 TrollStore 兼容标准权限 (application-identifier=TROLLTROLL.${APP_BUNDLE_ID})..."
+            # 先在临时路径对单独 Mach-O 文件签名再移回，避免在 .app 内生成 _CodeSignature 目录
+            cp -p "$MAIN_BIN" "$TMP_BIN"
+            codesign --force --sign - --entitlements "$TMP_ENT" "$TMP_BIN"
+            ENT_DUMP=$(codesign -d --entitlements :- "$TMP_BIN" 2>&1)
+            echo "$ENT_DUMP"
+            echo "$ENT_DUMP" | grep -q "TROLLTROLL.${APP_BUNDLE_ID}"
+            mv "$TMP_BIN" "$MAIN_BIN"
+            chmod 755 "$MAIN_BIN"
+            rm -f "$TMP_ENT"
           fi
           zip -9 -r -y -q BBPlayer-iOS15-unsigned.ipa Payload
           ls -lh BBPlayer-iOS15-unsigned.ipa
