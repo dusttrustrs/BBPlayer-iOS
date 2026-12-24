@@ -87,6 +87,9 @@ export default function PlaybackSettingsPage() {
 	const clearQueueKeepPlaying = useAppStore(
 		(state) => state.settings.clearQueueKeepPlaying ?? false,
 	)
+	const enableQueueGrouping = useAppStore(
+		(state) => state.settings.enableQueueGrouping ?? true,
+	)
 	const rotatePlayerCover = useAppStore(
 		(state) => state.settings.rotatePlayerCover ?? false,
 	)
@@ -591,6 +594,24 @@ export default function PlaybackSettingsPage() {
 						onValueChange={(value) => {
 							setSettings({ clearQueueKeepPlaying: value })
 						}}
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>播放队列分组捆绑</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							随机播放时将同组曲目（含分 P 曲目）捆绑在一起连续播放，不被打乱
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableQueueGrouping}
+						onValueChange={(value) => {
+							setSettings({ enableQueueGrouping: value })
+						}}
+						testID='queue-grouping-switch'
 					/>
 				</View>
 

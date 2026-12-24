@@ -21,7 +21,9 @@ import { Searchbar as SearchBar } from 'react-native-paper'
 import Animated, {
 	useAnimatedStyle,
 	useSharedValue,
-	withTiming,
+	withSpring,
+	ZoomIn,
+	ZoomOut,
 } from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
@@ -33,6 +35,7 @@ import {
 	useBiliMusicReorder,
 } from '@/components/common/ReorderableListAnimation'
 import { alert } from '@/components/modals/AlertModal'
+import { SPRING_SMOOTH } from '@/constants/motion'
 import { PlaylistHeader } from '@/features/playlist/local/components/LocalPlaylistHeader'
 import { TrackListItem } from '@/features/playlist/local/components/LocalPlaylistItem'
 import { LocalTrackList } from '@/features/playlist/local/components/LocalTrackList'
@@ -53,6 +56,10 @@ import {
 	sortTracks,
 } from '@/features/playlist/local/sort'
 import { useMultiPageResume } from '@/features/playlist/resume/useMultiPageResume'
+import {
+	buildLocalDisplayRows,
+	buildSubPartTracks,
+} from '@/features/playlist/shared/multiPageHelpers'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import {
 	useBatchDeleteTracksFromLocalPlaylist,
@@ -80,11 +87,16 @@ import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { type MenuBuilder, useMenuActions } from '@/hooks/ui/useMenuActions'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
 import { useIsActuallyOffline } from '@/hooks/utils/useIsActuallyOffline'
+import {
+	getCachedOrFetchMultiPageList,
+	probeMultiPageCounts,
+	useMultiPageCountMap,
+} from '@/lib/cache/multiPageCache'
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { CustomError } from '@/lib/errors'
 import { playlistService } from '@/lib/services/playlistService'
-import type { Track } from '@/types/core/media'
+import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
 import { getInternalPlayUri } from '@/utils/player'
@@ -299,24 +311,30 @@ function LocalPlaylistContent({
 		if (sheet) void sheet.present()
 	}, [])
 
-	const selection = {
-		active: selectMode,
-		selected,
-		toggle,
-		enter: enterSelectMode,
-	}
+	const selection = useMemo(
+		() => ({
+			active: selectMode,
+			selected,
+			toggle,
+			enter: enterSelectMode,
+		}),
+		[selectMode, selected, toggle, enterSelectMode],
+	)
 	const openModal = useModalStore((state) => state.open)
 
 	const { data: playlistsContainingCurrentTrack } =
 		useAllPlaylistsContainingTrack(currentTrack?.uniqueKey)
-	const allLoadedTracks =
-		(
-			playlistData?.pages as Array<{
-				tracks: Track[]
-				sortKeys: string[]
-				nextPageFirstSortKey?: string
-			}>
-		)?.flatMap((page) => page.tracks) ?? []
+	const allLoadedTracks = useMemo(
+		() =>
+			(
+				playlistData?.pages as Array<{
+					tracks: Track[]
+					sortKeys: string[]
+					nextPageFirstSortKey?: string
+				}>
+			)?.flatMap((page) => page.tracks) ?? [],
+		[playlistData],
+	)
 	/** DB `sort_key` values parallel to allLoadedTracks (needed for reorder mutation) */
 	const allLoadedSortKeys = useMemo(
 		() =>
@@ -370,12 +388,16 @@ function LocalPlaylistContent({
 		[isSorted, allPlaylistTracks, sort],
 	)
 
-	const loadedTrackKeys = (
-		isSortedReady ? sortedAllTracks : allLoadedTracks
-	).map((t) => t.uniqueKey)
+	const loadedTrackKeys = useMemo(
+		() =>
+			(isSortedReady ? sortedAllTracks : allLoadedTracks).map(
+				(t) => t.uniqueKey,
+			),
+		[isSortedReady, sortedAllTracks, allLoadedTracks],
+	)
 	const { data: downloadStatus } = useBatchDownloadStatus(loadedTrackKeys)
 
-	const playableOfflineKeys = (() => {
+	const playableOfflineKeys = useMemo(() => {
 		const sourceTracks = isSortedReady ? sortedAllTracks : allLoadedTracks
 		if (!sourceTracks.length) return new Set<string>()
 
@@ -405,7 +427,7 @@ function LocalPlaylistContent({
 			}
 		}
 		return keys
-	})()
+	}, [isSortedReady, sortedAllTracks, allLoadedTracks, downloadStatus])
 
 	const {
 		data: searchData,
@@ -413,23 +435,117 @@ function LocalPlaylistContent({
 		error: searchError,
 	} = useSearchTracksInPlaylist(Number(id), deferredQuery, startSearch)
 
-	const finalPlaylistData = (() => {
+	const finalPlaylistData = useMemo(() => {
 		if (!startSearch || !deferredQuery.trim()) {
 			return isSortedReady ? sortedAllTracks : allLoadedTracks
 		}
 
 		if (isSearchError) {
-			toastAndLogError('搜索失败', searchError, SCOPE)
 			return []
 		}
 
 		return searchData ?? []
-	})()
+	}, [
+		startSearch,
+		deferredQuery,
+		isSortedReady,
+		sortedAllTracks,
+		allLoadedTracks,
+		isSearchError,
+		searchData,
+	])
+
+	useEffect(() => {
+		if (startSearch && deferredQuery.trim() && isSearchError) {
+			toastAndLogError('搜索失败', searchError, SCOPE)
+		}
+	}, [startSearch, deferredQuery, isSearchError, searchError])
+
 	const [optimisticTracks, setOptimisticTracks] = useState<Track[] | null>(null)
 	useEffect(() => {
 		setOptimisticTracks(null)
 	}, [playlistData])
 	const displayedPlaylistData = optimisticTracks ?? finalPlaylistData
+
+	const multiPageCountMap = useMultiPageCountMap()
+	const [expandedBvids, setExpandedBvids] = useState<Set<string>>(
+		() => new Set(),
+	)
+	const [fetchedPartsByBvid, setFetchedPartsByBvid] = useState<
+		Record<string, BilibiliTrack[]>
+	>({})
+	const [loadingBvids, setLoadingBvids] = useState<Set<string>>(() => new Set())
+
+	const probeKey = useMemo(() => {
+		if (isOffline || isMultiPage) return ''
+		return displayedPlaylistData
+			.filter(
+				(t): t is BilibiliTrack =>
+					t.source === 'bilibili' && !t.bilibiliMetadata.cid,
+			)
+			.map((t) => t.bilibiliMetadata.bvid)
+			.join(',')
+	}, [displayedPlaylistData, isOffline, isMultiPage])
+
+	useEffect(() => {
+		if (!probeKey) return
+		const controller = new AbortController()
+		probeMultiPageCounts(probeKey.split(','), controller.signal)
+		return () => controller.abort()
+	}, [probeKey])
+
+	const handleToggleMultiPageExpand = useCallback(
+		(bvid: string, parentTrack: Track, hasLocalParts: boolean) => {
+			if (!bvid) return
+			let willExpand = false
+			setExpandedBvids((prev) => {
+				const next = new Set(prev)
+				if (next.has(bvid)) {
+					next.delete(bvid)
+					willExpand = false
+				} else {
+					next.add(bvid)
+					willExpand = true
+				}
+				return next
+			})
+			if (
+				!willExpand ||
+				hasLocalParts ||
+				parentTrack.source !== 'bilibili' ||
+				fetchedPartsByBvid[bvid]
+			) {
+				return
+			}
+			setLoadingBvids((prev) => {
+				const next = new Set(prev)
+				next.add(bvid)
+				return next
+			})
+			void getCachedOrFetchMultiPageList(bvid)
+				.then((pages) => {
+					if (pages && pages.length > 0) {
+						const parts = buildSubPartTracks(parentTrack, pages)
+						setFetchedPartsByBvid((prev) => ({ ...prev, [bvid]: parts }))
+					} else {
+						setExpandedBvids((prev) => {
+							const next = new Set(prev)
+							next.delete(bvid)
+							return next
+						})
+						toast.info('暂无可展开的分 P 信息')
+					}
+				})
+				.finally(() => {
+					setLoadingBvids((prev) => {
+						const next = new Set(prev)
+						next.delete(bvid)
+						return next
+					})
+				})
+		},
+		[fetchedPartsByBvid],
+	)
 
 	const currentTrackKey = currentTrack?.uniqueKey
 	const currentTrackIndex = useMemo(
@@ -451,13 +567,6 @@ function LocalPlaylistContent({
 	const isCurrentTrackVisible =
 		!currentTrackKey || visibleTrackKeys.includes(currentTrackKey)
 
-	const handleViewableItemsChanged = useCallback(
-		({ viewableItems }: { viewableItems: { item: Track }[] }) => {
-			setVisibleTrackKeys(viewableItems.map(({ item }) => item.uniqueKey))
-		},
-		[],
-	)
-
 	const locateCurrentTrack = useCallback(() => {
 		lastCurrentTrackLookupPageCountRef.current = null
 		setIsLocatingCurrentTrack(true)
@@ -468,8 +577,25 @@ function LocalPlaylistContent({
 		if (isSortedPending) return
 
 		if (currentTrackIndex !== -1) {
+			const rows = buildLocalDisplayRows(
+				displayedPlaylistData,
+				expandedBvids,
+				multiPageCountMap,
+				fetchedPartsByBvid,
+				loadingBvids,
+				{ collapseEnabled: !selectMode && !startSearch && !isMultiPage },
+			)
+			const targetRowIndex = rows.findIndex((row) => {
+				if (row.kind === 'track' || row.kind === 'multipage-part') {
+					return row.track.uniqueKey === currentTrackKey
+				}
+				if (row.kind === 'multipage-group') {
+					return row.parts.some((p) => p.uniqueKey === currentTrackKey)
+				}
+				return false
+			})
 			void listRef.current?.scrollToIndex({
-				index: currentTrackIndex,
+				index: targetRowIndex !== -1 ? targetRowIndex : currentTrackIndex,
 				animated: true,
 				viewPosition: 0.5,
 			})
@@ -504,14 +630,22 @@ function LocalPlaylistContent({
 	}, [
 		currentTrackIndex,
 		currentTrackKey,
+		displayedPlaylistData,
+		expandedBvids,
 		fetchNextPagePlaylistData,
+		fetchedPartsByBvid,
 		hasNextPagePlaylistData,
 		isFetchingNextPagePlaylistData,
 		isLocatingCurrentTrack,
+		isMultiPage,
 		isSortedPending,
 		isSortedReady,
 		listRef,
+		loadingBvids,
+		multiPageCountMap,
 		playlistData?.pages.length,
+		selectMode,
+		startSearch,
 	])
 
 	const shareMembers = useSharedPlaylistMembers(playlistMetadata?.shareId)
@@ -624,12 +758,13 @@ function LocalPlaylistContent({
 		})
 	}
 
-	const { playAll, handleTrackPress } = useLocalPlaylistPlayer(
-		Number(id),
-		isOffline,
-		playableOfflineKeys,
-		effectiveSort,
-	)
+	const { playAll, handleTrackPress, playMultiPageGroup } =
+		useLocalPlaylistPlayer(
+			Number(id),
+			isOffline,
+			playableOfflineKeys,
+			effectiveSort,
+		)
 
 	const multiPageParts = useMemo(
 		() =>
@@ -816,7 +951,7 @@ function LocalPlaylistContent({
 
 	useEffect(() => {
 		searchbarHeight.set(
-			withTiming(startSearch ? SEARCHBAR_HEIGHT : 0, { duration: 180 }),
+			withSpring(startSearch ? SEARCHBAR_HEIGHT : 0, SPRING_SMOOTH),
 		)
 	}, [searchbarHeight, startSearch])
 
@@ -873,7 +1008,8 @@ function LocalPlaylistContent({
 		!!playlistMetadata?.shareId && (syncFailures?.length ?? 0) > 0
 
 	const searchbarAnimatedStyle = useAnimatedStyle(() => ({
-		height: searchbarHeight.value,
+		height: Math.max(0, searchbarHeight.value),
+		opacity: Math.max(0, Math.min(1, searchbarHeight.value / SEARCHBAR_HEIGHT)),
 	}))
 
 	const listHeaderHeightRef = useRef(0)
@@ -1267,6 +1403,20 @@ function LocalPlaylistContent({
 						isOffline={isOffline}
 						isSearching={startSearch}
 						playableOfflineKeys={playableOfflineKeys}
+						downloadStatus={downloadStatus}
+						onDeleteTrack={
+							playlistMetadata.type === 'local' && !isSharedSubscriber
+								? deleteTrack
+								: undefined
+						}
+						expandedBvids={expandedBvids}
+						fetchedPartsByBvid={fetchedPartsByBvid}
+						loadingBvids={loadingBvids}
+						multiPageCountMap={multiPageCountMap}
+						onToggleMultiPageExpand={handleToggleMultiPageExpand}
+						onPlayMultiPageGroup={playMultiPageGroup}
+						currentTrackKey={currentTrackKey}
+						onViewableTrackKeysChange={setVisibleTrackKeys}
 						scrollEnabled={!isDragging}
 						onEndReached={
 							hasNextPagePlaylistData &&
@@ -1280,7 +1430,6 @@ function LocalPlaylistContent({
 						onDragUpdate={canDragReorder ? handleDragUpdate : undefined}
 						onDragEnd={canDragReorder ? handleDragEnd : undefined}
 						insertAfterIndex={null}
-						onViewableItemsChanged={handleViewableItemsChanged}
 						viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
 						onScroll={(e) => {
 							handleScroll(e.nativeEvent.contentOffset.y)
@@ -1343,7 +1492,11 @@ function LocalPlaylistContent({
 					/>
 				</ReorderableListProvider>
 				{isCurrentTrackInPlaylist && !startSearch && !isCurrentTrackVisible && (
-					<View style={styles.locateCurrentTrackButton}>
+					<Animated.View
+						entering={ZoomIn.springify().damping(18).stiffness(320)}
+						exiting={ZoomOut.duration(150)}
+						style={styles.locateCurrentTrackButton}
+					>
 						<IconButton
 							icon='crosshairs-gps'
 							mode='contained'
@@ -1353,7 +1506,7 @@ function LocalPlaylistContent({
 							accessibilityLabel='定位到正在播放的歌曲'
 							testID='local-playlist-scroll-to-current'
 						/>
-					</View>
+					</Animated.View>
 				)}
 
 				{activeDrag !== null && draggedTrack && (

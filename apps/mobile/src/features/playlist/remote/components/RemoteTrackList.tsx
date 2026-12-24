@@ -4,21 +4,38 @@ import type {
 } from '@legendapp/list/react-native'
 import { LegendList } from '@legendapp/list/react-native'
 import type { RefObject } from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Divider, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import {
+	buildSubPartTracks,
+	playMultiPageFromFirstPart,
+} from '@/features/playlist/shared/multiPageHelpers'
+import {
+	MultiPageLoadingRow,
+	MultiPageSubRow,
+} from '@/features/playlist/shared/MultiPageSubRow'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
+import { useIsActuallyOffline } from '@/hooks/utils/useIsActuallyOffline'
+import {
+	getCachedOrFetchMultiPageList,
+	probeMultiPageCounts,
+	useMultiPageCountMap,
+} from '@/lib/cache/multiPageCache'
 import type { BilibiliTrack } from '@/types/core/media'
 import type {
 	ListRenderItemInfoWithExtraData,
 	SelectionState,
 } from '@/types/legendlist'
 import * as Haptics from '@/utils/haptics'
+import toast from '@/utils/toast'
 
 import { TrackListItem, type TrackMenuItem } from './PlaylistItem'
+
+const ListDivider = () => <Divider />
 
 interface TrackListProps extends Omit<
 	LegendListProps<BilibiliTrack>,
@@ -62,6 +79,10 @@ interface TrackListProps extends Omit<
 	 * 列表引用（可选）
 	 */
 	listRef?: React.Ref<LegendListRef>
+	/**
+	 * 是否禁用列表内分 P 标记与双击展开（例如已在分 P 详情页时）。
+	 */
+	disableMultiPageExpand?: boolean
 }
 
 export interface ExtraData {
@@ -70,7 +91,42 @@ export interface ExtraData {
 	selection: SelectionState
 	showItemCover?: boolean
 	currentTrackIdRef: RefObject<string | undefined>
+	currentTrackId?: string
+	isMultiPageMap?: Map<string, number>
+	expandedBvids?: Set<string>
+	onToggleExpand?: (track: BilibiliTrack) => void
+	onPlayMultiPageFirst?: (track: BilibiliTrack) => void
+	onPlayPart?: (
+		parentTrack: BilibiliTrack,
+		part: BilibiliTrack,
+		allParts: BilibiliTrack[],
+	) => void
 }
+
+type RemoteDisplayRow =
+	| {
+			kind: 'track'
+			key: string
+			item: BilibiliTrack
+			displayIndex: number
+			isMultiPage: boolean
+			pageCount?: number
+			isExpanded: boolean
+	  }
+	| {
+			kind: 'multipage-part'
+			key: string
+			parentTrack: BilibiliTrack
+			part: BilibiliTrack
+			allParts: BilibiliTrack[]
+			partNumber: number
+			isLastPart: boolean
+	  }
+	| {
+			kind: 'multipage-loading'
+			key: string
+			parentBvid: string
+	  }
 
 const renderItemDefault = ({
 	item,
@@ -84,11 +140,27 @@ const renderItemDefault = ({
 		selection,
 		showItemCover,
 		currentTrackIdRef,
+		isMultiPageMap,
+		expandedBvids,
+		onToggleExpand,
+		onPlayMultiPageFirst,
 	} = extraData
+	const bvid = item.bilibiliMetadata.bvid
+	const mpCount = isMultiPageMap?.get(bvid)
+	const isMultiPage = (mpCount ?? 0) > 1
+	const isExpanded = isMultiPage && Boolean(expandedBvids?.has(bvid))
+	const highlightedOverride =
+		isMultiPage &&
+		Boolean(currentTrackIdRef.current?.startsWith(`bilibili::${bvid}::`))
+
 	return (
 		<TrackListItem
 			index={index}
 			onTrackPress={() => {
+				if (isMultiPage && onPlayMultiPageFirst) {
+					onPlayMultiPageFirst(item)
+					return
+				}
 				if (item.uniqueKey === currentTrackIdRef.current) return
 				playTrack(item)
 			}}
@@ -114,6 +186,13 @@ const renderItemDefault = ({
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
 				selection.enter(item.id)
 			}}
+			isMultiPage={isMultiPage}
+			multiPageCount={mpCount}
+			isMultiPageExpanded={isExpanded}
+			onDoubleTapExpand={
+				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
+			}
+			highlightedOverride={highlightedOverride}
 		/>
 	)
 }
@@ -128,43 +207,269 @@ export function TrackList({
 	hasNextPage,
 	renderCustomItem,
 	listRef,
+	disableMultiPageExpand = false,
 	...flashListProps
 }: TrackListProps) {
 	const { colors } = useTheme()
 	const currentTrackId = useCurrentTrackId()
 	const currentTrackIdRef = useRef(currentTrackId)
+	const isOffline = useIsActuallyOffline()
+	const multiPageCountMap = useMultiPageCountMap()
+
+	const [expandedBvids, setExpandedBvids] = useState<Set<string>>(
+		() => new Set(),
+	)
+	const [fetchedPartsByBvid, setFetchedPartsByBvid] = useState<
+		Record<string, BilibiliTrack[]>
+	>({})
+	const [loadingBvids, setLoadingBvids] = useState<Set<string>>(() => new Set())
 
 	useEffect(() => {
 		currentTrackIdRef.current = currentTrackId
 	}, [currentTrackId])
 	const insets = useSafeAreaInsets()
 
-	const keyExtractor = useCallback((item: BilibiliTrack) => {
-		return String(item.id)
-	}, [])
+	// 对未自带 pageCount 字段的远端列表，在后台节流探测分 P 数并持久化到 MMKV 缓存
+	useEffect(() => {
+		if (disableMultiPageExpand || isOffline || tracks.length === 0) return
+		const toProbe: string[] = []
+		for (const t of tracks) {
+			if (!t.bilibiliMetadata.videoIsValid) continue
+			if (t.bilibiliMetadata.isMultiPage) continue
+			if (t.bilibiliMetadata.pageCount !== undefined) continue
+			toProbe.push(t.bilibiliMetadata.bvid)
+		}
+		if (toProbe.length === 0) return
+		const controller = new AbortController()
+		const timer = setTimeout(() => {
+			probeMultiPageCounts(toProbe, controller.signal)
+		}, 180)
+		return () => {
+			clearTimeout(timer)
+			controller.abort()
+		}
+	}, [disableMultiPageExpand, isOffline, tracks])
 
-	const extraData = useMemo(
+	const isMultiPageMap = useMemo(() => {
+		const map = new Map<string, number>()
+		if (disableMultiPageExpand) return map
+		for (const t of tracks) {
+			const bvid = t.bilibiliMetadata.bvid
+			const count = t.bilibiliMetadata.pageCount ?? multiPageCountMap[bvid]
+			if (count && count > 1) {
+				map.set(bvid, count)
+			}
+		}
+		return map
+	}, [disableMultiPageExpand, tracks, multiPageCountMap])
+
+	const onToggleExpand = useCallback(
+		(track: BilibiliTrack) => {
+			if (disableMultiPageExpand) return
+			const bvid = track.bilibiliMetadata.bvid
+			const currentlyExpanded = expandedBvids.has(bvid)
+			if (currentlyExpanded) {
+				setExpandedBvids((prev) => {
+					const next = new Set(prev)
+					next.delete(bvid)
+					return next
+				})
+				return
+			}
+			setExpandedBvids((prev) => {
+				const next = new Set(prev)
+				next.add(bvid)
+				return next
+			})
+			if (!fetchedPartsByBvid[bvid]) {
+				setLoadingBvids((prev) => {
+					const next = new Set(prev)
+					next.add(bvid)
+					return next
+				})
+				void getCachedOrFetchMultiPageList(bvid).then((pages) => {
+					setLoadingBvids((prev) => {
+						const next = new Set(prev)
+						next.delete(bvid)
+						return next
+					})
+					if (!pages || pages.length === 0) {
+						toast.info('未能获取分 P 列表')
+						setExpandedBvids((prev) => {
+							const next = new Set(prev)
+							next.delete(bvid)
+							return next
+						})
+						return
+					}
+					setFetchedPartsByBvid((prev) => ({
+						...prev,
+						[bvid]: buildSubPartTracks(track, pages),
+					}))
+				})
+			}
+		},
+		[disableMultiPageExpand, expandedBvids, fetchedPartsByBvid],
+	)
+
+	const onPlayMultiPageFirst = useCallback(
+		(track: BilibiliTrack) => {
+			const bvid = track.bilibiliMetadata.bvid
+			void playMultiPageFromFirstPart({
+				bvid,
+				parentTrack: track,
+				existingParts: fetchedPartsByBvid[bvid],
+				isRemote: true,
+			})
+		},
+		[fetchedPartsByBvid],
+	)
+
+	const onPlayPart = useCallback(
+		(
+			parentTrack: BilibiliTrack,
+			part: BilibiliTrack,
+			allParts: BilibiliTrack[],
+		) => {
+			void playMultiPageFromFirstPart({
+				bvid: parentTrack.bilibiliMetadata.bvid,
+				parentTrack,
+				existingParts: allParts,
+				startPartKey: part.uniqueKey,
+				isRemote: true,
+			})
+		},
+		[],
+	)
+
+	const displayRows = useMemo<RemoteDisplayRow[]>(() => {
+		const rows: RemoteDisplayRow[] = []
+		for (let i = 0; i < tracks.length; i++) {
+			const item = tracks[i]
+			const bvid = item.bilibiliMetadata.bvid
+			const mpCount = isMultiPageMap.get(bvid)
+			const isMultiPage = (mpCount ?? 0) > 1
+			const isExpanded =
+				!disableMultiPageExpand &&
+				!selection.active &&
+				isMultiPage &&
+				expandedBvids.has(bvid)
+
+			rows.push({
+				kind: 'track',
+				key: `track-${item.id}-${i}`,
+				item,
+				displayIndex: i,
+				isMultiPage,
+				pageCount: mpCount,
+				isExpanded,
+			})
+
+			if (isExpanded) {
+				const parts = fetchedPartsByBvid[bvid]
+				if (loadingBvids.has(bvid) && !parts) {
+					rows.push({
+						kind: 'multipage-loading',
+						key: `mp-loading-${bvid}`,
+						parentBvid: bvid,
+					})
+				} else if (parts && parts.length > 0) {
+					parts.forEach((part, partIdx) => {
+						rows.push({
+							kind: 'multipage-part',
+							key: `mp-part-${bvid}-${part.uniqueKey}`,
+							parentTrack: item,
+							part,
+							allParts: parts,
+							partNumber: partIdx + 1,
+							isLastPart: partIdx === parts.length - 1,
+						})
+					})
+				}
+			}
+		}
+		return rows
+	}, [
+		tracks,
+		isMultiPageMap,
+		disableMultiPageExpand,
+		selection.active,
+		expandedBvids,
+		fetchedPartsByBvid,
+		loadingBvids,
+	])
+
+	const keyExtractor = useCallback((row: RemoteDisplayRow) => row.key, [])
+	const getItemType = useCallback((row: RemoteDisplayRow) => row.kind, [])
+
+	const extraData = useMemo<ExtraData>(
 		() => ({
 			selection,
 			playTrack,
 			showItemCover,
 			currentTrackIdRef,
+			currentTrackId,
 			trackMenuItems,
+			isMultiPageMap,
+			expandedBvids,
+			onToggleExpand,
+			onPlayMultiPageFirst,
+			onPlayPart,
 		}),
-		[selection, playTrack, showItemCover, trackMenuItems],
+		[
+			selection,
+			playTrack,
+			showItemCover,
+			currentTrackId,
+			trackMenuItems,
+			isMultiPageMap,
+			expandedBvids,
+			onToggleExpand,
+			onPlayMultiPageFirst,
+			onPlayPart,
+		],
 	)
 
-	const renderItem = renderCustomItem ?? renderItemDefault
+	const renderTrackItem = renderCustomItem ?? renderItemDefault
+
+	const renderDisplayRow = useCallback(
+		({ item: row }: { item: RemoteDisplayRow }) => {
+			if (row.kind === 'multipage-loading') {
+				return <MultiPageLoadingRow />
+			}
+			if (row.kind === 'multipage-part') {
+				return (
+					<MultiPageSubRow
+						partNumber={row.partNumber}
+						track={row.part}
+						isLastPart={row.isLastPart}
+						onPress={() => onPlayPart(row.parentTrack, row.part, row.allParts)}
+						menuItems={trackMenuItems(row.part)}
+					/>
+				)
+			}
+			return renderTrackItem({
+				item: row.item,
+				index: row.displayIndex,
+				data: tracks,
+				type: 'track',
+				extraData,
+				target: 'Cell',
+			} as unknown as ListRenderItemInfoWithExtraData<BilibiliTrack, ExtraData>)
+		},
+		[extraData, onPlayPart, renderTrackItem, trackMenuItems, tracks],
+	)
 
 	return (
 		<>
 			<LegendList
 				ref={listRef}
-				data={tracks}
+				data={displayRows}
 				extraData={extraData}
-				renderItem={renderItem}
+				renderItem={renderDisplayRow}
+				getItemType={getItemType}
 				recycleItems
-				ItemSeparatorComponent={() => <Divider />}
+				ItemSeparatorComponent={ListDivider}
 				keyExtractor={keyExtractor}
 				showsVerticalScrollIndicator={false}
 				contentContainerStyle={{
@@ -193,7 +498,9 @@ export function TrackList({
 						</Text>
 					)
 				}
-				{...flashListProps}
+				{...(flashListProps as unknown as Partial<
+					LegendListProps<RemoteDisplayRow>
+				>)}
 			/>
 		</>
 	)

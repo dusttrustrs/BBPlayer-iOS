@@ -595,6 +595,30 @@ public class ExpoOrpheusModule: Module {
         OrpheusPlayerManager.shared.reverseRemainingQueue()
     }
 
+    AsyncFunction("setQueueGroupingEnabled") { (enabled: Bool) in
+        OrpheusQueueManager.setGroupingEnabledGlobal(enabled)
+    }
+
+    AsyncFunction("getQueueGroupingEnabled") { () -> Bool in
+        return OrpheusQueueManager.isQueueGroupingEnabled
+    }
+
+    AsyncFunction("groupQueueTracks") { (indices: [Int], groupTitle: String?) -> String in
+        return OrpheusQueueManager.groupTracksGlobal(at: indices, title: groupTitle)
+    }
+
+    AsyncFunction("ungroupQueueTracks") { (groupId: String) in
+        OrpheusQueueManager.ungroupTracksGlobal(groupId: groupId)
+    }
+
+    AsyncFunction("ungroupQueueIndices") { (indices: [Int]) in
+        OrpheusQueueManager.ungroupIndicesGlobal(at: indices)
+    }
+
+    AsyncFunction("renameQueueGroup") { (groupId: String, groupTitle: String) in
+        OrpheusQueueManager.renameGroupGlobal(groupId: groupId, title: groupTitle)
+    }
+
     AsyncFunction("setPlaybackSpeed") { (speed: Double) in
         OrpheusPlayerManager.shared.setPlaybackSpeed(Float(speed))
     }

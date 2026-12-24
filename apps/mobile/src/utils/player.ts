@@ -1,4 +1,5 @@
 import { type Track as OrpheusTrack } from '@bbplayer/orpheus'
+import { router } from 'expo-router'
 import type { Result } from 'neverthrow'
 import { err, ok } from 'neverthrow'
 
@@ -26,12 +27,6 @@ const logger = log.extend('Utils.Player')
 function convertToOrpheusTrack(
 	track: Track,
 ): Result<OrpheusTrack, BilibiliApiError | PlayerError> {
-	// logger.debug('转换 Track 为 OrpheusTrack', {
-	// 	trackId: track.id,
-	// 	title: track.title,
-	// 	artist: track.artist,
-	// })
-
 	const url = getInternalPlayUri(track)
 
 	// 如果没有有效的 URL，返回错误
@@ -43,6 +38,9 @@ function convertToOrpheusTrack(
 		)
 	}
 
+	const isMultiPageBilibili =
+		track.source === 'bilibili' && track.bilibiliMetadata.isMultiPage
+
 	const orpheusTrack: OrpheusTrack = {
 		id: track.uniqueKey,
 		url,
@@ -50,12 +48,14 @@ function convertToOrpheusTrack(
 		artist: track.artist?.name,
 		artwork: track.coverUrl ?? undefined,
 		duration: track.duration,
+		...(isMultiPageBilibili
+			? {
+					groupId: `bvid::${track.bilibiliMetadata.bvid}`,
+					groupTitle: track.bilibiliMetadata.mainTrackTitle ?? track.title,
+				}
+			: {}),
 	}
 
-	// logger.debug('OrpheusTrack 转换完成', {
-	// 	title: orpheusTrack.title,
-	// 	id: orpheusTrack.id,
-	// })
 	return ok(orpheusTrack)
 }
 
@@ -166,6 +166,19 @@ async function addToQueue({
 			playNext,
 			playlistId,
 		})
+		if (playNow || startFromKey) {
+			const shouldOpenPlayer =
+				useAppStore.getState().settings.openPlayerOnTrackPress !== false
+			if (shouldOpenPlayer) {
+				requestAnimationFrame(() => {
+					try {
+						router.navigate('/player')
+					} catch {
+						// ignore navigation timing errors
+					}
+				})
+			}
+		}
 		return true
 	} catch (error) {
 		toastAndLogError('添加到播放队列失败', error, 'Utils.Player')
@@ -175,9 +188,10 @@ async function addToQueue({
 
 function getInternalPlayUri(track: Track) {
 	if (track.source === 'bilibili') {
-		return track.bilibiliMetadata.isMultiPage
-			? `orpheus://bilibili?bvid=${track.bilibiliMetadata.bvid}&cid=${track.bilibiliMetadata.cid}&hires=0&dolby=0`
-			: `orpheus://bilibili?bvid=${track.bilibiliMetadata.bvid}&hires=0&dolby=0`
+		const { bvid, cid } = track.bilibiliMetadata
+		return cid
+			? `orpheus://bilibili?bvid=${bvid}&cid=${cid}&hires=0&dolby=0`
+			: `orpheus://bilibili?bvid=${bvid}&hires=0&dolby=0`
 	}
 	if (track.source === 'local' && track.localMetadata) {
 		return track.localMetadata.localPath

@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router'
 import { useCallback } from 'react'
 
 import { MULTIPAGE_VIDEO_KEYWORDS } from '@/features/playlist/remote/search-result/constants'
+import { playMultiPageFromFirstPart } from '@/features/playlist/shared/multiPageHelpers'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { syncFacade } from '@/lib/facades/syncBilibiliPlaylist'
 import type { BilibiliTrack } from '@/types/core/media'
@@ -37,15 +38,22 @@ export function useSearchInteractions() {
 
 	const playTrack = useCallback(
 		async (track: BilibiliTrack, playNext = false) => {
-			if (
+			const hasMultiPageHint =
+				track.bilibiliMetadata.isMultiPage ||
+				(track.bilibiliMetadata.pageCount ?? 0) > 1 ||
 				MULTIPAGE_VIDEO_KEYWORDS.some((keyword) =>
 					track.title?.includes(keyword),
 				)
-			) {
-				router.navigate({
-					pathname: '/playlist/remote/multipage/[bvid]',
-					params: { bvid: track.bilibiliMetadata.bvid },
+			if (hasMultiPageHint || !track.bilibiliMetadata.cid) {
+				const added = await playMultiPageFromFirstPart({
+					bvid: track.bilibiliMetadata.bvid,
+					parentTrack: track,
+					isRemote: true,
+					playNext,
 				})
+				if (added && playNext) {
+					toast.success('添加到下一首播放成功')
+				}
 				return
 			}
 			const createIt = await syncFacade.addTrackToLocal(track)
@@ -73,7 +81,7 @@ export function useSearchInteractions() {
 				toast.success('添加到下一首播放成功')
 			}
 		},
-		[router],
+		[],
 	)
 
 	const trackMenuItems = useCallback(

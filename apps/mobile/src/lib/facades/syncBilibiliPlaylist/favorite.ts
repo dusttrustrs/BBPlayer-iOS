@@ -1,5 +1,6 @@
 import { err, ok, Result, ResultAsync } from 'neverthrow'
 
+import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
 import { createFacadeError, type FacadeError } from '@/lib/errors/facade'
 import type { BilibiliApiError } from '@/lib/errors/thirdparty/bilibili'
 import type {
@@ -255,6 +256,14 @@ export async function fetchFavoriteTrackDetails(
 	const orderedBvids = new Set(plan.orderedBvids)
 	for (const bvid of bvidsToAddSet) {
 		orderedBvids.delete(bvid)
+	}
+	if (addedTracksMetadata.size > 0) {
+		recordMultiPageCountsBatch(
+			Array.from(addedTracksMetadata, (item) => ({
+				bvid: item.bvid,
+				count: item.page,
+			})),
+		)
 	}
 	return ok({
 		metadata: addedTracksMetadata,

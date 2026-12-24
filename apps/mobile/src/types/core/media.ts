@@ -36,6 +36,7 @@ export interface BilibiliTrack extends BaseTrack {
 		isMultiPage: boolean
 		videoIsValid: boolean
 		mainTrackTitle?: string | null // 如果是分 p 视频，保存该分 p 所在的主视频标题
+		pageCount?: number // 远端接口返回的分 P 总数
 		// 运行时产生的数据，在获取流后才会存在
 		bilibiliStreamUrl?: {
 			url: string

@@ -161,6 +161,7 @@ export const useAppStore = create<AppState>()(
 					openPlayerOnTrackPress: true,
 					enableSystemMediaControl: true,
 					clearQueueKeepPlaying: false,
+					enableQueueGrouping: true,
 					rotatePlayerCover: false,
 					spectrumVisualizerStyle: 'native',
 					playlistOrder: [],
@@ -273,6 +274,13 @@ export const useAppStore = create<AppState>()(
 					}
 					if (updates.enableIPadMode !== undefined) {
 						applyAppOrientation(updates.enableIPadMode)
+					}
+					if (updates.enableQueueGrouping !== undefined) {
+						void Orpheus.setQueueGroupingEnabled?.(
+							updates.enableQueueGrouping,
+						).catch((e) => {
+							logger.warning('设置播放队列分组捆绑失败', { error: e })
+						})
 					}
 				},
 

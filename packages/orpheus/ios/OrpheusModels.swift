@@ -18,6 +18,12 @@ struct Track: Record {
   
   @Field
   var duration: Double?
+
+  @Field
+  var groupId: String?
+
+  @Field
+  var groupTitle: String?
 }
 
 extension Track {
@@ -30,6 +36,8 @@ extension Track {
         if let artist = artist { dict["artist"] = artist }
         if let artwork = artwork { dict["artwork"] = artwork }
         if let duration = duration { dict["duration"] = duration }
+        if let groupId = groupId, !groupId.isEmpty { dict["groupId"] = groupId }
+        if let groupTitle = groupTitle, !groupTitle.isEmpty { dict["groupTitle"] = groupTitle }
         return dict
     }
     
@@ -44,6 +52,12 @@ extension Track {
         self.artist = dictionary["artist"] as? String
         self.artwork = dictionary["artwork"] as? String
         self.duration = dictionary["duration"] as? Double
+        if let gid = dictionary["groupId"] as? String, !gid.isEmpty {
+            self.groupId = gid
+        }
+        if let gtitle = dictionary["groupTitle"] as? String, !gtitle.isEmpty {
+            self.groupTitle = gtitle
+        }
     }
 }
 

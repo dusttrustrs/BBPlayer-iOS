@@ -1,13 +1,18 @@
 import color from 'color'
 import { type ComponentRef, forwardRef } from 'react'
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native'
-import { StyleSheet, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
-import { Icon, Surface, Text, useTheme } from 'react-native-paper'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { Icon, Text, useTheme } from 'react-native-paper'
 import type { MD3Theme } from 'react-native-paper'
 import type { IconSource } from 'react-native-paper/lib/typescript/components/Icon'
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+} from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { SPRING_SNAPPY } from '@/constants/motion'
 
 export type ButtonMode =
 	| 'text'
@@ -94,7 +99,6 @@ const getButtonColors = ({
 	const isMode = (m: ButtonMode) => mode === m
 
 	if (disabled) {
-		// Disabled states
 		if (isMode('outlined')) {
 			return {
 				backgroundColor: 'transparent',
@@ -111,7 +115,6 @@ const getButtonColors = ({
 				borderWidth: 0,
 			}
 		}
-		// contained, elevated, contained-tonal
 		return {
 			backgroundColor: theme.colors.surfaceDisabled,
 			borderColor: 'transparent',
@@ -120,7 +123,6 @@ const getButtonColors = ({
 		}
 	}
 
-	// Active states
 	let backgroundColor = customButtonColor
 	let textColor = customTextColor
 	let borderColor = 'transparent'
@@ -153,7 +155,7 @@ const getButtonColors = ({
 	}
 }
 
-const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
+const Button = forwardRef<ComponentRef<typeof Pressable>, ButtonProps>(
 	(
 		{
 			mode = 'text',
@@ -175,6 +177,9 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 		ref,
 	) => {
 		const theme = useTheme()
+		const pressScale = useSharedValue(1)
+		const pressOpacity = useSharedValue(1)
+
 		const { backgroundColor, borderColor, textColor, borderWidth } =
 			getButtonColors({
 				theme,
@@ -190,9 +195,14 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 		const font = theme.fonts.labelLarge
 
 		const isMode = (m: ButtonMode) => mode === m
-		const hasElevation = isMode('elevated') || isMode('contained')
-
+		const hasElevation =
+			(isMode('elevated') || isMode('contained')) && !disabled
 		const borderRadius = theme.roundness * 5
+
+		const animatedStyle = useAnimatedStyle(() => ({
+			transform: [{ scale: pressScale.value }],
+			opacity: pressOpacity.value,
+		}))
 
 		const iconStyle =
 			StyleSheet.flatten(contentStyle)?.flexDirection === 'row-reverse'
@@ -210,9 +220,9 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 					]
 
 		return (
-			<Surface
+			<Animated.View
 				style={[
-					styles.surface,
+					styles.container,
 					{
 						borderRadius,
 						backgroundColor,
@@ -220,16 +230,24 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 						borderWidth,
 					},
 					hasElevation &&
-						!disabled && { elevation: isMode('elevated') ? 1 : 2 },
+						(isMode('elevated') ? styles.elevation1 : styles.elevation2),
 					style,
+					animatedStyle,
 				]}
-				elevation={hasElevation && !disabled ? (isMode('elevated') ? 1 : 2) : 0}
 			>
-				<Touchable
+				<Pressable
 					ref={ref}
 					onPress={onPress}
 					disabled={disabled}
-					androidRipple={{ color: rippleColor }}
+					onPressIn={() => {
+						pressScale.set(withSpring(0.96, SPRING_SNAPPY))
+						pressOpacity.set(withSpring(0.84, SPRING_SNAPPY))
+					}}
+					onPressOut={() => {
+						pressScale.set(withSpring(1, SPRING_SNAPPY))
+						pressOpacity.set(withSpring(1, SPRING_SNAPPY))
+					}}
+					android_ripple={{ color: rippleColor }}
 					style={[
 						styles.button,
 						compact && styles.compact,
@@ -239,7 +257,7 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 					testID={testID}
 					{...rest}
 				>
-					<View style={[styles.content]}>
+					<View style={styles.content}>
 						{loading ? (
 							<ActivityIndicator
 								size={18}
@@ -275,8 +293,8 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 							{children}
 						</Text>
 					</View>
-				</Touchable>
-			</Surface>
+				</Pressable>
+			</Animated.View>
 		)
 	},
 )
@@ -284,9 +302,23 @@ const Button = forwardRef<ComponentRef<typeof Touchable>, ButtonProps>(
 Button.displayName = 'Button'
 
 const styles = StyleSheet.create({
-	surface: {
+	container: {
 		minWidth: 64,
 		borderStyle: 'solid',
+	},
+	elevation1: {
+		shadowColor: '#000',
+		shadowOffset: { width: 0, height: 1 },
+		shadowOpacity: 0.14,
+		shadowRadius: 2,
+		elevation: 1,
+	},
+	elevation2: {
+		shadowColor: '#000',
+		shadowOffset: { width: 0, height: 2 },
+		shadowOpacity: 0.18,
+		shadowRadius: 3,
+		elevation: 2,
 	},
 	button: {
 		minWidth: 64,

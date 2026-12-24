@@ -7,27 +7,39 @@ import {
 	type ICloudBackupEntry,
 	type ICloudBackupStatus,
 } from '@bbplayer/orpheus'
+import Color from 'color'
 import * as Expo from 'expo'
 import * as DocumentPicker from 'expo-document-picker'
 import { Directory, File, Paths } from 'expo-file-system'
 import { useRouter } from 'expo-router'
 import * as Sharing from 'expo-sharing'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Platform, ScrollView, StyleSheet, View } from 'react-native'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import {
 	Appbar,
-	Divider,
-	List,
+	Icon,
 	Text,
 	TextInput,
 	useTheme,
+	type MD3Theme,
 } from 'react-native-paper'
+import Animated, {
+	FadeInDown,
+	FadeOutUp,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import Button from '@/components/common/Button'
 import IconButton from '@/components/common/IconButton'
-import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import { alert } from '@/components/modals/AlertModal'
+import {
+	EASING_EMPHASIZED_ACCEL,
+	EASING_EMPHASIZED_DECEL,
+	SPRING_SNAPPY,
+} from '@/constants/motion'
 import {
 	useCloudBackupMutation,
 	useCloudRestoreMutation,
@@ -49,8 +61,8 @@ import { createBackup } from '@/lib/backup/export'
 import { restoreBackup, type RestoreBackupSummary } from '@/lib/backup/import'
 import {
 	createMobileWebDavClient,
-	getWebDavPassword,
 	getStoredWebDavConfig,
+	getWebDavPassword,
 	saveWebDavConfig,
 } from '@/lib/backup/webdav'
 import type { WebDavEntry } from '@/lib/backup/webdav-client'
@@ -58,6 +70,219 @@ import { queryClient } from '@/lib/config/queryClient'
 import { toastAndLogError } from '@/utils/error-handling'
 import log from '@/utils/log'
 import toast from '@/utils/toast'
+
+type Tone = 'primary' | 'secondary' | 'tertiary' | 'error' | 'neutral'
+
+function resolveToneColors(colors: MD3Theme['colors'], tone: Tone) {
+	switch (tone) {
+		case 'primary':
+			return {
+				bg: colors.primaryContainer,
+				fg: colors.onPrimaryContainer,
+				dot: colors.primary,
+			}
+		case 'secondary':
+			return {
+				bg: colors.secondaryContainer,
+				fg: colors.onSecondaryContainer,
+				dot: colors.secondary,
+			}
+		case 'tertiary':
+			return {
+				bg: colors.tertiaryContainer,
+				fg: colors.onTertiaryContainer,
+				dot: colors.tertiary,
+			}
+		case 'error':
+			return {
+				bg: colors.errorContainer,
+				fg: colors.onErrorContainer,
+				dot: colors.error,
+			}
+		default:
+			return {
+				bg: colors.surfaceVariant,
+				fg: colors.onSurfaceVariant,
+				dot: colors.outline,
+			}
+	}
+}
+
+function StatusPill({
+	label,
+	tone,
+	colors,
+}: {
+	label: string
+	tone: Tone
+	colors: MD3Theme['colors']
+}) {
+	const palette = resolveToneColors(colors, tone)
+	return (
+		<View style={[styles.statusPill, { backgroundColor: palette.bg }]}>
+			<View style={[styles.statusDot, { backgroundColor: palette.dot }]} />
+			<Text
+				variant='labelSmall'
+				style={[styles.statusPillText, { color: palette.fg }]}
+			>
+				{label}
+			</Text>
+		</View>
+	)
+}
+
+function BackupSectionCard({
+	icon,
+	tone,
+	title,
+	subtitle,
+	statusLabel,
+	statusTone,
+	delay = 0,
+	colors,
+	children,
+}: {
+	icon: string
+	tone: Tone
+	title: string
+	subtitle: string
+	statusLabel: string
+	statusTone: Tone
+	delay?: number
+	colors: MD3Theme['colors']
+	children: ReactNode
+}) {
+	const badgePalette = resolveToneColors(colors, tone)
+	return (
+		<Animated.View
+			entering={FadeInDown.delay(delay)
+				.duration(280)
+				.easing(EASING_EMPHASIZED_DECEL)}
+			style={[
+				styles.sectionCard,
+				{
+					backgroundColor: colors.elevation.level1,
+					borderColor: Color(colors.outlineVariant).alpha(0.55).rgb().string(),
+				},
+			]}
+		>
+			<View style={styles.sectionHeader}>
+				<View style={[styles.iconBadge, { backgroundColor: badgePalette.bg }]}>
+					<Icon
+						source={icon}
+						size={20}
+						color={badgePalette.fg}
+					/>
+				</View>
+				<View style={styles.sectionHeaderText}>
+					<Text
+						variant='titleMedium'
+						style={[styles.sectionTitle, { color: colors.onSurface }]}
+					>
+						{title}
+					</Text>
+					<Text
+						variant='bodySmall'
+						style={{ color: colors.onSurfaceVariant }}
+					>
+						{subtitle}
+					</Text>
+				</View>
+				<StatusPill
+					label={statusLabel}
+					tone={statusTone}
+					colors={colors}
+				/>
+			</View>
+			<View style={styles.sectionBody}>{children}</View>
+		</Animated.View>
+	)
+}
+
+function SubPanel({
+	colors,
+	children,
+}: {
+	colors: MD3Theme['colors']
+	children: ReactNode
+}) {
+	return (
+		<View
+			style={[
+				styles.subPanel,
+				{
+					backgroundColor: colors.elevation.level2,
+					borderColor: Color(colors.outlineVariant).alpha(0.35).rgb().string(),
+				},
+			]}
+		>
+			{children}
+		</View>
+	)
+}
+
+function BackupEntryRow({
+	icon,
+	title,
+	description,
+	colors,
+	right,
+	isLast,
+}: {
+	icon: string
+	title: string
+	description: string
+	colors: MD3Theme['colors']
+	right: ReactNode
+	isLast: boolean
+}) {
+	return (
+		<View
+			style={[
+				styles.entryRow,
+				!isLast && {
+					borderBottomWidth: StyleSheet.hairlineWidth,
+					borderBottomColor: Color(colors.outlineVariant)
+						.alpha(0.55)
+						.rgb()
+						.string(),
+				},
+			]}
+		>
+			<View
+				style={[
+					styles.entryIconWrap,
+					{
+						backgroundColor: Color(colors.primary).alpha(0.1).rgb().string(),
+					},
+				]}
+			>
+				<Icon
+					source={icon}
+					size={18}
+					color={colors.primary}
+				/>
+			</View>
+			<View style={styles.entryInfo}>
+				<Text
+					variant='bodyMedium'
+					numberOfLines={1}
+					style={[styles.entryTitle, { color: colors.onSurface }]}
+				>
+					{title}
+				</Text>
+				<Text
+					variant='bodySmall'
+					numberOfLines={1}
+					style={{ color: colors.onSurfaceVariant }}
+				>
+					{description}
+				</Text>
+			</View>
+			<View style={styles.entryActions}>{right}</View>
+		</View>
+	)
+}
 
 export default function BackupSettingsPage() {
 	const router = useRouter()
@@ -76,6 +301,12 @@ export default function BackupSettingsPage() {
 	const [directory, setDirectory] = useState(
 		initialConfig?.directory ?? '/BBPlayer',
 	)
+	const [isWebDavConfigExpanded, setIsWebDavConfigExpanded] = useState(
+		!initialConfig?.baseUrl,
+	)
+	const webDavChevronRotation = useSharedValue(
+		!initialConfig?.baseUrl ? 180 : 0,
+	)
 	const [isExporting, setIsExporting] = useState(false)
 	const [isImporting, setIsImporting] = useState(false)
 	const [isPickingICloudFolder, setIsPickingICloudFolder] = useState(false)
@@ -86,6 +317,16 @@ export default function BackupSettingsPage() {
 	const isExportingICloudFileRef = useRef(false)
 	const isImportingICloudFileRef = useRef(false)
 	const isPasswordEditedRef = useRef(false)
+
+	useEffect(() => {
+		webDavChevronRotation.set(
+			withSpring(isWebDavConfigExpanded ? 180 : 0, SPRING_SNAPPY),
+		)
+	}, [isWebDavConfigExpanded, webDavChevronRotation])
+
+	const webDavChevronStyle = useAnimatedStyle(() => ({
+		transform: [{ rotate: `${webDavChevronRotation.value}deg` }],
+	}))
 
 	const currentConfig = useCallback(
 		() => normalizeWebDavBackupConfig({ baseUrl, username, directory }),
@@ -266,6 +507,7 @@ export default function BackupSettingsPage() {
 			const config = currentConfig()
 			await createMobileWebDavClient(config, password)
 			await saveWebDavConfig(config, password || undefined)
+			setIsWebDavConfigExpanded(false)
 			toast.success('WebDAV 配置已保存')
 		} catch (error) {
 			toastAndLogError('保存 WebDAV 配置失败', error, 'UI.Settings.Backup')
@@ -290,7 +532,6 @@ export default function BackupSettingsPage() {
 			const fileName = `bbplayer-backup-${Date.now()}.zip`
 			if (Platform.OS === 'ios') {
 				const cacheDir = new Directory(Paths.cache)
-				// 清理历史导出的临时 zip 文件
 				try {
 					for (const entry of cacheDir.list()) {
 						if (
@@ -358,6 +599,18 @@ export default function BackupSettingsPage() {
 		}
 	}
 
+	const iCloudStatusBadge: { label: string; tone: Tone } =
+		iCloudStatus?.available
+			? { label: '已关联目录', tone: 'primary' }
+			: isLoadingICloudStatus
+				? { label: '检测中', tone: 'neutral' }
+				: iCloudStatus?.folderPickerBlockedReason
+					? { label: '签名受限', tone: 'error' }
+					: { label: '手动模式', tone: 'secondary' }
+
+	const webDavConfigured = Boolean(baseUrl.trim())
+	const roundedInputOutline = { borderRadius: 12 }
+
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
 			<Appbar.Header>
@@ -370,83 +623,331 @@ export default function BackupSettingsPage() {
 					styles.scrollContent,
 					{ paddingBottom: insets.bottom + (haveTrack ? 110 : 40) },
 				]}
+				showsVerticalScrollIndicator={false}
 			>
-				<SettingsSectionTitle
-					title='本地备份'
-					first
-				/>
-				<View style={styles.buttonRow}>
-					<Button
-						mode='outlined'
-						icon='export-variant'
-						loading={isExporting}
-						disabled={isExporting}
-						onPress={() => void handleLocalExport()}
-					>
-						导出数据
-					</Button>
-					<Button
-						mode='outlined'
-						icon='import'
-						loading={isImporting}
-						disabled={isImporting || !isBBPlayerLoggedIn}
-						onPress={() => void handleLocalImport()}
-					>
-						导入数据
-					</Button>
-				</View>
 				{!isBBPlayerLoggedIn && (
-					<View style={styles.loginHintRow}>
+					<Animated.View
+						entering={FadeInDown.duration(220).easing(EASING_EMPHASIZED_DECEL)}
+						style={[
+							styles.loginBanner,
+							{
+								backgroundColor: colors.secondaryContainer,
+								borderColor: Color(colors.outlineVariant)
+									.alpha(0.3)
+									.rgb()
+									.string(),
+							},
+						]}
+					>
+						<Icon
+							source='account-alert-outline'
+							size={20}
+							color={colors.onSecondaryContainer}
+						/>
 						<Text
 							variant='bodySmall'
-							style={[styles.loginHintText, { color: colors.onSurfaceVariant }]}
+							style={[
+								styles.loginBannerText,
+								{ color: colors.onSecondaryContainer },
+							]}
 						>
-							导入前需先登录 BBPlayer 账号。
+							导入或恢复备份前需先登录 BBPlayer 账号
 						</Text>
 						<Button
 							mode='text'
 							compact
+							textColor={colors.onSecondaryContainer}
 							onPress={() =>
 								router.push('/settings/account?returnTo=/settings/backup')
 							}
 						>
 							去登录
 						</Button>
-					</View>
+					</Animated.View>
 				)}
 
-				{Platform.OS === 'ios' && (
-					<>
-						<Divider style={styles.divider} />
-						<SettingsSectionTitle title='iCloud 备份' />
-						<View
-							style={[
-								styles.iCloudCard,
-								{
-									backgroundColor: colors.elevation.level1,
-									borderColor: colors.outlineVariant,
-								},
-							]}
+				{/* 1. 本地备份 */}
+				<BackupSectionCard
+					icon='folder-zip-outline'
+					tone='primary'
+					title='本地备份'
+					subtitle='导出或导入完整歌单、历史与设置压缩包'
+					statusLabel='随时可用'
+					statusTone='primary'
+					delay={0}
+					colors={colors}
+				>
+					<View style={styles.equalButtonRow}>
+						<Button
+							mode='contained-tonal'
+							icon='export-variant'
+							loading={isExporting}
+							disabled={isExporting}
+							onPress={() => void handleLocalExport()}
+							style={styles.flexButton}
 						>
-							{iCloudStatus?.available ? (
-								<>
-									<View style={styles.iCloudInfo}>
+							导出数据
+						</Button>
+						<Button
+							mode='outlined'
+							icon='import'
+							loading={isImporting}
+							disabled={isImporting || !isBBPlayerLoggedIn}
+							onPress={() => void handleLocalImport()}
+							style={styles.flexButton}
+						>
+							导入数据
+						</Button>
+					</View>
+				</BackupSectionCard>
+
+				{/* 2. iCloud 备份 (iOS) */}
+				{Platform.OS === 'ios' && (
+					<BackupSectionCard
+						icon='cloud-sync-outline'
+						tone='secondary'
+						title='iCloud 备份'
+						subtitle='支持免重签手动存取与目录关联自动备份'
+						statusLabel={iCloudStatusBadge.label}
+						statusTone={iCloudStatusBadge.tone}
+						delay={60}
+						colors={colors}
+					>
+						{/* 栏目一：手动备份 */}
+						<SubPanel colors={colors}>
+							<View style={styles.subPanelHeader}>
+								<View style={styles.subPanelTitleRow}>
+									<Icon
+										source='file-export-outline'
+										size={18}
+										color={colors.primary}
+									/>
+									<Text
+										variant='titleSmall'
+										style={[styles.subPanelTitle, { color: colors.onSurface }]}
+									>
+										手动备份
+									</Text>
+								</View>
+								<StatusPill
+									label='免重签可用'
+									tone='primary'
+									colors={colors}
+								/>
+							</View>
+							<Text
+								variant='bodySmall'
+								style={[
+									styles.subPanelDescription,
+									{ color: colors.onSurfaceVariant },
+								]}
+							>
+								通过系统文件选择器直接读写 iCloud 云盘，不受签名与 App ID 限制
+							</Text>
+							<View style={styles.equalButtonRow}>
+								<Button
+									mode='contained-tonal'
+									icon='cloud-upload-outline'
+									compact
+									loading={isExportingICloudFile}
+									disabled={isExportingICloudFile || isImportingICloudFile}
+									onPress={() => void handleExportBackupToICloudFiles()}
+									style={styles.flexButton}
+								>
+									保存到 iCloud 云盘
+								</Button>
+								<Button
+									mode='outlined'
+									icon='cloud-download-outline'
+									compact
+									loading={isImportingICloudFile}
+									disabled={
+										isExportingICloudFile ||
+										isImportingICloudFile ||
+										!isBBPlayerLoggedIn
+									}
+									onPress={() => void handleImportBackupFromICloudFiles()}
+									style={styles.flexButton}
+								>
+									从 iCloud 云盘恢复
+								</Button>
+							</View>
+						</SubPanel>
+
+						{/* 栏目二：自动备份 */}
+						<SubPanel colors={colors}>
+							<View style={styles.subPanelHeader}>
+								<View style={styles.subPanelTitleRow}>
+									<Icon
+										source='folder-sync-outline'
+										size={18}
+										color={colors.secondary}
+									/>
+									<Text
+										variant='titleSmall'
+										style={[styles.subPanelTitle, { color: colors.onSurface }]}
+									>
+										自动备份
+									</Text>
+								</View>
+								<StatusPill
+									label={iCloudStatus?.available ? '已绑定' : '未绑定'}
+									tone={iCloudStatus?.available ? 'primary' : 'neutral'}
+									colors={colors}
+								/>
+							</View>
+
+							{/* 自签名包名与 App ID 检测结果 */}
+							{isLoadingICloudStatus ? (
+								<View
+									style={[
+										styles.diagnosticBox,
+										{ backgroundColor: colors.surfaceVariant },
+									]}
+								>
+									<Icon
+										source='shield-search'
+										size={18}
+										color={colors.onSurfaceVariant}
+									/>
+									<View style={styles.diagnosticTextWrap}>
 										<Text
-											variant='titleSmall'
-											style={styles.iCloudTitle}
+											variant='labelMedium'
+											style={[
+												styles.diagnosticTitle,
+												{ color: colors.onSurface },
+											]}
 										>
-											{iCloudStatus.directoryName ?? 'iCloud 备份目录'}
+											正在检测自签名包名与 App ID
 										</Text>
 										<Text
 											variant='bodySmall'
 											style={{ color: colors.onSurfaceVariant }}
 										>
-											{iCloudStatus.mode === 'container'
-												? '已自动连接到应用 iCloud 容器，可随时更换为自定义 iCloud 云盘目录'
-												: '已关联自定义 iCloud 云盘目录，支持未签名 / 自签安装包跨设备同步'}
+											正在核对当前安装包的 Bundle ID 与描述文件权限…
 										</Text>
 									</View>
-									<View style={styles.iCloudButtonRow}>
+								</View>
+							) : iCloudStatus?.folderPickerBlockedReason ? (
+								<View
+									style={[
+										styles.diagnosticBox,
+										{ backgroundColor: colors.errorContainer },
+									]}
+								>
+									<Icon
+										source='alert-circle-outline'
+										size={18}
+										color={colors.onErrorContainer}
+									/>
+									<View style={styles.diagnosticTextWrap}>
+										<Text
+											variant='labelMedium'
+											style={[
+												styles.diagnosticTitle,
+												{ color: colors.onErrorContainer },
+											]}
+										>
+											{iCloudStatus.folderPickerBlockedReason ===
+											'bundle_id_mismatch'
+												? '检测到自签包名与 App ID 不一致'
+												: '检测到安装包缺少匹配的 App ID 权限'}
+										</Text>
+										<Text
+											variant='bodySmall'
+											style={[
+												styles.diagnosticBody,
+												{ color: colors.onErrorContainer },
+											]}
+										>
+											{iCloudStatus.folderPickerBlockedReason ===
+											'bundle_id_mismatch'
+												? `当前包名：${iCloudStatus.bundleId ?? '未知'}\n描述文件 App ID：${iCloudStatus.entitlementAppId ?? '未知'}\niOS 会拒绝目录授权，重签时请将 Bundle ID 改为一致值，或改用上方「手动备份」。`
+												: `当前包名：${iCloudStatus.bundleId ?? '未知'}\n未检测到匹配的 App ID 权限，目录选择器可能无法授权，建议使用上方「手动备份」。`}
+										</Text>
+									</View>
+								</View>
+							) : (
+								<View
+									style={[
+										styles.diagnosticBox,
+										{
+											backgroundColor: Color(colors.primary)
+												.alpha(0.1)
+												.rgb()
+												.string(),
+										},
+									]}
+								>
+									<Icon
+										source='check-circle-outline'
+										size={18}
+										color={colors.primary}
+									/>
+									<View style={styles.diagnosticTextWrap}>
+										<Text
+											variant='labelMedium'
+											style={[
+												styles.diagnosticTitle,
+												{ color: colors.primary },
+											]}
+										>
+											自签名包名与 App ID 检测通过
+										</Text>
+										<Text
+											variant='bodySmall'
+											style={[
+												styles.diagnosticBody,
+												{ color: colors.onSurfaceVariant },
+											]}
+										>
+											{iCloudStatus?.bundleId
+												? `当前包名：${iCloudStatus.bundleId}，可正常绑定目录`
+												: '当前环境支持绑定 iCloud 云盘目录进行自动备份'}
+										</Text>
+									</View>
+								</View>
+							)}
+
+							{iCloudStatus?.available ? (
+								<>
+									<View
+										style={[
+											styles.boundFolderBox,
+											{
+												backgroundColor: Color(colors.primary)
+													.alpha(0.06)
+													.rgb()
+													.string(),
+											},
+										]}
+									>
+										<Icon
+											source='folder-check-outline'
+											size={20}
+											color={colors.primary}
+										/>
+										<View style={styles.boundFolderText}>
+											<Text
+												variant='bodyMedium'
+												style={[
+													styles.boundFolderTitle,
+													{ color: colors.onSurface },
+												]}
+											>
+												{iCloudStatus.directoryName ?? 'iCloud 备份目录'}
+											</Text>
+											<Text
+												variant='bodySmall'
+												style={{ color: colors.onSurfaceVariant }}
+											>
+												{iCloudStatus.mode === 'container'
+													? '已连接应用 iCloud 容器，可更换为自定义目录'
+													: '已关联自定义 iCloud 云盘目录'}
+											</Text>
+										</View>
+									</View>
+									<View style={styles.equalButtonRow}>
 										<Button
 											mode='outlined'
 											icon='folder-edit-outline'
@@ -454,385 +955,380 @@ export default function BackupSettingsPage() {
 											loading={isPickingICloudFolder}
 											disabled={isPickingICloudFolder}
 											onPress={() => void handlePickICloudFolder()}
+											style={styles.flexButton}
 										>
-											更换目录
+											更换文件夹
 										</Button>
 										{iCloudStatus.mode === 'folder' && (
 											<Button
 												mode='text'
 												compact
+												textColor={colors.error}
 												onPress={handleClearICloudFolder}
 											>
-												断开目录
+												断开
 											</Button>
 										)}
 									</View>
+									<Button
+										mode='contained'
+										icon='cloud-upload'
+										loading={iCloudBackupMutation.isPending}
+										disabled={iCloudBackupMutation.isPending}
+										onPress={() => iCloudBackupMutation.mutate()}
+									>
+										立即备份到 iCloud
+									</Button>
 								</>
 							) : (
-								<>
-									<View style={styles.iCloudInfo}>
-										<Text
-											variant='titleSmall'
-											style={styles.iCloudTitle}
-										>
-											尚未选择 iCloud 备份目录
-										</Text>
-										<Text
-											variant='bodySmall'
-											style={{ color: colors.onSurfaceVariant }}
-										>
-											{isLoadingICloudStatus
-												? '正在检测 iCloud 可用状态...'
-												: '请选择「iCloud 云盘」中的一个文件夹（如 BBPlayer），选择一次后即可一键备份与跨设备恢复'}
-										</Text>
-									</View>
-									{iCloudStatus?.folderPickerBlockedReason && (
-										<View
-											style={[
-												styles.iCloudWarningBox,
-												{ backgroundColor: colors.errorContainer },
-											]}
-										>
-											<Text
-												variant='labelMedium'
-												style={[
-													styles.iCloudWarningTitle,
-													{ color: colors.onErrorContainer },
-												]}
-											>
-												{iCloudStatus.folderPickerBlockedReason ===
-												'bundle_id_mismatch'
-													? '检测到自签包名与描述文件 App ID 不一致'
-													: '检测到当前安装包缺少匹配的 App ID 权限'}
-											</Text>
-											<Text
-												variant='bodySmall'
-												style={[
-													styles.iCloudWarningText,
-													{ color: colors.onErrorContainer },
-												]}
-											>
-												{iCloudStatus.folderPickerBlockedReason ===
-												'bundle_id_mismatch'
-													? `当前包名（${iCloudStatus.bundleId ?? '未知'}）与描述文件 App ID（${iCloudStatus.entitlementAppId ?? '未知'}）不一致，iOS 会拒绝目录授权（导致点击右上角“打开/选择”无响应）。如需绑定目录自动同步，请在重签时将 Bundle ID 改为 ${iCloudStatus.entitlementAppId ?? '描述文件 App ID'}；也可直接使用下方按钮免重签备份与恢复。`
-													: '当前安装包未携带与包名匹配的 App ID 权限，iOS 可能会拦截目录绑定（导致点击右上角“打开/选择”无响应）。建议更新到最新版安装包，或直接使用下方按钮保存到 / 从 iCloud 云盘恢复。'}
-											</Text>
-										</View>
-									)}
-									<Button
-										mode='contained-tonal'
-										icon='folder-plus-outline'
-										loading={isPickingICloudFolder}
-										disabled={isPickingICloudFolder}
-										onPress={() => void handlePickICloudFolder()}
-									>
-										选择 iCloud 文件夹
-									</Button>
-									<View style={styles.buttonRow}>
-										<Button
-											mode='outlined'
-											icon='cloud-upload-outline'
-											compact
-											loading={isExportingICloudFile}
-											disabled={isExportingICloudFile || isImportingICloudFile}
-											onPress={() => void handleExportBackupToICloudFiles()}
-											style={styles.directICloudButton}
-										>
-											保存到 iCloud 云盘
-										</Button>
-										<Button
-											mode='outlined'
-											icon='cloud-download-outline'
-											compact
-											loading={isImportingICloudFile}
-											disabled={
-												isExportingICloudFile ||
-												isImportingICloudFile ||
-												!isBBPlayerLoggedIn
-											}
-											onPress={() => void handleImportBackupFromICloudFiles()}
-											style={styles.directICloudButton}
-										>
-											从 iCloud 云盘恢复
-										</Button>
-									</View>
-									{!isBBPlayerLoggedIn && (
-										<Text
-											variant='bodySmall'
-											style={[
-												styles.iCloudWarningText,
-												{ color: colors.onSurfaceVariant },
-											]}
-										>
-											从 iCloud 云盘恢复前需先登录 BBPlayer 账号。
-										</Text>
-									)}
-								</>
+								<Button
+									mode='contained-tonal'
+									icon='folder-plus-outline'
+									loading={isPickingICloudFolder}
+									disabled={isPickingICloudFolder}
+									onPress={() => void handlePickICloudFolder()}
+								>
+									选择文件夹
+								</Button>
 							)}
-						</View>
-						<Button
-							mode='contained'
-							icon='cloud-upload'
-							loading={iCloudBackupMutation.isPending}
-							disabled={
-								!iCloudStatus?.available || iCloudBackupMutation.isPending
-							}
-							onPress={() => iCloudBackupMutation.mutate()}
-							style={styles.primaryButton}
-						>
-							立即备份到 iCloud
-						</Button>
 
-						<View style={styles.listHeader}>
-							<Text variant='titleMedium'>iCloud 备份列表</Text>
-							<IconButton
-								icon='refresh'
-								size={20}
-								loading={isRefreshingICloud}
-								disabled={!iCloudStatus?.available || isRefreshingICloud}
-								onPress={() => void handleRefreshICloudBackups()}
-							/>
-						</View>
-						{!isBBPlayerLoggedIn && (iCloudEntries?.length ?? 0) > 0 && (
-							<Text
-								variant='bodySmall'
+							<View
 								style={[
-									styles.cloudLoginHint,
-									{ color: colors.onSurfaceVariant },
+									styles.innerDivider,
+									{
+										backgroundColor: Color(colors.outlineVariant)
+											.alpha(0.45)
+											.rgb()
+											.string(),
+									},
 								]}
-							>
-								请先登录 BBPlayer 账号后再恢复 iCloud 备份。
-							</Text>
-						)}
-						{!iCloudStatus?.available ? (
-							<Text
-								variant='bodyMedium'
-								style={{ color: colors.onSurfaceVariant }}
-							>
-								选择 iCloud 文件夹后可查看备份列表
-							</Text>
-						) : (iCloudEntries?.length ?? 0) === 0 ? (
-							<Text
-								variant='bodyMedium'
-								style={{ color: colors.onSurfaceVariant }}
-							>
-								暂无 iCloud 备份
-							</Text>
-						) : (
-							iCloudEntries?.map((entry) => (
-								<List.Item
-									key={entry.name}
-									title={formatICloudBackupDate(entry)}
-									description={`${formatBytes(entry.size)} · ${entry.isDownloaded ? '已在本地' : '云端占位，恢复时自动下载'}`}
-									left={(props) => (
-										<List.Icon
-											{...props}
+							/>
+
+							<View style={styles.listHeader}>
+								<Text
+									variant='labelLarge'
+									style={{ color: colors.onSurface }}
+								>
+									iCloud 备份记录
+								</Text>
+								<IconButton
+									icon='refresh'
+									size={18}
+									loading={isRefreshingICloud}
+									disabled={!iCloudStatus?.available || isRefreshingICloud}
+									onPress={() => void handleRefreshICloudBackups()}
+									style={styles.refreshIconButton}
+								/>
+							</View>
+							{!iCloudStatus?.available ? (
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									绑定文件夹后即可查看历史备份记录
+								</Text>
+							) : (iCloudEntries?.length ?? 0) === 0 ? (
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									暂无 iCloud 备份记录
+								</Text>
+							) : (
+								<View>
+									{iCloudEntries?.map((entry, idx) => (
+										<BackupEntryRow
+											key={entry.name}
 											icon={
 												entry.isDownloaded ? 'cloud-check' : 'cloud-outline'
 											}
+											title={formatICloudBackupDate(entry)}
+											description={`${formatBytes(entry.size)} · ${entry.isDownloaded ? '已在本地' : '云端占位，恢复时下载'}`}
+											colors={colors}
+											isLast={idx === (iCloudEntries?.length ?? 0) - 1}
+											right={
+												<>
+													<IconButton
+														icon='cloud-download'
+														size={18}
+														loading={
+															iCloudRestoreMutation.isPending &&
+															iCloudRestoreMutation.variables === entry.name
+														}
+														disabled={
+															iCloudRestoreMutation.isPending ||
+															deleteICloudBackupMutation.isPending ||
+															!isBBPlayerLoggedIn
+														}
+														onPress={() => {
+															if (!isBBPlayerLoggedIn) return
+															confirmICloudRestore(entry, (fileName) =>
+																iCloudRestoreMutation.mutate(fileName),
+															)
+														}}
+														style={styles.compactIconButton}
+													/>
+													<IconButton
+														icon='delete-outline'
+														size={18}
+														iconColor={colors.error}
+														loading={
+															deleteICloudBackupMutation.isPending &&
+															deleteICloudBackupMutation.variables ===
+																entry.name
+														}
+														disabled={
+															iCloudRestoreMutation.isPending ||
+															deleteICloudBackupMutation.isPending
+														}
+														onPress={() =>
+															confirmICloudDelete(entry, (fileName) =>
+																deleteICloudBackupMutation.mutate(fileName),
+															)
+														}
+														style={styles.compactIconButton}
+													/>
+												</>
+											}
 										/>
-									)}
-									right={() => (
-										<View style={styles.iCloudItemActions}>
+									))}
+								</View>
+							)}
+						</SubPanel>
+					</BackupSectionCard>
+				)}
+
+				{/* 3. WebDAV 备份 */}
+				<BackupSectionCard
+					icon='server-network'
+					tone='tertiary'
+					title='WebDAV 备份'
+					subtitle='连接坚果云或自建 WebDAV 服务进行云端同步'
+					statusLabel={webDavConfigured ? '已配置' : '未配置'}
+					statusTone={webDavConfigured ? 'tertiary' : 'neutral'}
+					delay={Platform.OS === 'ios' ? 120 : 60}
+					colors={colors}
+				>
+					<SubPanel colors={colors}>
+						<Pressable
+							onPress={() => setIsWebDavConfigExpanded((prev) => !prev)}
+							style={({ pressed }) => [
+								styles.collapsibleHeader,
+								pressed && styles.pressed,
+							]}
+							accessibilityRole='button'
+							accessibilityLabel='展开或收起 WebDAV 服务器配置'
+						>
+							<View style={styles.subPanelTitleRow}>
+								<Icon
+									source='cog-outline'
+									size={18}
+									color={colors.tertiary}
+								/>
+								<Text
+									variant='titleSmall'
+									style={[styles.subPanelTitle, { color: colors.onSurface }]}
+								>
+									服务器配置
+								</Text>
+							</View>
+							<View style={styles.collapsibleHeaderRight}>
+								{!isWebDavConfigExpanded && baseUrl.trim() ? (
+									<Text
+										variant='bodySmall'
+										numberOfLines={1}
+										style={[
+											styles.collapsedUrlHint,
+											{ color: colors.onSurfaceVariant },
+										]}
+									>
+										{baseUrl.trim()}
+									</Text>
+								) : null}
+								<Animated.View style={webDavChevronStyle}>
+									<Icon
+										source='chevron-down'
+										size={20}
+										color={colors.onSurfaceVariant}
+									/>
+								</Animated.View>
+							</View>
+						</Pressable>
+
+						{isWebDavConfigExpanded && (
+							<Animated.View
+								entering={FadeInDown.duration(220).easing(
+									EASING_EMPHASIZED_DECEL,
+								)}
+								exiting={FadeOutUp.duration(160).easing(
+									EASING_EMPHASIZED_ACCEL,
+								)}
+								style={styles.configFields}
+							>
+								<TextInput
+									label='服务器地址'
+									placeholder='https://example.com/dav'
+									mode='outlined'
+									outlineStyle={roundedInputOutline}
+									value={baseUrl}
+									autoCapitalize='none'
+									autoCorrect={false}
+									keyboardType='url'
+									onChangeText={setBaseUrl}
+								/>
+								<TextInput
+									label='用户名'
+									mode='outlined'
+									outlineStyle={roundedInputOutline}
+									value={username}
+									autoCapitalize='none'
+									autoCorrect={false}
+									onChangeText={setUsername}
+								/>
+								<TextInput
+									label='密码'
+									mode='outlined'
+									outlineStyle={roundedInputOutline}
+									value={password}
+									secureTextEntry
+									autoCapitalize='none'
+									autoCorrect={false}
+									onChangeText={(value) => {
+										isPasswordEditedRef.current = true
+										setPassword(value)
+									}}
+								/>
+								<TextInput
+									label='远端目录'
+									mode='outlined'
+									outlineStyle={roundedInputOutline}
+									value={directory}
+									autoCapitalize='none'
+									autoCorrect={false}
+									onChangeText={setDirectory}
+								/>
+								<View style={styles.equalButtonRow}>
+									<Button
+										mode='outlined'
+										loading={testConnectionMutation.isPending}
+										disabled={
+											!webDavConfigured || testConnectionMutation.isPending
+										}
+										onPress={() =>
+											testConnectionMutation.mutate({
+												config: currentConfig(),
+												password,
+											})
+										}
+										style={styles.flexButton}
+									>
+										测试连接
+									</Button>
+									<Button
+										mode='contained-tonal'
+										disabled={!webDavConfigured}
+										onPress={() => void handleSaveConfig()}
+										style={styles.flexButton}
+									>
+										保存配置
+									</Button>
+								</View>
+							</Animated.View>
+						)}
+					</SubPanel>
+
+					<Button
+						mode='contained'
+						icon='cloud-upload'
+						loading={cloudBackupMutation.isPending}
+						disabled={!webDavConfigured || cloudBackupMutation.isPending}
+						onPress={() =>
+							cloudBackupMutation.mutate(
+								{ config: currentConfig(), password },
+								{
+									onSuccess: () => {
+										void refetchBackups({ throwOnError: true }).catch((error) =>
+											toastAndLogError(
+												'读取云端备份失败',
+												error,
+												'UI.Settings.Backup',
+											),
+										)
+									},
+								},
+							)
+						}
+					>
+						立即备份到云端
+					</Button>
+
+					<SubPanel colors={colors}>
+						<View style={styles.listHeader}>
+							<Text
+								variant='labelLarge'
+								style={{ color: colors.onSurface }}
+							>
+								云端备份记录
+							</Text>
+							<IconButton
+								icon='refresh'
+								size={18}
+								loading={isRefreshing}
+								disabled={!webDavConfigured || isRefreshing}
+								onPress={() => void handleRefreshBackups()}
+								style={styles.refreshIconButton}
+							/>
+						</View>
+						{(entries?.length ?? 0) === 0 ? (
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								{webDavConfigured
+									? '暂无云端备份记录'
+									: '配置服务器后查看备份记录'}
+							</Text>
+						) : (
+							<View>
+								{entries?.map((entry, idx) => (
+									<BackupEntryRow
+										key={entry.path}
+										icon='cloud-check'
+										title={formatBackupDate(entry)}
+										description={`${formatBytes(entry.size)} · ${entry.name}`}
+										colors={colors}
+										isLast={idx === (entries?.length ?? 0) - 1}
+										right={
 											<IconButton
 												icon='cloud-download'
-												size={20}
+												size={18}
 												loading={
-													iCloudRestoreMutation.isPending &&
-													iCloudRestoreMutation.variables === entry.name
+													cloudRestoreMutation.isPending &&
+													cloudRestoreMutation.variables?.entry.path ===
+														entry.path
 												}
 												disabled={
-													iCloudRestoreMutation.isPending ||
-													deleteICloudBackupMutation.isPending ||
-													!isBBPlayerLoggedIn
+													cloudRestoreMutation.isPending || !isBBPlayerLoggedIn
 												}
 												onPress={() => {
 													if (!isBBPlayerLoggedIn) return
-													confirmICloudRestore(entry, (fileName) =>
-														iCloudRestoreMutation.mutate(fileName),
+													confirmCloudRestore(entry, (selectedEntry) =>
+														cloudRestoreMutation.mutate({
+															config: currentConfig(),
+															password,
+															entry: selectedEntry,
+														}),
 													)
 												}}
+												style={styles.compactIconButton}
 											/>
-											<IconButton
-												icon='delete-outline'
-												size={20}
-												loading={
-													deleteICloudBackupMutation.isPending &&
-													deleteICloudBackupMutation.variables === entry.name
-												}
-												disabled={
-													iCloudRestoreMutation.isPending ||
-													deleteICloudBackupMutation.isPending
-												}
-												onPress={() =>
-													confirmICloudDelete(entry, (fileName) =>
-														deleteICloudBackupMutation.mutate(fileName),
-													)
-												}
-											/>
-										</View>
-									)}
-								/>
-							))
+										}
+									/>
+								))}
+							</View>
 						)}
-					</>
-				)}
-
-				<Divider style={styles.divider} />
-				<SettingsSectionTitle title='WebDAV' />
-				<TextInput
-					label='服务器地址'
-					placeholder='https://example.com/dav'
-					mode='outlined'
-					value={baseUrl}
-					autoCapitalize='none'
-					autoCorrect={false}
-					keyboardType='url'
-					onChangeText={setBaseUrl}
-					style={styles.input}
-				/>
-				<TextInput
-					label='用户名'
-					mode='outlined'
-					value={username}
-					autoCapitalize='none'
-					autoCorrect={false}
-					onChangeText={setUsername}
-					style={styles.input}
-				/>
-				<TextInput
-					label='密码'
-					mode='outlined'
-					value={password}
-					secureTextEntry
-					autoCapitalize='none'
-					autoCorrect={false}
-					onChangeText={(value) => {
-						isPasswordEditedRef.current = true
-						setPassword(value)
-					}}
-					style={styles.input}
-				/>
-				<TextInput
-					label='远端目录'
-					mode='outlined'
-					value={directory}
-					autoCapitalize='none'
-					autoCorrect={false}
-					onChangeText={setDirectory}
-					style={styles.input}
-				/>
-				<View style={styles.buttonRow}>
-					<Button
-						mode='outlined'
-						loading={testConnectionMutation.isPending}
-						disabled={!baseUrl.trim() || testConnectionMutation.isPending}
-						onPress={() =>
-							testConnectionMutation.mutate({
-								config: currentConfig(),
-								password,
-							})
-						}
-					>
-						测试连接
-					</Button>
-					<Button
-						mode='contained-tonal'
-						disabled={!baseUrl.trim()}
-						onPress={() => void handleSaveConfig()}
-					>
-						保存配置
-					</Button>
-				</View>
-				<Button
-					mode='contained'
-					icon='cloud-upload'
-					loading={cloudBackupMutation.isPending}
-					disabled={!baseUrl.trim() || cloudBackupMutation.isPending}
-					onPress={() =>
-						cloudBackupMutation.mutate(
-							{ config: currentConfig(), password },
-							{
-								onSuccess: () => {
-									void refetchBackups({ throwOnError: true }).catch((error) =>
-										toastAndLogError(
-											'读取云端备份失败',
-											error,
-											'UI.Settings.Backup',
-										),
-									)
-								},
-							},
-						)
-					}
-					style={styles.primaryButton}
-				>
-					立即备份到云端
-				</Button>
-
-				<View style={styles.listHeader}>
-					<Text variant='titleMedium'>云端备份</Text>
-					<IconButton
-						icon='refresh'
-						size={20}
-						loading={isRefreshing}
-						disabled={!baseUrl.trim() || isRefreshing}
-						onPress={() => void handleRefreshBackups()}
-					/>
-				</View>
-				{!isBBPlayerLoggedIn && (entries?.length ?? 0) > 0 && (
-					<Text
-						variant='bodySmall'
-						style={[styles.cloudLoginHint, { color: colors.onSurfaceVariant }]}
-					>
-						请先登录 BBPlayer 账号后再恢复云端备份。
-					</Text>
-				)}
-				{(entries?.length ?? 0) === 0 ? (
-					<Text
-						variant='bodyMedium'
-						style={{ color: colors.onSurfaceVariant }}
-					>
-						暂无云端备份
-					</Text>
-				) : (
-					entries?.map((entry) => (
-						<List.Item
-							key={entry.path}
-							title={formatBackupDate(entry)}
-							description={`${formatBytes(entry.size)} · ${entry.name}`}
-							left={(props) => (
-								<List.Icon
-									{...props}
-									icon='cloud-check'
-								/>
-							)}
-							right={() => (
-								<IconButton
-									icon='cloud-download'
-									size={20}
-									loading={
-										cloudRestoreMutation.isPending &&
-										cloudRestoreMutation.variables?.entry.path === entry.path
-									}
-									disabled={
-										cloudRestoreMutation.isPending || !isBBPlayerLoggedIn
-									}
-									onPress={() => {
-										if (!isBBPlayerLoggedIn) return
-										confirmCloudRestore(entry, (selectedEntry) =>
-											cloudRestoreMutation.mutate({
-												config: currentConfig(),
-												password,
-												entry: selectedEntry,
-											}),
-										)
-									}}
-								/>
-							)}
-						/>
-					))
-				)}
+					</SubPanel>
+				</BackupSectionCard>
 			</ScrollView>
 		</View>
 	)
@@ -906,69 +1402,194 @@ function formatBytes(size: number): string {
 const styles = StyleSheet.create({
 	container: { flex: 1 },
 	scrollView: { flex: 1 },
-	scrollContent: { paddingHorizontal: 20 },
-	input: { marginTop: 10 },
-	buttonRow: {
-		flexDirection: 'row',
-		gap: 12,
-		marginTop: 12,
+	scrollContent: {
+		paddingHorizontal: 16,
+		paddingTop: 8,
+		gap: 14,
 	},
-	loginHintRow: {
+	loginBanner: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		borderRadius: 14,
+		borderWidth: StyleSheet.hairlineWidth,
+		paddingLeft: 14,
+		paddingRight: 6,
+		paddingVertical: 6,
+	},
+	loginBannerText: {
+		flex: 1,
+		lineHeight: 18,
+	},
+	sectionCard: {
+		borderRadius: 18,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 16,
+		gap: 14,
+	},
+	sectionHeader: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	iconBadge: {
+		width: 38,
+		height: 38,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	sectionHeaderText: {
+		flex: 1,
+		gap: 2,
+	},
+	sectionTitle: {
+		fontWeight: '700',
+	},
+	sectionBody: {
+		gap: 12,
+	},
+	statusPill: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 5,
+		paddingHorizontal: 8,
+		paddingVertical: 4,
+		borderRadius: 999,
+	},
+	statusDot: {
+		width: 6,
+		height: 6,
+		borderRadius: 3,
+	},
+	statusPillText: {
+		fontWeight: '600',
+	},
+	subPanel: {
+		borderRadius: 14,
+		borderWidth: StyleSheet.hairlineWidth,
+		padding: 12,
+		gap: 10,
+	},
+	subPanelHeader: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		gap: 8,
-		marginTop: 8,
 	},
-	loginHintText: {
-		flex: 1,
+	subPanelTitleRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+	},
+	subPanelTitle: {
+		fontWeight: '700',
+	},
+	subPanelDescription: {
 		lineHeight: 18,
 	},
-	cloudLoginHint: {
-		marginBottom: 6,
-	},
-	iCloudCard: {
-		borderRadius: 14,
-		borderWidth: StyleSheet.hairlineWidth,
-		padding: 14,
+	equalButtonRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
 		gap: 10,
-		marginTop: 8,
 	},
-	iCloudInfo: {
-		gap: 4,
-	},
-	iCloudTitle: {
-		fontWeight: '600',
-	},
-	iCloudButtonRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 8,
-	},
-	iCloudWarningBox: {
-		borderRadius: 10,
-		padding: 10,
-		gap: 4,
-	},
-	iCloudWarningTitle: {
-		fontWeight: '600',
-	},
-	iCloudWarningText: {
-		lineHeight: 18,
-	},
-	directICloudButton: {
+	flexButton: {
 		flex: 1,
 	},
-	iCloudItemActions: {
+	diagnosticBox: {
+		flexDirection: 'row',
+		alignItems: 'flex-start',
+		gap: 8,
+		borderRadius: 12,
+		paddingHorizontal: 10,
+		paddingVertical: 9,
+	},
+	diagnosticTextWrap: {
+		flex: 1,
+		gap: 2,
+	},
+	diagnosticTitle: {
+		fontWeight: '700',
+	},
+	diagnosticBody: {
+		lineHeight: 18,
+	},
+	boundFolderBox: {
 		flexDirection: 'row',
 		alignItems: 'center',
+		gap: 10,
+		borderRadius: 12,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
 	},
-	primaryButton: { marginTop: 16 },
-	divider: { marginTop: 24 },
+	boundFolderText: {
+		flex: 1,
+		gap: 2,
+	},
+	boundFolderTitle: {
+		fontWeight: '600',
+	},
+	innerDivider: {
+		height: StyleSheet.hairlineWidth,
+		marginVertical: 2,
+	},
 	listHeader: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
-		marginTop: 24,
+		marginVertical: -2,
+	},
+	refreshIconButton: {
+		margin: 0,
+	},
+	compactIconButton: {
+		margin: 2,
+	},
+	entryRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		paddingVertical: 8,
+	},
+	entryIconWrap: {
+		width: 34,
+		height: 34,
+		borderRadius: 10,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	entryInfo: {
+		flex: 1,
+		gap: 2,
+	},
+	entryTitle: {
+		fontWeight: '600',
+	},
+	entryActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+	},
+	collapsibleHeader: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 8,
+	},
+	collapsibleHeaderRight: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'flex-end',
+		gap: 4,
+	},
+	collapsedUrlHint: {
+		maxWidth: 160,
+	},
+	configFields: {
+		gap: 10,
+		paddingTop: 4,
+	},
+	pressed: {
+		opacity: 0.72,
 	},
 })

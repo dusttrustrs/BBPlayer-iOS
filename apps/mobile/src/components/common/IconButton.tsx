@@ -1,12 +1,17 @@
 import { forwardRef, type ComponentRef } from 'react'
 import type { StyleProp, ViewStyle } from 'react-native'
-import { StyleSheet, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { Icon, useTheme } from 'react-native-paper'
 import type { MD3Theme } from 'react-native-paper'
 import type { IconSource } from 'react-native-paper/lib/typescript/components/Icon'
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+} from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { SPRING_SNAPPY } from '@/constants/motion'
 
 type IconButtonMode = 'outlined' | 'contained' | 'contained-tonal'
 
@@ -71,7 +76,6 @@ export interface IconButtonProps {
 	loading?: boolean
 }
 
-// Extracted from react-native-paper/src/components/IconButton/utils.ts
 const getIconButtonColor = ({
 	theme,
 	disabled,
@@ -127,7 +131,6 @@ const getIconButtonColor = ({
 			iconColor = iconColor ?? theme.colors.onSurfaceVariant
 		}
 	} else {
-		// Standard (no mode)
 		if (selected) {
 			iconColor = iconColor ?? theme.colors.primary
 		} else {
@@ -135,7 +138,6 @@ const getIconButtonColor = ({
 		}
 	}
 
-	// Fallback for non-V3 themes or simple overrides if needed
 	if (!iconColor) {
 		iconColor = theme.colors.onSurface
 	}
@@ -147,7 +149,7 @@ const getIconButtonColor = ({
 	}
 }
 
-const IconButton = forwardRef<ComponentRef<typeof Touchable>, IconButtonProps>(
+const IconButton = forwardRef<ComponentRef<typeof Pressable>, IconButtonProps>(
 	(
 		{
 			icon,
@@ -170,6 +172,8 @@ const IconButton = forwardRef<ComponentRef<typeof Touchable>, IconButtonProps>(
 		ref,
 	) => {
 		const theme = useTheme()
+		const pressScale = useSharedValue(1)
+		const pressOpacity = useSharedValue(1)
 
 		const { iconColor, backgroundColor, borderColor } = getIconButtonColor({
 			theme,
@@ -180,10 +184,9 @@ const IconButton = forwardRef<ComponentRef<typeof Touchable>, IconButtonProps>(
 			customContainerColor,
 		})
 
-		const buttonSize = size + 2 * 8 // PADDING = 8
+		const buttonSize = size + 2 * 8
 		const borderRadius = buttonSize / 2
 
-		// Ripple color calculation
 		const rippleColorFinal =
 			customRippleColor ??
 			(iconColor
@@ -192,16 +195,17 @@ const IconButton = forwardRef<ComponentRef<typeof Touchable>, IconButtonProps>(
 					: `${iconColor}32`
 				: undefined)
 
+		const animatedStyle = useAnimatedStyle(() => ({
+			transform: [{ scale: pressScale.value }],
+			opacity: pressOpacity.value,
+		}))
+
 		const handlePress = () => {
 			onPress?.()
 		}
 
 		return (
-			<Touchable
-				ref={ref}
-				onPress={handlePress}
-				disabled={disabled}
-				androidRipple={{ color: rippleColorFinal }}
+			<Animated.View
 				style={[
 					{
 						width: buttonSize,
@@ -214,27 +218,42 @@ const IconButton = forwardRef<ComponentRef<typeof Touchable>, IconButtonProps>(
 					},
 					styles.container,
 					style,
-					styles.touchable,
-					contentStyle,
+					animatedStyle,
 				]}
-				testID={testID}
-				{...rest}
 			>
-				<View style={styles.content}>
-					{loading ? (
-						<ActivityIndicator
-							size={size}
-							color={iconColor}
-						/>
-					) : (
-						<Icon
-							source={icon}
-							color={iconColor}
-							size={size}
-						/>
-					)}
-				</View>
-			</Touchable>
+				<Pressable
+					ref={ref}
+					onPress={handlePress}
+					disabled={disabled}
+					onPressIn={() => {
+						pressScale.set(withSpring(0.88, SPRING_SNAPPY))
+						pressOpacity.set(withSpring(0.75, SPRING_SNAPPY))
+					}}
+					onPressOut={() => {
+						pressScale.set(withSpring(1, SPRING_SNAPPY))
+						pressOpacity.set(withSpring(1, SPRING_SNAPPY))
+					}}
+					android_ripple={{ color: rippleColorFinal, borderless: false }}
+					style={[styles.touchable, { borderRadius }, contentStyle]}
+					testID={testID}
+					{...rest}
+				>
+					<View style={styles.content}>
+						{loading ? (
+							<ActivityIndicator
+								size={size}
+								color={iconColor}
+							/>
+						) : (
+							<Icon
+								source={icon}
+								color={iconColor}
+								size={size}
+							/>
+						)}
+					</View>
+				</Pressable>
+			</Animated.View>
 		)
 	},
 )
@@ -247,6 +266,7 @@ const styles = StyleSheet.create({
 		elevation: 0,
 	},
 	touchable: {
+		flex: 1,
 		justifyContent: 'center',
 		alignItems: 'center',
 	},

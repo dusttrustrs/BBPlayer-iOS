@@ -7,12 +7,24 @@ import dayjs from 'dayjs'
 import { count, eq, sql } from 'drizzle-orm'
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Text, useTheme } from 'react-native-paper'
+import Animated, {
+	FadeInDown,
+	FadeOutUp,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+} from 'react-native-reanimated'
 
 import Button from '@/components/common/Button'
+import {
+	EASING_EMPHASIZED_ACCEL,
+	EASING_EMPHASIZED_DECEL,
+	SPRING_SNAPPY,
+} from '@/constants/motion'
 import { usePlayHistoryHeatmap } from '@/hooks/queries/playHistory'
 import useAppStore from '@/hooks/stores/useAppStore'
 import db from '@/lib/db/db'
@@ -26,6 +38,13 @@ export default function ListeningRecordSection() {
 		(state) => state.settings.collapseListeningHeatmap ?? false,
 	)
 	const setSettings = useAppStore((state) => state.setSettings)
+	const chevronRotation = useSharedValue(isHeatmapCollapsed ? 0 : 180)
+	useEffect(() => {
+		chevronRotation.set(withSpring(isHeatmapCollapsed ? 0 : 180, SPRING_SNAPPY))
+	}, [isHeatmapCollapsed, chevronRotation])
+	const chevronAnimatedStyle = useAnimatedStyle(() => ({
+		transform: [{ rotate: `${chevronRotation.value}deg` }],
+	}))
 	// 与「全部统计」一致：完整播放次数 × 曲目时长，不把部分播放算入摘要。
 	const { data: summary, error: summaryError } = useLiveQuery(
 		db
@@ -150,13 +169,15 @@ export default function ListeningRecordSection() {
 					>
 						热力图
 					</Text>
-					<View style={styles.collapseIconAnchor}>
+					<Animated.View
+						style={[styles.collapseIconAnchor, chevronAnimatedStyle]}
+					>
 						<Icon
-							source={isHeatmapCollapsed ? 'chevron-down' : 'chevron-up'}
+							source='chevron-down'
 							size={20}
 							color={colors.onSurfaceVariant}
 						/>
-					</View>
+					</Animated.View>
 					{isHeatmapCollapsed ? (
 						<Text
 							variant='bodySmall'
@@ -168,7 +189,10 @@ export default function ListeningRecordSection() {
 				</Pressable>
 			</View>
 			{!isHeatmapCollapsed && (
-				<>
+				<Animated.View
+					entering={FadeInDown.duration(220).easing(EASING_EMPHASIZED_DECEL)}
+					exiting={FadeOutUp.duration(160).easing(EASING_EMPHASIZED_ACCEL)}
+				>
 					{isError ? (
 						<Button onPress={() => void refetch()}>
 							听歌记录加载失败，重试
@@ -211,7 +235,7 @@ export default function ListeningRecordSection() {
 					>
 						时长仅统计完整播放 · 点击日期查看历史
 					</Text>
-				</>
+				</Animated.View>
 			)}
 		</View>
 	)

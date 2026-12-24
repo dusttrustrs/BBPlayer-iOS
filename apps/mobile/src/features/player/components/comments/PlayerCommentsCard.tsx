@@ -10,14 +10,19 @@ import {
 } from 'react-native'
 import { Divider, Icon, Text, useTheme } from 'react-native-paper'
 import Animated, {
-	Easing,
 	useAnimatedStyle,
 	useSharedValue,
+	withSpring,
 	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import {
+	EASING_EMPHASIZED_ACCEL,
+	EASING_EMPHASIZED_DECEL,
+	SPRING_SMOOTH,
+} from '@/constants/motion'
 import { CommentItem } from '@/features/comments/components/CommentItem'
 import { useComments } from '@/hooks/queries/bilibili/comments'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
@@ -94,15 +99,16 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 			wasOpenRef.current = true
 			const targetY = isExpanded ? 0 : fullHeight - cardHeight
 			translateY.set(
-				withTiming(targetY, {
-					duration: 240,
-					easing: Easing.linear,
+				withSpring(targetY, {
+					...SPRING_SMOOTH,
+					velocity: dragStateRef.current.vy * 1000,
 				}),
 			)
+			dragStateRef.current.vy = 0
 			backdropOpacity.set(
 				withTiming(1, {
 					duration: 220,
-					easing: Easing.linear,
+					easing: EASING_EMPHASIZED_DECEL,
 				}),
 			)
 			return
@@ -112,19 +118,19 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 			wasOpenRef.current = false
 			translateY.set(
 				withTiming(fullHeight + 100, {
-					duration: 230,
-					easing: Easing.linear,
+					duration: 220,
+					easing: EASING_EMPHASIZED_ACCEL,
 				}),
 			)
 			backdropOpacity.set(
 				withTiming(0, {
-					duration: 210,
-					easing: Easing.linear,
+					duration: 200,
+					easing: EASING_EMPHASIZED_ACCEL,
 				}),
 			)
 			const timer = setTimeout(() => {
 				setShouldRender(false)
-			}, 250)
+			}, 240)
 			return () => clearTimeout(timer)
 		}
 		setShouldRender(false)
@@ -204,7 +210,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 				if (isExpanded) {
 					translateY.set(
-						withTiming(0, { duration: 180, easing: Easing.linear }),
+						withSpring(0, { ...SPRING_SMOOTH, velocity: vy * 1000 }),
 					)
 				} else {
 					setExpanded(true)
@@ -219,7 +225,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 			} else {
 				const restY = isExpanded ? 0 : fullHeight - cardHeight
 				translateY.set(
-					withTiming(restY, { duration: 180, easing: Easing.linear }),
+					withSpring(restY, { ...SPRING_SMOOTH, velocity: vy * 1000 }),
 				)
 			}
 		},
@@ -228,7 +234,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 
 	const handleResponderTerminate = useCallback(() => {
 		const restY = isExpanded ? 0 : fullHeight - cardHeight
-		translateY.set(withTiming(restY, { duration: 180, easing: Easing.linear }))
+		translateY.set(withSpring(restY, SPRING_SMOOTH))
 	}, [isExpanded, fullHeight, cardHeight, translateY])
 
 	const {

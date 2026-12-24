@@ -152,6 +152,11 @@ function runAppInit() {
 			).catch((e) => {
 				logger.warning('设置同时播放选项失败', { error: e })
 			})
+			Orpheus.setQueueGroupingEnabled?.(
+				settings.enableQueueGrouping ?? true,
+			)?.catch((e) => {
+				logger.warning('初始化播放队列分组捆绑失败', { error: e })
+			})
 			const cookie = useAppStoreObj.getState().bilibiliCookie
 			if (cookie) {
 				logger.debug('初始化 orpheus bilibili cookie')
@@ -216,15 +221,18 @@ function RootLayout() {
 		applyAppOrientation(enableIPadMode)
 	}, [enableIPadMode])
 
-	onlineManager.setEventListener((setOnline) => {
-		void fetchNetInfo().then((state) => {
-			setOnline(!isActuallyOffline(state))
-		})
+	useEffect(() => {
+		const cleanup = onlineManager.setEventListener((setOnline) => {
+			void fetchNetInfo().then((state) => {
+				setOnline(!isActuallyOffline(state))
+			})
 
-		return addNetInfoEventListener((state) => {
-			setOnline(!isActuallyOffline(state))
+			return addNetInfoEventListener((state) => {
+				setOnline(!isActuallyOffline(state))
+			})
 		})
-	})
+		return cleanup
+	}, [])
 
 	useEffect(() => {
 		const logAppInfo = async () => {

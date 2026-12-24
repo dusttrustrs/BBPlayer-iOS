@@ -1,13 +1,20 @@
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Surface, Text, useTheme } from 'react-native-paper'
+import Animated, {
+	Easing,
+	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
+} from 'react-native-reanimated'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { VariantPlainText } from '@/components/common/VariantPlainText'
+import { MultiPageBadge } from '@/features/playlist/shared/MultiPageBadge'
 import useIsCurrentTrack from '@/hooks/player/useIsCurrentTrack'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { analyticsService } from '@/lib/services/analyticsService'
@@ -15,6 +22,7 @@ import {
 	LIST_ITEM_BORDER_RADIUS,
 	LIST_ITEM_COVER_SIZE,
 } from '@/theme/dimensions'
+import * as Haptics from '@/utils/haptics'
 import { formatDurationToHHMMSS } from '@/utils/time'
 
 export interface TrackMenuItem {
@@ -51,7 +59,14 @@ interface TrackListItemProps {
 	isSelected: boolean
 	selectMode: boolean
 	enterSelectMode: (id: number) => void
+	isMultiPage?: boolean
+	multiPageCount?: number
+	isMultiPageExpanded?: boolean
+	onDoubleTapExpand?: () => void
+	highlightedOverride?: boolean
 }
+
+const DOUBLE_TAP_WINDOW_MS = 240
 
 const HighlightedText = ({
 	text,
@@ -95,10 +110,50 @@ export const TrackListItem = memo(function TrackListItem({
 	isSelected,
 	selectMode,
 	enterSelectMode,
+	isMultiPage = false,
+	multiPageCount,
+	isMultiPageExpanded = false,
+	onDoubleTapExpand,
+	highlightedOverride = false,
 }: TrackListItemProps) {
 	const { colors } = useTheme()
 	const dark = useColorScheme() === 'dark'
 	const isCurrentTrack = useIsCurrentTrack(data.uniqueKey)
+
+	const haloScaleX = useSharedValue(0.1)
+	const haloScaleY = useSharedValue(0.4)
+	const haloOpacity = useSharedValue(0)
+
+	const triggerHalo = useCallback(() => {
+		haloScaleX.set(0.1)
+		haloScaleY.set(0.4)
+		haloOpacity.set(0.26)
+		haloScaleX.set(
+			withTiming(1.3, { duration: 360, easing: Easing.out(Easing.cubic) }),
+		)
+		haloScaleY.set(
+			withTiming(1.0, { duration: 360, easing: Easing.out(Easing.cubic) }),
+		)
+		haloOpacity.set(
+			withTiming(0, { duration: 400, easing: Easing.out(Easing.quad) }),
+		)
+	}, [haloOpacity, haloScaleX, haloScaleY])
+
+	const haloStyle = useAnimatedStyle(() => ({
+		transform: [{ scaleX: haloScaleX.value }, { scaleY: haloScaleY.value }],
+		opacity: haloOpacity.value,
+	}))
+
+	const lastTapAtRef = useRef(0)
+	const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => {
+		return () => {
+			if (singleTapTimerRef.current) {
+				clearTimeout(singleTapTimerRef.current)
+				singleTapTimerRef.current = null
+			}
+		}
+	}, [])
 
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...item }) => ({
@@ -108,7 +163,8 @@ export const TrackListItem = memo(function TrackListItem({
 	)
 
 	// 在非选择模式下，当前播放歌曲高亮；在选择模式下，歌曲被选中时高亮
-	const highlighted = (isCurrentTrack && !selectMode) || isSelected
+	const highlighted =
+		((isCurrentTrack || highlightedOverride) && !selectMode) || isSelected
 
 	return (
 		<Touchable
@@ -127,8 +183,35 @@ export const TrackListItem = memo(function TrackListItem({
 			delayLongPress={500}
 			disabled={disabled}
 			onPress={() => {
+				triggerHalo()
 				if (selectMode) {
 					toggleSelected(data.id)
+					return
+				}
+				if (isMultiPage && onDoubleTapExpand) {
+					const now = Date.now()
+					if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
+						if (singleTapTimerRef.current) {
+							clearTimeout(singleTapTimerRef.current)
+							singleTapTimerRef.current = null
+						}
+						lastTapAtRef.current = 0
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						onDoubleTapExpand()
+						return
+					}
+					lastTapAtRef.current = now
+					if (singleTapTimerRef.current) {
+						clearTimeout(singleTapTimerRef.current)
+					}
+					singleTapTimerRef.current = setTimeout(() => {
+						singleTapTimerRef.current = null
+						lastTapAtRef.current = 0
+						if (!isCurrentTrack) {
+							void analyticsService.logPlayerQueueAction('play_item')
+							onTrackPress()
+						}
+					}, DOUBLE_TAP_WINDOW_MS)
 					return
 				}
 				if (isCurrentTrack) return
@@ -145,6 +228,17 @@ export const TrackListItem = memo(function TrackListItem({
 				style={styles.surface}
 				elevation={0}
 			>
+				<Animated.View
+					pointerEvents='none'
+					style={[
+						StyleSheet.absoluteFill,
+						{
+							backgroundColor: colors.primary,
+							borderRadius: LIST_ITEM_BORDER_RADIUS,
+						},
+						haloStyle,
+					]}
+				/>
 				<View style={styles.itemContainer}>
 					{/* Index Number & Checkbox Container */}
 					<View style={styles.indexContainer}>
@@ -156,7 +250,6 @@ export const TrackListItem = memo(function TrackListItem({
 							</View>
 						)}
 
-						{/* 序号也是 */}
 						<View style={{ opacity: selectMode ? 0 : 1 }}>
 							<VariantPlainText
 								variant='bodyMedium'
@@ -190,7 +283,6 @@ export const TrackListItem = memo(function TrackListItem({
 							</VariantPlainText>
 						)}
 						<View style={styles.detailsContainer}>
-							{/* Display Artist if available */}
 							{data.artistName && (
 								<>
 									<VariantPlainText
@@ -207,10 +299,16 @@ export const TrackListItem = memo(function TrackListItem({
 									</VariantPlainText>
 								</>
 							)}
-							{/* Display Duration */}
 							<VariantPlainText variant='bodySmall'>
 								{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
 							</VariantPlainText>
+							{isMultiPage && (
+								<MultiPageBadge
+									count={multiPageCount}
+									expanded={isMultiPageExpanded}
+									showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+								/>
+							)}
 						</View>
 					</View>
 

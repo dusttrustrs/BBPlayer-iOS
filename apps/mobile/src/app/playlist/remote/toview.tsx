@@ -1,7 +1,7 @@
 import { Icon } from '@expo/ui'
 import { useImage } from 'expo-image'
 import { useRouter } from 'expo-router'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshControl, StyleSheet, View } from 'react-native'
 import { Appbar, useTheme } from 'react-native-paper'
 
@@ -26,6 +26,7 @@ import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
 import { bv2av } from '@/lib/api/bilibili/utils'
+import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
 import { syncFacade } from '@/lib/facades/syncBilibiliPlaylist'
 import type { BilibiliToViewVideoList } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
@@ -65,6 +66,7 @@ const mapApiItemToTrack = (
 			cid: apiItem.cid,
 			isMultiPage: false,
 			videoIsValid: true,
+			pageCount: apiItem.count,
 		},
 		progress: apiItem.progress,
 	}
@@ -123,6 +125,17 @@ export default function ToViewPage() {
 			return []
 		}
 		return rawToViewData.list.map((item) => mapApiItemToTrack(item))
+	}, [rawToViewData])
+
+	useEffect(() => {
+		const entries =
+			rawToViewData?.list.map((item) => ({
+				bvid: item.bvid,
+				count: item.count,
+			})) ?? []
+		if (entries.length > 0) {
+			recordMultiPageCountsBatch(entries)
+		}
 	}, [rawToViewData])
 
 	const { playTrack } = useRemotePlaylist()

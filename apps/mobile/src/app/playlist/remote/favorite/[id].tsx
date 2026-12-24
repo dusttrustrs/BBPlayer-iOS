@@ -19,6 +19,7 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
 import { bv2av } from '@/lib/api/bilibili/utils'
+import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
 import type { BilibiliFavoriteListContent } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
@@ -50,6 +51,7 @@ const mapApiItemToTrack = (
 			cid: null,
 			isMultiPage: false,
 			videoIsValid: apiItem.attr === 0,
+			pageCount: apiItem.page,
 		},
 	}
 }
@@ -93,6 +95,16 @@ export default function FavoritePage() {
 				.flatMap((page) => page.medias ?? [])
 				.map(mapApiItemToTrack) ?? []
 		)
+	}, [favoriteData])
+
+	useEffect(() => {
+		const entries =
+			favoriteData?.pages
+				.flatMap((page) => page.medias ?? [])
+				.map((item) => ({ bvid: item.bvid, count: item.page })) ?? []
+		if (entries.length > 0) {
+			recordMultiPageCountsBatch(entries)
+		}
 	}, [favoriteData])
 
 	const coverRef = useImage(

@@ -15,9 +15,17 @@ import {
 } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Text, useTheme } from 'react-native-paper'
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
+import Animated, {
+	createAnimatedComponent,
+	FadeIn,
+	FadeOut,
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+} from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { SPRING_SNAPPY } from '@/constants/motion'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import useTrackDuration from '@/hooks/player/useTrackProgress'
 import { seekWithinTrack } from '@/lib/player/seek'
@@ -53,6 +61,8 @@ const HOLD_SPEED_RETENTION_OFFSET = {
 	right: 48,
 }
 
+const AnimatedPressable = createAnimatedComponent(Pressable)
+
 /**
  * 主播放控制按钮：音乐切歌（长按上/下一首临时 0.5x/2x 倍速），播客前后跳转 15 秒。
  * 可在主播放器和歌词页面复用
@@ -84,6 +94,19 @@ export function MainPlaybackControls({
 	const nextLottieRef = useRef<LottieView>(null)
 	const playPauseLottieRef = useRef<LottieView>(null)
 	const isFirstMount = useRef(true)
+
+	const prevScale = useSharedValue(1)
+	const playScale = useSharedValue(1)
+	const nextScale = useSharedValue(1)
+	const prevAnimatedStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: prevScale.value }],
+	}))
+	const playAnimatedStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: playScale.value }],
+	}))
+	const nextAnimatedStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: nextScale.value }],
+	}))
 
 	const endHoldSpeed = () => {
 		if (holdSpeedActiveRef.current === null) return
@@ -263,23 +286,28 @@ export function MainPlaybackControls({
 					onInteraction={onInteraction}
 				/>
 			) : (
-				<Pressable
-					style={({ pressed }) => ({
-						width: skipButtonSize,
-						height: skipButtonSize,
-						justifyContent: 'center',
-						alignItems: 'center',
-						borderRadius: 99999,
-						opacity: pressed ? 0.72 : 1,
-						transform: [{ scale: pressed ? 0.92 : 1 }],
-					})}
+				<AnimatedPressable
+					style={[
+						{
+							width: skipButtonSize,
+							height: skipButtonSize,
+							justifyContent: 'center',
+							alignItems: 'center',
+							borderRadius: 99999,
+						},
+						prevAnimatedStyle,
+					]}
 					delayLongPress={260}
 					pressRetentionOffset={HOLD_SPEED_RETENTION_OFFSET}
 					onPressIn={() => {
 						suppressNextPressRef.current = null
+						prevScale.set(withSpring(0.86, SPRING_SNAPPY))
 					}}
 					onLongPress={() => startHoldSpeed('prev')}
-					onPressOut={endHoldSpeed}
+					onPressOut={() => {
+						prevScale.set(withSpring(1, SPRING_SNAPPY))
+						endHoldSpeed()
+					}}
 					onPress={() => {
 						if (suppressNextPressRef.current === 'prev') {
 							suppressNextPressRef.current = null
@@ -301,16 +329,24 @@ export function MainPlaybackControls({
 						speed={2}
 						loop={false}
 					/>
-				</Pressable>
+				</AnimatedPressable>
 			)}
-			<Touchable
-				androidRipple={{}}
-				style={{
-					width: playButtonSize,
-					height: playButtonSize,
-					justifyContent: 'center',
-					alignItems: 'center',
-					borderRadius: 99999,
+			<AnimatedPressable
+				style={[
+					{
+						width: playButtonSize,
+						height: playButtonSize,
+						justifyContent: 'center',
+						alignItems: 'center',
+						borderRadius: 99999,
+					},
+					playAnimatedStyle,
+				]}
+				onPressIn={() => {
+					playScale.set(withSpring(0.88, SPRING_SNAPPY))
+				}}
+				onPressOut={() => {
+					playScale.set(withSpring(1, SPRING_SNAPPY))
 				}}
 				onPress={async () => {
 					onInteraction?.()
@@ -348,7 +384,7 @@ export function MainPlaybackControls({
 						loop={false}
 					/>
 				)}
-			</Touchable>
+			</AnimatedPressable>
 			{podcast ? (
 				<PodcastSeekButton
 					seconds={15}
@@ -357,23 +393,28 @@ export function MainPlaybackControls({
 					onInteraction={onInteraction}
 				/>
 			) : (
-				<Pressable
-					style={({ pressed }) => ({
-						width: skipButtonSize,
-						height: skipButtonSize,
-						justifyContent: 'center',
-						alignItems: 'center',
-						borderRadius: 99999,
-						opacity: pressed ? 0.72 : 1,
-						transform: [{ scale: pressed ? 0.92 : 1 }],
-					})}
+				<AnimatedPressable
+					style={[
+						{
+							width: skipButtonSize,
+							height: skipButtonSize,
+							justifyContent: 'center',
+							alignItems: 'center',
+							borderRadius: 99999,
+						},
+						nextAnimatedStyle,
+					]}
 					delayLongPress={260}
 					pressRetentionOffset={HOLD_SPEED_RETENTION_OFFSET}
 					onPressIn={() => {
 						suppressNextPressRef.current = null
+						nextScale.set(withSpring(0.86, SPRING_SNAPPY))
 					}}
 					onLongPress={() => startHoldSpeed('next')}
-					onPressOut={endHoldSpeed}
+					onPressOut={() => {
+						nextScale.set(withSpring(1, SPRING_SNAPPY))
+						endHoldSpeed()
+					}}
 					onPress={() => {
 						if (suppressNextPressRef.current === 'next') {
 							suppressNextPressRef.current = null
@@ -395,7 +436,7 @@ export function MainPlaybackControls({
 						speed={2}
 						loop={false}
 					/>
-				</Pressable>
+				</AnimatedPressable>
 			)}
 		</View>
 	)
