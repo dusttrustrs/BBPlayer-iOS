@@ -1,11 +1,19 @@
 import { requireOptionalNativeModule } from 'expo-modules-core'
 import { Platform } from 'react-native'
 
+export type ICloudFolderPickerBlockedReason =
+	| 'bundle_id_mismatch'
+	| 'trollstore_wildcard'
+	| 'missing_app_id'
+
 export interface ICloudBackupStatus {
 	available: boolean
 	mode: 'folder' | 'container' | 'unconfigured'
 	directoryName: string | null
 	hasUbiquityContainer: boolean
+	bundleId?: string | null
+	entitlementAppId?: string | null
+	folderPickerBlockedReason?: ICloudFolderPickerBlockedReason | null
 }
 
 export interface ICloudBackupEntry {
@@ -22,6 +30,17 @@ export interface ICloudPickFolderResult {
 	available?: boolean
 }
 
+export interface ICloudExportFileResult {
+	exported: boolean
+	fileName?: string | null
+}
+
+export interface ICloudImportFileResult {
+	imported: boolean
+	localUri?: string | null
+	fileName?: string | null
+}
+
 interface ICloudBackupNativeModuleShape {
 	getICloudBackupStatus?: () => Promise<ICloudBackupStatus>
 	pickICloudBackupFolder?: () => Promise<ICloudPickFolderResult>
@@ -34,6 +53,11 @@ interface ICloudBackupNativeModuleShape {
 	) => Promise<ICloudBackupEntry>
 	downloadICloudBackupToCache?: (fileName: string) => Promise<string>
 	deleteICloudBackup?: (fileName: string) => Promise<boolean>
+	exportBackupToICloudFiles?: (
+		localFileUri: string,
+		fileName: string,
+	) => Promise<ICloudExportFileResult>
+	importBackupFromICloudFiles?: () => Promise<ICloudImportFileResult>
 }
 
 function getNativeModule(): ICloudBackupNativeModuleShape | null {
@@ -142,4 +166,23 @@ export async function deleteICloudBackup(fileName: string): Promise<boolean> {
 		throw new Error('当前环境不支持删除 iCloud 备份')
 	}
 	return await mod.deleteICloudBackup(fileName)
+}
+
+export async function exportBackupToICloudFiles(
+	localFileUri: string,
+	fileName: string,
+): Promise<ICloudExportFileResult> {
+	const mod = getNativeModule()
+	if (typeof mod?.exportBackupToICloudFiles !== 'function') {
+		throw new Error('当前环境不支持直接保存备份到 iCloud 云盘')
+	}
+	return await mod.exportBackupToICloudFiles(localFileUri, fileName)
+}
+
+export async function importBackupFromICloudFiles(): Promise<ICloudImportFileResult> {
+	const mod = getNativeModule()
+	if (typeof mod?.importBackupFromICloudFiles !== 'function') {
+		throw new Error('当前环境不支持直接从 iCloud 云盘恢复备份')
+	}
+	return await mod.importBackupFromICloudFiles()
 }

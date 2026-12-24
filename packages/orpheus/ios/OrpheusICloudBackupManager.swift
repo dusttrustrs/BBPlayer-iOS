@@ -1,8 +1,153 @@
+import ExpoModulesCore
 import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate, @unchecked Sendable {
+struct ICloudBackupStatusRecord: Record {
+    @Field var available: Bool = false
+    @Field var mode: String = "unconfigured"
+    @Field var directoryName: String? = nil
+    @Field var hasUbiquityContainer: Bool = false
+    @Field var bundleId: String? = nil
+    @Field var entitlementAppId: String? = nil
+    @Field var folderPickerBlockedReason: String? = nil
+
+    init() {}
+
+    static func make(
+        available: Bool,
+        mode: String,
+        directoryName: String?,
+        hasUbiquityContainer: Bool,
+        bundleId: String? = nil,
+        entitlementAppId: String? = nil,
+        folderPickerBlockedReason: String? = nil
+    ) -> ICloudBackupStatusRecord {
+        var record = ICloudBackupStatusRecord()
+        record.available = available
+        record.mode = mode
+        record.directoryName = directoryName
+        record.hasUbiquityContainer = hasUbiquityContainer
+        record.bundleId = bundleId
+        record.entitlementAppId = entitlementAppId
+        record.folderPickerBlockedReason = folderPickerBlockedReason
+        return record
+    }
+}
+
+struct ICloudPickFolderResultRecord: Record {
+    @Field var selected: Bool = false
+    @Field var directoryName: String? = nil
+    @Field var mode: String? = nil
+    @Field var available: Bool = false
+
+    init() {}
+
+    static func make(
+        selected: Bool,
+        directoryName: String? = nil,
+        mode: String? = nil,
+        available: Bool = false
+    ) -> ICloudPickFolderResultRecord {
+        var record = ICloudPickFolderResultRecord()
+        record.selected = selected
+        record.directoryName = directoryName
+        record.mode = mode
+        record.available = available
+        return record
+    }
+}
+
+struct ICloudBackupEntryRecord: Record {
+    @Field var name: String = ""
+    @Field var size: Int64 = 0
+    @Field var lastModifiedMs: Double = 0
+    @Field var isDownloaded: Bool = true
+
+    init() {}
+
+    static func make(
+        name: String,
+        size: Int64,
+        lastModifiedMs: Double,
+        isDownloaded: Bool
+    ) -> ICloudBackupEntryRecord {
+        var record = ICloudBackupEntryRecord()
+        record.name = name
+        record.size = size
+        record.lastModifiedMs = lastModifiedMs
+        record.isDownloaded = isDownloaded
+        return record
+    }
+}
+
+struct ICloudExportFileResultRecord: Record {
+    @Field var exported: Bool = false
+    @Field var fileName: String? = nil
+
+    init() {}
+
+    static func make(exported: Bool, fileName: String? = nil) -> ICloudExportFileResultRecord {
+        var record = ICloudExportFileResultRecord()
+        record.exported = exported
+        record.fileName = fileName
+        return record
+    }
+}
+
+struct ICloudImportFileResultRecord: Record {
+    @Field var imported: Bool = false
+    @Field var localUri: String? = nil
+    @Field var fileName: String? = nil
+
+    init() {}
+
+    static func make(
+        imported: Bool,
+        localUri: String? = nil,
+        fileName: String? = nil
+    ) -> ICloudImportFileResultRecord {
+        var record = ICloudImportFileResultRecord()
+        record.imported = imported
+        record.localUri = localUri
+        record.fileName = fileName
+        return record
+    }
+}
+
+private final class PickerDelegateProxy: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+    private let onPickUrls: ([URL]) -> Void
+    private let onCancel: () -> Void
+    private let onDismiss: () -> Void
+
+    init(
+        onPickUrls: @escaping ([URL]) -> Void,
+        onCancel: @escaping () -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.onPickUrls = onPickUrls
+        self.onCancel = onCancel
+        self.onDismiss = onDismiss
+        super.init()
+    }
+
+    @objc(documentPicker:didPickDocumentsAtURLs:)
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        onPickUrls(urls)
+    }
+
+    @objc(documentPickerWasCancelled:)
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        onCancel()
+    }
+
+    @objc(presentationControllerDidDismiss:)
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        onDismiss()
+    }
+}
+
+final class OrpheusICloudBackupManager: NSObject, @unchecked Sendable {
     static let shared = OrpheusICloudBackupManager()
 
     private let ioQueue = DispatchQueue(label: "com.bbplayer.orpheus.icloud", qos: .userInitiated)
@@ -17,8 +162,9 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     private var activeFolderName: String?
 
     private var activePickToken: Int = 0
-    private var activePickCompletion: (([String: Any]) -> Void)?
-    private var activePickErrorCompletion: ((Error) -> Void)?
+    private var activePickerDelegate: PickerDelegateProxy?
+    private var activeCancelAction: (() -> Void)?
+    private var activeCleanupAction: (() -> Void)?
 
     private override init() {
         super.init()
@@ -27,6 +173,12 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     private enum ResolvedDirectory {
         case folder(url: URL, name: String, needsScope: Bool)
         case container(url: URL, name: String)
+    }
+
+    private struct SigningIdentity {
+        let bundleId: String?
+        let entitlementAppId: String?
+        let folderPickerBlockedReason: String?
     }
 
     private func makeError(_ message: String, code: Int = 1) -> NSError {
@@ -52,6 +204,260 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     private func hasUbiquityContainer() -> Bool {
         return FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
     }
+
+    // MARK: - Signing Identity Diagnostics
+
+    private func inspectSigningIdentity() -> SigningIdentity {
+        let bundleId = Bundle.main.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedBundleId = (bundleId?.isEmpty == false) ? bundleId : nil
+
+        let extracted = extractEntitlementsFromMainExecutable() ?? extractEntitlementsFromMobileProvision()
+        let rawAppId = (extracted?["application-identifier"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let teamId: String? = {
+            if let team = extracted?["com.apple.developer.team-identifier"] as? String {
+                let trimmed = team.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+            if let teams = extracted?["TeamIdentifier"] as? [String],
+               let first = teams.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !first.isEmpty {
+                return first
+            }
+            return nil
+        }()
+
+        let strippedAppId: String? = {
+            guard let rawAppId = rawAppId, !rawAppId.isEmpty else { return nil }
+            if let teamId = teamId, rawAppId.hasPrefix(teamId + ".") {
+                return String(rawAppId.dropFirst(teamId.count + 1))
+            }
+            if let dotIndex = rawAppId.firstIndex(of: ".") {
+                let prefix = rawAppId[..<dotIndex]
+                if prefix.count == 10 && prefix.allSatisfy({ ch in
+                    (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9")
+                }) {
+                    return String(rawAppId[rawAppId.index(after: dotIndex)...])
+                }
+            }
+            return rawAppId
+        }()
+
+        let blockedReason: String? = {
+            guard let rawAppId = rawAppId, !rawAppId.isEmpty,
+                  let entitlementAppId = strippedAppId, !entitlementAppId.isEmpty else {
+                return "missing_app_id"
+            }
+            if entitlementAppId == "*" && rawAppId.hasPrefix("TROLLTROLL.") {
+                return "trollstore_wildcard"
+            }
+            if entitlementAppId == "*" {
+                return nil
+            }
+            guard let bundleId = normalizedBundleId else {
+                return "bundle_id_mismatch"
+            }
+            if entitlementAppId.hasSuffix(".*") {
+                let prefix = String(entitlementAppId.dropLast(1))
+                return bundleId.hasPrefix(prefix) ? nil : "bundle_id_mismatch"
+            }
+            return entitlementAppId == bundleId ? nil : "bundle_id_mismatch"
+        }()
+
+        return SigningIdentity(
+            bundleId: normalizedBundleId,
+            entitlementAppId: strippedAppId,
+            folderPickerBlockedReason: blockedReason
+        )
+    }
+
+    private func readUInt32LE(_ data: Data, at offset: Int) -> UInt32? {
+        guard offset >= 0, offset <= data.count, data.count - offset >= 4 else { return nil }
+        let b0 = UInt32(data[data.startIndex + offset])
+        let b1 = UInt32(data[data.startIndex + offset + 1]) << 8
+        let b2 = UInt32(data[data.startIndex + offset + 2]) << 16
+        let b3 = UInt32(data[data.startIndex + offset + 3]) << 24
+        return b0 | b1 | b2 | b3
+    }
+
+    private func readUInt32BE(_ data: Data, at offset: Int) -> UInt32? {
+        guard offset >= 0, offset <= data.count, data.count - offset >= 4 else { return nil }
+        let b0 = UInt32(data[data.startIndex + offset]) << 24
+        let b1 = UInt32(data[data.startIndex + offset + 1]) << 16
+        let b2 = UInt32(data[data.startIndex + offset + 2]) << 8
+        let b3 = UInt32(data[data.startIndex + offset + 3])
+        return b0 | b1 | b2 | b3
+    }
+
+    private func extractEntitlementsFromMainExecutable() -> [String: Any]? {
+        guard let execURL = Bundle.main.executableURL,
+              let data = try? Data(contentsOf: execURL, options: .mappedIfSafe),
+              data.count >= 32 else {
+            return nil
+        }
+
+        let mhMagic64: UInt32 = 0xfeedfacf
+        let fatMagicBE: UInt32 = 0xcafebabe
+        let fatMagicLE: UInt32 = 0xbebafeca
+        let cpuTypeArm64: UInt32 = 0x0100000c
+        let lcCodeSignature: UInt32 = 0x1d
+        let csMagicEmbeddedSignature: UInt32 = 0xfade0cc0
+        let csMagicEmbeddedEntitlements: UInt32 = 0xfade7171
+
+        var sliceOffset = 0
+        var sliceSize = data.count
+
+        guard let firstMagicLE = readUInt32LE(data, at: 0),
+              let firstMagicBE = readUInt32BE(data, at: 0) else {
+            return nil
+        }
+
+        if firstMagicBE == fatMagicBE || firstMagicLE == fatMagicLE {
+            guard let nfatArch = readUInt32BE(data, at: 4), nfatArch <= 64 else { return nil }
+            var foundArm64 = false
+            for i in 0..<Int(nfatArch) {
+                let archOffset = 8 + i * 20
+                guard let cpuType = readUInt32BE(data, at: archOffset),
+                      let offsetU32 = readUInt32BE(data, at: archOffset + 8),
+                      let sizeU32 = readUInt32BE(data, at: archOffset + 12) else {
+                    break
+                }
+                if cpuType == cpuTypeArm64 {
+                    let off = Int(offsetU32)
+                    let sz = Int(sizeU32)
+                    guard off >= 0, sz >= 32, off <= data.count, sz <= data.count - off else { return nil }
+                    sliceOffset = off
+                    sliceSize = sz
+                    foundArm64 = true
+                    break
+                }
+            }
+            if !foundArm64 {
+                return nil
+            }
+        } else if firstMagicLE != mhMagic64 {
+            return nil
+        }
+
+        guard sliceSize >= 32,
+              readUInt32LE(data, at: sliceOffset) == mhMagic64,
+              let ncmdsU32 = readUInt32LE(data, at: sliceOffset + 16),
+              let sizeofcmdsU32 = readUInt32LE(data, at: sliceOffset + 20) else {
+            return nil
+        }
+
+        let ncmds = Int(ncmdsU32)
+        let sizeofcmds = Int(sizeofcmdsU32)
+        guard ncmds >= 0, ncmds <= 4096, sizeofcmds >= 0, sizeofcmds <= sliceSize - 32 else {
+            return nil
+        }
+
+        var cmdOffset = sliceOffset + 32
+        let cmdsEnd = cmdOffset + sizeofcmds
+        var sigDataOffset: Int?
+        var sigDataSize: Int?
+
+        for _ in 0..<ncmds {
+            guard cmdOffset <= cmdsEnd, cmdsEnd - cmdOffset >= 8,
+                  let cmd = readUInt32LE(data, at: cmdOffset),
+                  let cmdsizeU32 = readUInt32LE(data, at: cmdOffset + 4) else {
+                break
+            }
+            let cmdsize = Int(cmdsizeU32)
+            guard cmdsize >= 8, cmdsize <= cmdsEnd - cmdOffset else { break }
+
+            if cmd == lcCodeSignature && cmdsize >= 16 {
+                guard let dataoffU32 = readUInt32LE(data, at: cmdOffset + 8),
+                      let datasizeU32 = readUInt32LE(data, at: cmdOffset + 12) else {
+                    break
+                }
+                let dataoff = Int(dataoffU32)
+                let datasize = Int(datasizeU32)
+                if dataoff >= 0, datasize >= 12, dataoff <= sliceSize, datasize <= sliceSize - dataoff {
+                    sigDataOffset = sliceOffset + dataoff
+                    sigDataSize = datasize
+                }
+                break
+            }
+            cmdOffset += cmdsize
+        }
+
+        guard let superBlobOffset = sigDataOffset,
+              let superBlobLimit = sigDataSize,
+              superBlobOffset <= data.count,
+              superBlobLimit <= data.count - superBlobOffset,
+              readUInt32BE(data, at: superBlobOffset) == csMagicEmbeddedSignature,
+              let superBlobLengthU32 = readUInt32BE(data, at: superBlobOffset + 4),
+              let blobCountU32 = readUInt32BE(data, at: superBlobOffset + 8) else {
+            return nil
+        }
+
+        let superBlobLength = min(Int(superBlobLengthU32), superBlobLimit)
+        let blobCount = Int(blobCountU32)
+        guard superBlobLength >= 12, blobCount >= 0, blobCount <= 1024 else {
+            return nil
+        }
+
+        let indexTableSize = blobCount * 8
+        guard indexTableSize <= superBlobLength - 12 else { return nil }
+
+        for i in 0..<blobCount {
+            let entryOffset = superBlobOffset + 12 + i * 8
+            guard let blobRelOffsetU32 = readUInt32BE(data, at: entryOffset + 4) else { continue }
+            let blobRelOffset = Int(blobRelOffsetU32)
+            guard blobRelOffset >= 0, blobRelOffset <= superBlobLength, superBlobLength - blobRelOffset >= 8 else {
+                continue
+            }
+            let blobOffset = superBlobOffset + blobRelOffset
+            guard readUInt32BE(data, at: blobOffset) == csMagicEmbeddedEntitlements,
+                  let blobLengthU32 = readUInt32BE(data, at: blobOffset + 4) else {
+                continue
+            }
+            let blobLength = Int(blobLengthU32)
+            guard blobLength > 8, blobLength <= superBlobLength - blobRelOffset else {
+                continue
+            }
+            let payloadStart = data.startIndex + blobOffset + 8
+            let payloadEnd = payloadStart + (blobLength - 8)
+            guard payloadEnd <= data.endIndex else { continue }
+            let plistData = data[payloadStart..<payloadEnd]
+            if let plist = try? PropertyListSerialization.propertyList(
+                from: Data(plistData),
+                options: [],
+                format: nil
+            ) as? [String: Any] {
+                return plist
+            }
+        }
+
+        return nil
+    }
+
+    private func extractEntitlementsFromMobileProvision() -> [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let startRange = data.range(of: Data("<plist".utf8)),
+              let endRange = data.range(of: Data("</plist>".utf8), in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+
+        let plistData = data[startRange.lowerBound..<endRange.upperBound]
+        guard let profile = try? PropertyListSerialization.propertyList(
+            from: Data(plistData),
+            options: [],
+            format: nil
+        ) as? [String: Any] else {
+            return nil
+        }
+
+        var merged = (profile["Entitlements"] as? [String: Any]) ?? [:]
+        if merged["TeamIdentifier"] == nil, let teamIds = profile["TeamIdentifier"] {
+            merged["TeamIdentifier"] = teamIds
+        }
+        return merged.isEmpty ? nil : merged
+    }
+
+    // MARK: - Active Folder Management
 
     private func setActiveFolder(url: URL, hasScope: Bool, name: String) {
         let previous: (url: URL, hasScope: Bool)?
@@ -223,70 +629,61 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
         return URL(fileURLWithPath: trimmed)
     }
 
-    func getStatus(completion: @escaping ([String: Any]) -> Void) {
+    // MARK: - Public Operations
+
+    func getStatus(completion: @escaping (ICloudBackupStatusRecord) -> Void) {
         ioQueue.async { [weak self] in
             guard let self = self else {
-                completion([
-                    "available": false,
-                    "mode": "unconfigured",
-                    "directoryName": NSNull(),
-                    "hasUbiquityContainer": false
-                ])
+                completion(ICloudBackupStatusRecord.make(
+                    available: false,
+                    mode: "unconfigured",
+                    directoryName: nil,
+                    hasUbiquityContainer: false
+                ))
                 return
             }
 
             let ubiquityAvailable = self.hasUbiquityContainer()
+            let identity = self.inspectSigningIdentity()
+
             if let resolved = self.resolveActiveDirectory() {
                 switch resolved {
                 case .folder(_, let name, _):
-                    completion([
-                        "available": true,
-                        "mode": "folder",
-                        "directoryName": name,
-                        "hasUbiquityContainer": ubiquityAvailable
-                    ])
+                    completion(ICloudBackupStatusRecord.make(
+                        available: true,
+                        mode: "folder",
+                        directoryName: name,
+                        hasUbiquityContainer: ubiquityAvailable,
+                        bundleId: identity.bundleId,
+                        entitlementAppId: identity.entitlementAppId,
+                        folderPickerBlockedReason: identity.folderPickerBlockedReason
+                    ))
                 case .container(_, let name):
-                    completion([
-                        "available": true,
-                        "mode": "container",
-                        "directoryName": name,
-                        "hasUbiquityContainer": true
-                    ])
+                    completion(ICloudBackupStatusRecord.make(
+                        available: true,
+                        mode: "container",
+                        directoryName: name,
+                        hasUbiquityContainer: true,
+                        bundleId: identity.bundleId,
+                        entitlementAppId: identity.entitlementAppId,
+                        folderPickerBlockedReason: identity.folderPickerBlockedReason
+                    ))
                 }
             } else {
-                completion([
-                    "available": false,
-                    "mode": "unconfigured",
-                    "directoryName": NSNull(),
-                    "hasUbiquityContainer": ubiquityAvailable
-                ])
+                completion(ICloudBackupStatusRecord.make(
+                    available: false,
+                    mode: "unconfigured",
+                    directoryName: nil,
+                    hasUbiquityContainer: ubiquityAvailable,
+                    bundleId: identity.bundleId,
+                    entitlementAppId: identity.entitlementAppId,
+                    folderPickerBlockedReason: identity.folderPickerBlockedReason
+                ))
             }
         }
     }
 
-    private func presentPickerOnMain(
-        presenter: UIViewController?,
-        completion: @escaping ([String: Any]) -> Void,
-        onError: @escaping (Error) -> Void
-    ) {
-        if let prev = activePickCompletion {
-            activePickCompletion = nil
-            activePickErrorCompletion = nil
-            activePickToken &+= 1
-            prev(["selected": false])
-        }
-
-        guard let hostVC = presenter ?? Self.topViewController() else {
-            onError(makeError("无法获取当前界面以打开 iCloud 目录选择器", code: 3))
-            return
-        }
-
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
-        picker.allowsMultipleSelection = false
-        picker.shouldShowFileExtensions = true
-        picker.delegate = self
-        picker.presentationController?.delegate = self
-
+    private func configurePopoverIfNeeded(for picker: UIDocumentPickerViewController, hostVC: UIViewController) {
         if UIDevice.current.userInterfaceIdiom == .pad {
             let viewFrame = hostVC.view.frame
             picker.popoverPresentationController?.sourceRect = CGRect(
@@ -298,39 +695,348 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             picker.popoverPresentationController?.sourceView = hostVC.view
             picker.modalPresentationStyle = .pageSheet
         }
+    }
+
+    private func clearActivePicker(matching token: Int? = nil) -> (() -> Void)? {
+        if let token = token, activePickToken != token {
+            return nil
+        }
+        activePickToken &+= 1
+        activePickerDelegate = nil
+        activeCancelAction = nil
+        let cleanup = activeCleanupAction
+        activeCleanupAction = nil
+        return cleanup
+    }
+
+    private func cancelPreviousPickerOnMain() {
+        let prevCancel = activeCancelAction
+        let prevCleanup = clearActivePicker()
+        prevCleanup?()
+        prevCancel?()
+    }
+
+    private func presentDocumentPickerOnMain(
+        picker: UIDocumentPickerViewController,
+        presenter: UIViewController?,
+        onPickUrls: @escaping ([URL]) -> Void,
+        onCancel: @escaping () -> Void,
+        onCleanup: (() -> Void)? = nil,
+        onMissingPresenter: @escaping () -> Void
+    ) {
+        cancelPreviousPickerOnMain()
+
+        guard let hostVC = presenter ?? Self.topViewController() else {
+            onCleanup?()
+            onMissingPresenter()
+            return
+        }
 
         activePickToken &+= 1
-        activePickCompletion = completion
-        activePickErrorCompletion = onError
+        let token = activePickToken
+
+        let delegate = PickerDelegateProxy(
+            onPickUrls: { [weak self] urls in
+                guard let self = self, self.activePickToken == token else { return }
+                let cleanup = self.clearActivePicker(matching: token)
+                cleanup?()
+                onPickUrls(urls)
+            },
+            onCancel: { [weak self] in
+                guard let self = self, self.activePickToken == token else { return }
+                let cleanup = self.clearActivePicker(matching: token)
+                cleanup?()
+                onCancel()
+            },
+            onDismiss: { [weak self] in
+                // iOS 18/26 上可能先触发 dismiss 再异步投递 didPickDocumentsAt，延迟兜底避免误判为取消
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                    guard let self = self, self.activePickToken == token else { return }
+                    let cleanup = self.clearActivePicker(matching: token)
+                    cleanup?()
+                    onCancel()
+                }
+            }
+        )
+
+        activePickerDelegate = delegate
+        activeCancelAction = onCancel
+        activeCleanupAction = onCleanup
+
+        picker.delegate = delegate
+        picker.presentationController?.delegate = delegate
+        configurePopoverIfNeeded(for: picker, hostVC: hostVC)
         hostVC.present(picker, animated: true)
     }
 
     func pickFolder(
         from presenter: UIViewController? = nil,
-        completion: @escaping ([String: Any]) -> Void,
+        completion: @escaping (ICloudPickFolderResultRecord) -> Void,
         onError: @escaping (Error) -> Void
     ) {
-        if Thread.isMainThread {
-            presentPickerOnMain(presenter: presenter, completion: completion, onError: onError)
-            return
-        }
-        DispatchQueue.main.async { [weak self] in
+        let start = { [weak self] in
             guard let self = self else {
-                completion(["selected": false])
+                completion(ICloudPickFolderResultRecord.make(selected: false))
                 return
             }
-            self.presentPickerOnMain(presenter: nil, completion: completion, onError: onError)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
+            picker.allowsMultipleSelection = false
+
+            self.presentDocumentPickerOnMain(
+                picker: picker,
+                presenter: presenter,
+                onPickUrls: { [weak self] urls in
+                    guard let self = self else {
+                        completion(ICloudPickFolderResultRecord.make(selected: false))
+                        return
+                    }
+                    guard let url = urls.first else {
+                        onError(self.makeError(
+                            "系统未返回所选目录（常见原因：自签包名与描述文件 App ID 不一致导致 iOS 拒绝目录授权）",
+                            code: 16
+                        ))
+                        return
+                    }
+                    self.ioQueue.async { [weak self] in
+                        guard let self = self else {
+                            DispatchQueue.main.async {
+                                completion(ICloudPickFolderResultRecord.make(selected: false))
+                            }
+                            return
+                        }
+                        self.savePickedFolder(url: url, completion: completion, onError: onError)
+                    }
+                },
+                onCancel: {
+                    completion(ICloudPickFolderResultRecord.make(selected: false))
+                },
+                onMissingPresenter: {
+                    onError(self.makeError("无法获取当前界面以打开 iCloud 目录选择器", code: 3))
+                }
+            )
+        }
+
+        if Thread.isMainThread {
+            start()
+        } else {
+            DispatchQueue.main.async {
+                start()
+            }
+        }
+    }
+
+    func exportBackupFile(
+        localFileUri: String,
+        fileName: String,
+        from presenter: UIViewController? = nil,
+        completion: @escaping (ICloudExportFileResultRecord) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        ioQueue.async { [weak self] in
+            guard let self = self else {
+                DispatchQueue.main.async {
+                    completion(ICloudExportFileResultRecord.make(exported: false))
+                }
+                return
+            }
+
+            let safeName: String
+            do {
+                safeName = try self.validateFileName(fileName)
+            } catch {
+                DispatchQueue.main.async { onError(error) }
+                return
+            }
+
+            guard let sourceURL = self.fileURL(from: localFileUri),
+                  FileManager.default.fileExists(atPath: sourceURL.path) else {
+                DispatchQueue.main.async {
+                    onError(self.makeError("未找到待导出的本地备份文件", code: 5))
+                }
+                return
+            }
+
+            let fm = FileManager.default
+            let stagingDir = fm.temporaryDirectory
+                .appendingPathComponent("bbplayer-icloud-export-\(UUID().uuidString)", isDirectory: true)
+            let stagedURL = stagingDir.appendingPathComponent(safeName)
+
+            do {
+                try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+                try fm.copyItem(at: sourceURL, to: stagedURL)
+            } catch {
+                try? fm.removeItem(at: stagingDir)
+                DispatchQueue.main.async {
+                    onError(self.makeError("准备导出备份文件失败：\(error.localizedDescription)", code: 17))
+                }
+                return
+            }
+
+            let cleanupStaging: () -> Void = {
+                try? FileManager.default.removeItem(at: stagingDir)
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else {
+                    cleanupStaging()
+                    completion(ICloudExportFileResultRecord.make(exported: false))
+                    return
+                }
+
+                let picker = UIDocumentPickerViewController(forExporting: [stagedURL], asCopy: true)
+                picker.allowsMultipleSelection = false
+
+                self.presentDocumentPickerOnMain(
+                    picker: picker,
+                    presenter: presenter,
+                    onPickUrls: { urls in
+                        completion(ICloudExportFileResultRecord.make(
+                            exported: true,
+                            fileName: urls.first?.lastPathComponent ?? safeName
+                        ))
+                    },
+                    onCancel: {
+                        completion(ICloudExportFileResultRecord.make(exported: false))
+                    },
+                    onCleanup: cleanupStaging,
+                    onMissingPresenter: {
+                        onError(self.makeError("无法获取当前界面以打开系统文件导出器", code: 18))
+                    }
+                )
+            }
+        }
+    }
+
+    func importBackupFile(
+        from presenter: UIViewController? = nil,
+        completion: @escaping (ICloudImportFileResultRecord) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        let start = { [weak self] in
+            guard let self = self else {
+                completion(ICloudImportFileResultRecord.make(imported: false))
+                return
+            }
+
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: true)
+            picker.allowsMultipleSelection = false
+
+            self.presentDocumentPickerOnMain(
+                picker: picker,
+                presenter: presenter,
+                onPickUrls: { [weak self] urls in
+                    guard let self = self else {
+                        completion(ICloudImportFileResultRecord.make(imported: false))
+                        return
+                    }
+                    guard let pickedURL = urls.first else {
+                        completion(ICloudImportFileResultRecord.make(imported: false))
+                        return
+                    }
+                    self.ioQueue.async { [weak self] in
+                        guard let self = self else {
+                            DispatchQueue.main.async {
+                                completion(ICloudImportFileResultRecord.make(imported: false))
+                            }
+                            return
+                        }
+                        self.copyImportedBackupToCache(url: pickedURL, completion: completion, onError: onError)
+                    }
+                },
+                onCancel: {
+                    completion(ICloudImportFileResultRecord.make(imported: false))
+                },
+                onMissingPresenter: {
+                    onError(self.makeError("无法获取当前界面以打开系统文件选择器", code: 19))
+                }
+            )
+        }
+
+        if Thread.isMainThread {
+            start()
+        } else {
+            DispatchQueue.main.async {
+                start()
+            }
+        }
+    }
+
+    private func copyImportedBackupToCache(
+        url: URL,
+        completion: @escaping (ICloudImportFileResultRecord) -> Void,
+        onError: @escaping (Error) -> Void
+    ) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let fm = FileManager.default
+        guard let cacheRoot = fm.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            DispatchQueue.main.async {
+                onError(self.makeError("无法访问应用缓存目录", code: 11))
+            }
+            return
+        }
+
+        let rawExt = url.pathExtension.lowercased()
+        let ext = (rawExt == "bbplayer" || rawExt == "zip") ? rawExt : "bbplayer"
+        let cacheURL = cacheRoot.appendingPathComponent("bbplayer-icloud-import-\(UUID().uuidString).\(ext)")
+
+        var coordError: NSError?
+        var innerError: Error?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+            do {
+                if fm.fileExists(atPath: cacheURL.path) {
+                    try fm.removeItem(at: cacheURL)
+                }
+                try fm.copyItem(at: readURL, to: cacheURL)
+            } catch {
+                innerError = error
+            }
+        }
+
+        if (coordError != nil || innerError != nil) && !fm.fileExists(atPath: cacheURL.path) {
+            do {
+                if fm.fileExists(atPath: cacheURL.path) {
+                    try fm.removeItem(at: cacheURL)
+                }
+                try fm.copyItem(at: url, to: cacheURL)
+                coordError = nil
+                innerError = nil
+            } catch {
+                innerError = error
+            }
+        }
+
+        if let error = coordError ?? innerError {
+            DispatchQueue.main.async {
+                onError(self.makeError("读取所选备份文件失败：\(error.localizedDescription)", code: 20))
+            }
+            return
+        }
+
+        let pickedName = url.lastPathComponent
+        DispatchQueue.main.async {
+            completion(ICloudImportFileResultRecord.make(
+                imported: true,
+                localUri: cacheURL.absoluteString,
+                fileName: pickedName.isEmpty ? nil : pickedName
+            ))
         }
     }
 
     func setFolderUri(
         _ rawUri: String,
-        completion: @escaping ([String: Any]) -> Void,
+        completion: @escaping (ICloudPickFolderResultRecord) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         ioQueue.async { [weak self] in
             guard let self = self else {
-                completion(["selected": false])
+                completion(ICloudPickFolderResultRecord.make(selected: false))
                 return
             }
             guard let url = self.fileURL(from: rawUri) else {
@@ -343,7 +1049,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
 
     private func savePickedFolder(
         url: URL,
-        completion: @escaping ([String: Any]) -> Void,
+        completion: @escaping (ICloudPickFolderResultRecord) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         let accessed = url.startAccessingSecurityScopedResource()
@@ -388,12 +1094,12 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
         defaults.set(name, forKey: folderNameKey)
 
         DispatchQueue.main.async {
-            completion([
-                "selected": true,
-                "directoryName": name,
-                "mode": "folder",
-                "available": true
-            ])
+            completion(ICloudPickFolderResultRecord.make(
+                selected: true,
+                directoryName: name,
+                mode: "folder",
+                available: true
+            ))
         }
     }
 
@@ -421,7 +1127,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     }
 
     func listBackups(
-        completion: @escaping ([[String: Any]]) -> Void,
+        completion: @escaping ([ICloudBackupEntryRecord]) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         ioQueue.async { [weak self] in
@@ -454,7 +1160,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
 
             var coordError: NSError?
             var innerError: Error?
-            var entryMap: [String: [String: Any]] = [:]
+            var entryMap: [String: ICloudBackupEntryRecord] = [:]
 
             let coordinator = NSFileCoordinator()
             coordinator.coordinate(readingItemAt: dirURL, options: [], error: &coordError) { readURL in
@@ -492,16 +1198,15 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
 
                         let size = Int64(values?.fileSize ?? 0)
                         let modifiedMs = (values?.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000.0
-                        let record: [String: Any] = [
-                            "name": parsed.name,
-                            "size": size,
-                            "lastModifiedMs": modifiedMs,
-                            "isDownloaded": isDownloaded
-                        ]
+                        let record = ICloudBackupEntryRecord.make(
+                            name: parsed.name,
+                            size: size,
+                            lastModifiedMs: modifiedMs,
+                            isDownloaded: isDownloaded
+                        )
 
                         if let existing = entryMap[parsed.name] {
-                            let existingDownloaded = (existing["isDownloaded"] as? Bool) ?? false
-                            if !existingDownloaded && isDownloaded {
+                            if !existing.isDownloaded && isDownloaded {
                                 entryMap[parsed.name] = record
                             }
                         } else {
@@ -519,14 +1224,10 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             }
 
             let sorted = entryMap.values.sorted { lhs, rhs in
-                let lt = (lhs["lastModifiedMs"] as? Double) ?? 0
-                let rt = (rhs["lastModifiedMs"] as? Double) ?? 0
-                if lt != rt {
-                    return lt > rt
+                if lhs.lastModifiedMs != rhs.lastModifiedMs {
+                    return lhs.lastModifiedMs > rhs.lastModifiedMs
                 }
-                let ln = (lhs["name"] as? String) ?? ""
-                let rn = (rhs["name"] as? String) ?? ""
-                return ln > rn
+                return lhs.name > rhs.name
             }
             completion(sorted)
         }
@@ -535,7 +1236,7 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
     func uploadBackup(
         localFileUri: String,
         fileName: String,
-        completion: @escaping ([String: Any]) -> Void,
+        completion: @escaping (ICloudBackupEntryRecord) -> Void,
         onError: @escaping (Error) -> Void
     ) {
         ioQueue.async { [weak self] in
@@ -609,11 +1310,12 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
                 return
             }
 
-            completion([
-                "name": safeName,
-                "size": Int64(data.count),
-                "lastModifiedMs": modifiedMs
-            ])
+            completion(ICloudBackupEntryRecord.make(
+                name: safeName,
+                size: Int64(data.count),
+                lastModifiedMs: modifiedMs,
+                isDownloaded: true
+            ))
         }
     }
 
@@ -795,59 +1497,6 @@ final class OrpheusICloudBackupManager: NSObject, UIDocumentPickerDelegate, UIAd
             return true
         }
         return status == .current || status == .downloaded
-    }
-
-    // MARK: - UIDocumentPickerDelegate
-
-    private func consumeActivePickCallbacks() -> (([String: Any]) -> Void, (Error) -> Void)? {
-        guard let completion = activePickCompletion, let onError = activePickErrorCompletion else {
-            return nil
-        }
-        activePickToken &+= 1
-        activePickCompletion = nil
-        activePickErrorCompletion = nil
-        return (completion, onError)
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if controller.presentingViewController != nil && !controller.isBeingDismissed {
-            controller.dismiss(animated: true)
-        }
-        guard let (completion, onError) = consumeActivePickCallbacks() else {
-            return
-        }
-        guard let url = urls.first else {
-            completion(["selected": false])
-            return
-        }
-        ioQueue.async { [weak self] in
-            guard let self = self else {
-                DispatchQueue.main.async {
-                    completion(["selected": false])
-                }
-                return
-            }
-            self.savePickedFolder(url: url, completion: completion, onError: onError)
-        }
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        if let (completion, _) = consumeActivePickCallbacks() {
-            completion(["selected": false])
-        }
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        let dismissedToken = activePickToken
-        // iOS 18/26 上可能先触发 dismiss 再异步投递 didPickDocumentsAt，延迟兜底避免误判为取消
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self = self else { return }
-            guard self.activePickToken == dismissedToken,
-                  let (completion, _) = self.consumeActivePickCallbacks() else {
-                return
-            }
-            completion(["selected": false])
-        }
     }
 
     private static func topViewController() -> UIViewController? {

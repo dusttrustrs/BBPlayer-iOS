@@ -1,6 +1,8 @@
 import { exportBackupToDownloads } from '@bbplayer/native'
 import {
 	clearICloudBackupFolder,
+	exportBackupToICloudFiles,
+	importBackupFromICloudFiles,
 	pickICloudBackupFolder,
 	type ICloudBackupEntry,
 	type ICloudBackupStatus,
@@ -54,6 +56,7 @@ import {
 import type { WebDavEntry } from '@/lib/backup/webdav-client'
 import { queryClient } from '@/lib/config/queryClient'
 import { toastAndLogError } from '@/utils/error-handling'
+import log from '@/utils/log'
 import toast from '@/utils/toast'
 
 export default function BackupSettingsPage() {
@@ -76,8 +79,12 @@ export default function BackupSettingsPage() {
 	const [isExporting, setIsExporting] = useState(false)
 	const [isImporting, setIsImporting] = useState(false)
 	const [isPickingICloudFolder, setIsPickingICloudFolder] = useState(false)
+	const [isExportingICloudFile, setIsExportingICloudFile] = useState(false)
+	const [isImportingICloudFile, setIsImportingICloudFile] = useState(false)
 	const isExportingRef = useRef(false)
 	const isImportingRef = useRef(false)
+	const isExportingICloudFileRef = useRef(false)
+	const isImportingICloudFileRef = useRef(false)
 	const isPasswordEditedRef = useRef(false)
 
 	const currentConfig = useCallback(
@@ -128,9 +135,24 @@ export default function BackupSettingsPage() {
 	const handlePickICloudFolder = async () => {
 		if (isPickingICloudFolder) return
 		setIsPickingICloudFolder(true)
+		const backupLog = log.extend('UI.Settings.Backup')
 		try {
+			backupLog.info('开始选择 iCloud 目录', {
+				bundleId: iCloudStatus?.bundleId ?? null,
+				entitlementAppId: iCloudStatus?.entitlementAppId ?? null,
+				folderPickerBlockedReason:
+					iCloudStatus?.folderPickerBlockedReason ?? null,
+			})
 			const result = await pickICloudBackupFolder()
-			if (!result.selected) return
+			backupLog.info('选择 iCloud 目录返回', result)
+			if (!result.selected) {
+				if (iCloudStatus?.folderPickerBlockedReason) {
+					backupLog.warning(
+						`当前签名状态受限（${iCloudStatus.folderPickerBlockedReason}），目录选择器未返回有效目录`,
+					)
+				}
+				return
+			}
 			queryClient.setQueryData<ICloudBackupStatus>(
 				iCloudBackupQueryKeys.status(),
 				(prev) => ({
@@ -139,6 +161,9 @@ export default function BackupSettingsPage() {
 					directoryName:
 						result.directoryName ?? prev?.directoryName ?? 'iCloud 目录',
 					hasUbiquityContainer: prev?.hasUbiquityContainer ?? false,
+					bundleId: prev?.bundleId ?? null,
+					entitlementAppId: prev?.entitlementAppId ?? null,
+					folderPickerBlockedReason: prev?.folderPickerBlockedReason ?? null,
 				}),
 			)
 			const statusRes = await refetchICloudStatus()
@@ -158,6 +183,55 @@ export default function BackupSettingsPage() {
 			toastAndLogError('选择 iCloud 目录失败', error, 'UI.Settings.Backup')
 		} finally {
 			setIsPickingICloudFolder(false)
+		}
+	}
+
+	const handleExportBackupToICloudFiles = async () => {
+		if (isExportingICloudFileRef.current) return
+		isExportingICloudFileRef.current = true
+		setIsExportingICloudFile(true)
+		try {
+			const uri = await createBackup()
+			const timestamp = new Date()
+				.toISOString()
+				.replaceAll(':', '-')
+				.replace('.', '-')
+			const fileName = `backup-${timestamp}.bbplayer`
+			const result = await exportBackupToICloudFiles(uri, fileName)
+			if (result.exported) {
+				toast.success('备份已保存到 iCloud 云盘')
+			}
+		} catch (error) {
+			toastAndLogError('保存到 iCloud 云盘失败', error, 'UI.Settings.Backup')
+		} finally {
+			setIsExportingICloudFile(false)
+			isExportingICloudFileRef.current = false
+		}
+	}
+
+	const handleImportBackupFromICloudFiles = async () => {
+		if (!isBBPlayerLoggedIn || isImportingICloudFileRef.current) return
+		isImportingICloudFileRef.current = true
+		setIsImportingICloudFile(true)
+		let tempUri: string | null = null
+		try {
+			const result = await importBackupFromICloudFiles()
+			if (!result.imported || !result.localUri) return
+			tempUri = result.localUri
+			const summary = await restoreBackup(result.localUri)
+			showRestartPrompt(summary)
+		} catch (error) {
+			toastAndLogError('从 iCloud 云盘恢复失败', error, 'UI.Settings.Backup')
+		} finally {
+			if (tempUri) {
+				try {
+					new File(tempUri).delete()
+				} catch {
+					// ignore temp file cleanup errors
+				}
+			}
+			setIsImportingICloudFile(false)
+			isImportingICloudFileRef.current = false
 		}
 	}
 
@@ -412,6 +486,39 @@ export default function BackupSettingsPage() {
 												: '请选择「iCloud 云盘」中的一个文件夹（如 BBPlayer），选择一次后即可一键备份与跨设备恢复'}
 										</Text>
 									</View>
+									{iCloudStatus?.folderPickerBlockedReason && (
+										<View
+											style={[
+												styles.iCloudWarningBox,
+												{ backgroundColor: colors.errorContainer },
+											]}
+										>
+											<Text
+												variant='labelMedium'
+												style={[
+													styles.iCloudWarningTitle,
+													{ color: colors.onErrorContainer },
+												]}
+											>
+												{iCloudStatus.folderPickerBlockedReason ===
+												'bundle_id_mismatch'
+													? '检测到自签包名与描述文件 App ID 不一致'
+													: '检测到当前安装包缺少匹配的 App ID 权限'}
+											</Text>
+											<Text
+												variant='bodySmall'
+												style={[
+													styles.iCloudWarningText,
+													{ color: colors.onErrorContainer },
+												]}
+											>
+												{iCloudStatus.folderPickerBlockedReason ===
+												'bundle_id_mismatch'
+													? `当前包名（${iCloudStatus.bundleId ?? '未知'}）与描述文件 App ID（${iCloudStatus.entitlementAppId ?? '未知'}）不一致，iOS 会拒绝目录授权（导致点击右上角“打开/选择”无响应）。如需绑定目录自动同步，请在重签时将 Bundle ID 改为 ${iCloudStatus.entitlementAppId ?? '描述文件 App ID'}；也可直接使用下方按钮免重签备份与恢复。`
+													: '当前安装包未携带与包名匹配的 App ID 权限，iOS 可能会拦截目录绑定（导致点击右上角“打开/选择”无响应）。建议更新到最新版安装包，或直接使用下方按钮保存到 / 从 iCloud 云盘恢复。'}
+											</Text>
+										</View>
+									)}
 									<Button
 										mode='contained-tonal'
 										icon='folder-plus-outline'
@@ -421,6 +528,45 @@ export default function BackupSettingsPage() {
 									>
 										选择 iCloud 文件夹
 									</Button>
+									<View style={styles.buttonRow}>
+										<Button
+											mode='outlined'
+											icon='cloud-upload-outline'
+											compact
+											loading={isExportingICloudFile}
+											disabled={isExportingICloudFile || isImportingICloudFile}
+											onPress={() => void handleExportBackupToICloudFiles()}
+											style={styles.directICloudButton}
+										>
+											保存到 iCloud 云盘
+										</Button>
+										<Button
+											mode='outlined'
+											icon='cloud-download-outline'
+											compact
+											loading={isImportingICloudFile}
+											disabled={
+												isExportingICloudFile ||
+												isImportingICloudFile ||
+												!isBBPlayerLoggedIn
+											}
+											onPress={() => void handleImportBackupFromICloudFiles()}
+											style={styles.directICloudButton}
+										>
+											从 iCloud 云盘恢复
+										</Button>
+									</View>
+									{!isBBPlayerLoggedIn && (
+										<Text
+											variant='bodySmall'
+											style={[
+												styles.iCloudWarningText,
+												{ color: colors.onSurfaceVariant },
+											]}
+										>
+											从 iCloud 云盘恢复前需先登录 BBPlayer 账号。
+										</Text>
+									)}
 								</>
 							)}
 						</View>
@@ -798,6 +944,20 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 8,
+	},
+	iCloudWarningBox: {
+		borderRadius: 10,
+		padding: 10,
+		gap: 4,
+	},
+	iCloudWarningTitle: {
+		fontWeight: '600',
+	},
+	iCloudWarningText: {
+		lineHeight: 18,
+	},
+	directICloudButton: {
+		flex: 1,
 	},
 	iCloudItemActions: {
 		flexDirection: 'row',
