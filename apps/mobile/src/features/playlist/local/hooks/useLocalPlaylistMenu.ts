@@ -1,6 +1,5 @@
 import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { Icon } from '@expo/ui'
-import * as Clipboard from 'expo-clipboard'
 import { useRouter } from 'expo-router'
 import { useCallback } from 'react'
 
@@ -34,11 +33,6 @@ const INFO_ICON = Icon.select({
 	android: import('@expo/material-symbols/description.xml'),
 })
 
-const ARTIST_ICON = Icon.select({
-	ios: 'person.crop.circle',
-	android: import('@expo/material-symbols/person.xml'),
-})
-
 const DOWNLOAD_ICON = Icon.select({
 	ios: 'arrow.down.circle',
 	android: import('@expo/material-symbols/download.xml'),
@@ -47,11 +41,6 @@ const DOWNLOAD_ICON = Icon.select({
 const REMOVE_CACHE_ICON = Icon.select({
 	ios: 'trash',
 	android: import('@expo/material-symbols/delete_sweep.xml'),
-})
-
-const LINK_ICON = Icon.select({
-	ios: 'link',
-	android: import('@expo/material-symbols/link.xml'),
 })
 
 const EDIT_ICON = Icon.select({
@@ -198,36 +187,13 @@ export function useLocalPlaylistMenu({
 						}
 					},
 				},
-				{
-					title: '查看 up 主作品',
-					leadingIcon: ARTIST_ICON,
-					onPress: () => {
-						if (!item.artist?.remoteId) {
-							return
-						}
-						router.navigate({
-							pathname: '/playlist/remote/uploader/[mid]',
-							params: { mid: item.artist?.remoteId },
-						})
-					},
-				},
 			)
 		}
-		menuItems.push(
-			{
-				title: '复制封面链接',
-				leadingIcon: LINK_ICON,
-				onPress: () => {
-					void Clipboard.setStringAsync(item.coverUrl ?? '')
-					toast.success('已复制到剪贴板')
-				},
-			},
-			{
-				title: '编辑信息',
-				leadingIcon: EDIT_ICON,
-				onPress: () => openEditTrackModal(item),
-			},
-		)
+		menuItems.push({
+			title: '编辑信息',
+			leadingIcon: EDIT_ICON,
+			onPress: () => openEditTrackModal(item),
+		})
 		if (playlist?.type === 'local' && !isReadOnly) {
 			menuItems.push({
 				title: '删除歌曲',

@@ -16,6 +16,7 @@ import {
 	PlaybackStatusAction,
 	PlayerDownloadButton,
 	PlayerModeSwitch,
+	QuickPlaylistBarRow,
 	SharedTrackActions,
 	ShareSongAction,
 	type PlayerMenuContentProps,
@@ -26,7 +27,7 @@ export function PodcastFunctionalMenu({ onAction }: PlayerMenuContentProps) {
 	const router = useRouter()
 	return (
 		<>
-			<HighFreqRow style={{ paddingBottom: 12 }}>
+			<HighFreqRow style={{ paddingBottom: 8 }}>
 				<PlayerDownloadButton onAction={onAction} />
 				{currentTrack?.source === 'bilibili' && (
 					<HighFreqButton
@@ -43,6 +44,7 @@ export function PodcastFunctionalMenu({ onAction }: PlayerMenuContentProps) {
 					/>
 				)}
 			</HighFreqRow>
+			<QuickPlaylistBarRow onAction={onAction} />
 			<PlayerModeSwitch onAction={onAction} />
 			<PodcastPlaybackSettings />
 			<PlaybackStatusAction onAction={onAction} />

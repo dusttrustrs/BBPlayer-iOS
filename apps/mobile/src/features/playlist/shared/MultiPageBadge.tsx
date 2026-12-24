@@ -1,6 +1,7 @@
 import Color from 'color'
 import { memo, useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Text, useTheme } from 'react-native-paper'
 import Animated, {
 	useAnimatedStyle,
@@ -14,12 +15,14 @@ interface MultiPageBadgeProps {
 	count?: number
 	expanded?: boolean
 	showChevron?: boolean
+	onPress?: () => void
 }
 
 export const MultiPageBadge = memo(function MultiPageBadge({
 	count,
 	expanded = false,
 	showChevron = true,
+	onPress,
 }: MultiPageBadgeProps) {
 	const { colors } = useTheme()
 	const rotation = useSharedValue(expanded ? 180 : 0)
@@ -32,21 +35,21 @@ export const MultiPageBadge = memo(function MultiPageBadge({
 		transform: [{ rotate: `${rotation.value}deg` }],
 	}))
 
-	return (
-		<View
-			style={[
-				styles.badge,
-				{
-					backgroundColor: expanded
-						? colors.primaryContainer
-						: Color(colors.primary).alpha(0.14).rgb().string(),
-					borderColor: Color(colors.primary)
-						.alpha(expanded ? 0.5 : 0.28)
-						.rgb()
-						.string(),
-				},
-			]}
-		>
+	const badgeStyle = [
+		styles.badge,
+		{
+			backgroundColor: expanded
+				? colors.primaryContainer
+				: Color(colors.primary).alpha(0.14).rgb().string(),
+			borderColor: Color(colors.primary)
+				.alpha(expanded ? 0.5 : 0.28)
+				.rgb()
+				.string(),
+		},
+	]
+
+	const content = (
+		<>
 			<Text
 				style={[
 					styles.label,
@@ -66,8 +69,25 @@ export const MultiPageBadge = memo(function MultiPageBadge({
 					/>
 				</Animated.View>
 			)}
-		</View>
+		</>
 	)
+
+	if (onPress) {
+		return (
+			<Touchable
+				onPress={onPress}
+				hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+				accessibilityRole='button'
+				accessibilityLabel={expanded ? '收起分P' : '展开分P'}
+				androidRipple={{}}
+				style={badgeStyle}
+			>
+				{content}
+			</Touchable>
+		)
+	}
+
+	return <View style={badgeStyle}>{content}</View>
 })
 
 const styles = StyleSheet.create({

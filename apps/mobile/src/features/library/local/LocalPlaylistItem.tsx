@@ -104,6 +104,19 @@ const LocalPlaylistItem = memo(
 											color='#ffffff'
 										/>
 									</View>
+								) : item.isToView && !item.coverUrl ? (
+									<View
+										style={[
+											styles.toViewCover,
+											{ backgroundColor: colors.primary },
+										]}
+									>
+										<Icon
+											source='timer-outline'
+											size={26}
+											color={colors.onPrimary}
+										/>
+									</View>
 								) : (
 									<CoverWithPlaceHolder
 										id={item.id}
@@ -197,6 +210,13 @@ const styles = StyleSheet.create({
 		height: LIST_ITEM_COVER_SIZE,
 		borderRadius: 10,
 		backgroundColor: '#fb7299',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	toViewCover: {
+		width: LIST_ITEM_COVER_SIZE,
+		height: LIST_ITEM_COVER_SIZE,
+		borderRadius: 10,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},

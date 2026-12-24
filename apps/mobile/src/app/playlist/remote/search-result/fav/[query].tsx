@@ -19,6 +19,7 @@ import {
 	type SearchResultHeaderHandle,
 } from '@/features/playlist/remote/search-result/components/SearchResultHeader'
 import { useSearchInteractions } from '@/features/playlist/remote/search-result/hooks/useSearchInteractions'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import { PlaylistTrackListSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import SearchSuggestions from '@/features/search/SearchSuggestions'
 import {
@@ -33,6 +34,7 @@ import { bv2av } from '@/lib/api/bilibili/utils'
 import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
 import type { BilibiliFavoriteListContent } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
+import toast from '@/utils/toast'
 
 const mapApiItemToTrack = (
 	apiItem: BilibiliFavoriteListContent,
@@ -71,8 +73,14 @@ export default function SearchResultsPage() {
 	const { query } = useLocalSearchParams<{ query: string }>()
 	const router = useRouter()
 
-	const { selected, selectMode, toggle, enterSelectMode, exitSelectMode } =
-		useTrackSelection()
+	const {
+		selected,
+		selectMode,
+		toggle,
+		enterSelectMode,
+		exitSelectMode,
+		setSelected,
+	} = useTrackSelection()
 	const selection = useMemo(
 		() => ({
 			active: selectMode,
@@ -171,6 +179,40 @@ export default function SearchResultsPage() {
 		})
 	}, [openModal, selected, tracks])
 
+	const handleSelectAll = useCallback(() => {
+		setSelected(new Set(tracks.map((t) => t.id)))
+	}, [setSelected, tracks])
+
+	const handleBatchDownload = useCallback(() => {
+		const selectedTracks = tracks.filter((t) => selected.has(t.id))
+		if (selectedTracks.length === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		void batchDownloadTracks(selectedTracks, {
+			syncRemoteToLocal: true,
+			scope: 'UI.Search',
+		}).then((count) => {
+			if (count > 0) exitSelectMode()
+		})
+	}, [exitSelectMode, selected, tracks])
+
+	const handleBatchAddToFav = useCallback(() => {
+		const bvids = Array.from(
+			new Set(
+				tracks
+					.filter((t) => selected.has(t.id))
+					.map((t) => t.bilibiliMetadata.bvid)
+					.filter(Boolean),
+			),
+		)
+		if (bvids.length === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		openModal('AddVideoToBilibiliFavorite', { bvids })
+	}, [openModal, selected, tracks])
+
 	if (isPendingSearchData || !isListReady) {
 		return <PlaylistTrackListSkeleton animate={isListReady} />
 	}
@@ -192,6 +234,9 @@ export default function SearchResultsPage() {
 				onSubmitSearch={handleSubmitSearch}
 				onSearchStateChange={setSearchOverlayState}
 				onBatchAdd={handleBatchAdd}
+				onSelectAll={handleSelectAll}
+				onBatchDownload={handleBatchDownload}
+				onBatchAddToFav={handleBatchAddToFav}
 				placeholder='搜索收藏夹内视频'
 			/>
 

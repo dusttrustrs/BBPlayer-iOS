@@ -56,6 +56,7 @@ import {
 	sortTracks,
 } from '@/features/playlist/local/sort'
 import { useMultiPageResume } from '@/features/playlist/resume/useMultiPageResume'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import {
 	buildLocalDisplayRows,
 	buildSubPartTracks,
@@ -887,23 +888,26 @@ function LocalPlaylistContent({
 		}
 	}
 
-	const invertSelectedTracks = async () => {
+	const batchDownloadSelectedTracks = async () => {
+		if (selected.size === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
 		setIsResolvingSelection(true)
 		try {
-			const tracks = await getSelectionScopeTracks()
-			if (!tracks) {
-				setIsResolvingSelection(false)
+			const tracksResult = await playlistService.getPlaylistTracks(Number(id))
+			if (tracksResult.isErr()) {
+				toastAndLogError('获取播放列表歌曲失败', tracksResult.error, SCOPE)
 				return
 			}
-			setSelected(
-				new Set(
-					tracks
-						.filter((track) => !selected.has(track.id))
-						.map((track) => track.id),
-				),
+			const selectedTracks = tracksResult.value.filter((track) =>
+				selected.has(track.id),
 			)
-			setIsResolvingSelection(false)
-		} catch {
+			const count = await batchDownloadTracks(selectedTracks, { scope: SCOPE })
+			if (count > 0) {
+				exitSelectMode()
+			}
+		} finally {
 			setIsResolvingSelection(false)
 		}
 	}
@@ -1369,14 +1373,16 @@ function LocalPlaylistContent({
 				{selectMode ? (
 					<>
 						<Appbar.Action
-							icon='select-all'
+							icon='checkbox-multiple-marked-outline'
+							accessibilityLabel='全选'
 							disabled={isResolvingSelection}
 							onPress={() => void selectAllTracks()}
 						/>
 						<Appbar.Action
-							icon='select-compare'
+							icon='download-outline'
+							accessibilityLabel='批量下载'
 							disabled={isResolvingSelection}
-							onPress={() => void invertSelectedTracks()}
+							onPress={() => void batchDownloadSelectedTracks()}
 						/>
 						{playlistMetadata.type === 'local' &&
 							!isSharedSubscriber &&
