@@ -11,12 +11,24 @@ export function useScreenTransitionReady() {
 		() => Platform.OS === 'web' || navigation.getState().index === 0,
 	)
 
-	// 在页面顶层调用：即使数据还在加载，也不能错过原生 onAppear。
 	useLayoutEffect(() => {
 		if (ready) return
-		return navigation.addListener('transitionEnd', ({ data }) => {
-			if (!data.closing && navigation.isFocused()) setReady(true)
+		let settled = false
+		const markReady = () => {
+			if (settled) return
+			settled = true
+			clearTimeout(timeoutId)
+			setReady(true)
+		}
+		const timeoutId = setTimeout(markReady, 220)
+		const unsubscribe = navigation.addListener('transitionEnd', ({ data }) => {
+			if (!data.closing && navigation.isFocused()) markReady()
 		})
+		return () => {
+			settled = true
+			clearTimeout(timeoutId)
+			unsubscribe()
+		}
 	}, [navigation, ready])
 
 	return ready

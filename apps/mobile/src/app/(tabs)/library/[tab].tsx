@@ -3,7 +3,7 @@ import { useValue } from '@legendapp/state/react'
 import Icon from '@react-native-vector-icons/material-design-icons'
 import { useObserve } from 'expo-observe'
 import { useIsFocused, useLocalSearchParams, useSegments } from 'expo-router'
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useState, useTransition } from 'react'
 import { AppState, Platform, StyleSheet, View } from 'react-native'
 import { Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -130,6 +130,23 @@ function LibraryContent() {
 		})
 	}, [libraryTabShortcutEnabled, startTransition])
 
+	const renderTabBar = useCallback(
+		(props: Parameters<typeof TabBar>[0]) => (
+			<TabBar
+				style={{
+					backgroundColor: 'transparent',
+					marginBottom: 8,
+					marginTop: 8,
+				}}
+				indicatorStyle={{ backgroundColor: colors.onSecondaryContainer }}
+				activeColor={colors.onSecondaryContainer}
+				inactiveColor={colors.onSurface}
+				{...props}
+			/>
+		),
+		[colors.onSecondaryContainer, colors.onSurface],
+	)
+
 	return (
 		<View style={[styles.container, { backgroundColor: colors.background }]}>
 			<TabCustomBackground
@@ -163,21 +180,11 @@ function LibraryContent() {
 				<TabView
 					style={[styles.tabView, { backgroundColor: 'transparent' }]}
 					swipeEnabled={!isDraggingPlaylist}
+					lazy
+					lazyPreloadDistance={1}
 					navigationState={{ index, routes }}
 					renderScene={renderScene}
-					renderTabBar={(props) => (
-						<TabBar
-							style={{
-								backgroundColor: 'transparent',
-								marginBottom: 8,
-								marginTop: 8,
-							}}
-							indicatorStyle={{ backgroundColor: colors.onSecondaryContainer }}
-							activeColor={colors.onSecondaryContainer}
-							inactiveColor={colors.onSurface}
-							{...props}
-						/>
-					)}
+					renderTabBar={renderTabBar}
 					onIndexChange={(i) => {
 						startTransition(() => {
 							setIndex(i)

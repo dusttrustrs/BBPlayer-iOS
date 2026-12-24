@@ -36,6 +36,7 @@ interface Settings {
 	openPlayerOnTrackPress?: boolean
 	enableSystemMediaControl?: boolean
 	clearQueueKeepPlaying?: boolean
+	enableQueueGrouping?: boolean
 	rotatePlayerCover?: boolean
 	spectrumVisualizerStyle?: 'native' | 'wave'
 	playlistOrder?: number[]

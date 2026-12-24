@@ -1,5 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
+import {
+	useCallback,
+	useDeferredValue,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native'
 import { Text, useTheme } from 'react-native-paper'
 
@@ -23,6 +30,7 @@ import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionRead
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { bv2av } from '@/lib/api/bilibili/utils'
+import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
 import type { BilibiliFavoriteListContent } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 
@@ -52,6 +60,7 @@ const mapApiItemToTrack = (
 			cid: null,
 			isMultiPage: false,
 			videoIsValid: apiItem.attr === 0,
+			pageCount: apiItem.page,
 		},
 	}
 }
@@ -113,6 +122,16 @@ export default function SearchResultsPage() {
 				.map(mapApiItemToTrack) ?? [],
 		[searchData],
 	)
+
+	useEffect(() => {
+		const entries =
+			searchData?.pages
+				.flatMap((page) => page.medias ?? [])
+				.map((item) => ({ bvid: item.bvid, count: item.page })) ?? []
+		if (entries.length > 0) {
+			recordMultiPageCountsBatch(entries)
+		}
+	}, [searchData])
 
 	const { trackMenuItems, playTrack } = useSearchInteractions()
 

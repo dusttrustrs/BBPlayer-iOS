@@ -10,7 +10,7 @@ import {
 import Color from 'color'
 import type { RefObject } from 'react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Dimensions, StyleSheet, View } from 'react-native'
+import { Alert, Dimensions, Pressable, StyleSheet, View } from 'react-native'
 import {
 	GestureDetector,
 	GestureHandlerRootView,
@@ -18,9 +18,16 @@ import {
 	useCompetingGestures,
 	usePanGesture,
 } from 'react-native-gesture-handler'
-import { Icon as PaperIcon, Text, useTheme } from 'react-native-paper'
+import {
+	Icon as PaperIcon,
+	Text,
+	TextInput,
+	useTheme,
+} from 'react-native-paper'
 import Animated, {
 	Easing,
+	FadeInDown,
+	FadeOutUp,
 	cancelAnimation,
 	useAnimatedStyle,
 	useSharedValue,
@@ -28,6 +35,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import Button from '@/components/common/Button'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import {
@@ -37,6 +45,10 @@ import {
 	useBiliMusicReorder,
 } from '@/components/common/ReorderableListAnimation'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
+import {
+	EASING_EMPHASIZED_ACCEL,
+	EASING_EMPHASIZED_DECEL,
+} from '@/constants/motion'
 import useCurrentTrackIdHook from '@/hooks/player/useCurrentTrackId'
 import { useIsCurrentTrack } from '@/hooks/player/useIsCurrentTrack'
 import { useShuffleMode } from '@/hooks/queries/orpheus'
@@ -50,6 +62,7 @@ import { clearPlaybackQueue } from '@/lib/player/playbackSession'
 import { analyticsService } from '@/lib/services/analyticsService'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
+import toast from '@/utils/toast'
 
 const CLEAR_QUEUE_ICON = Icon.select({
 	ios: 'trash',
@@ -74,6 +87,21 @@ const MULTI_SELECT_ICON = Icon.select({
 const ROW_HEIGHT = 64
 const { width: SCREEN_WIDTH } = Dimensions.get('window')
 const TRIGGER_THRESHOLD = 68
+
+interface QueueGroupMeta {
+	groupId: string
+	groupTitle: string
+	isMultiPageGroup: boolean
+	memberIndex: number
+	memberCount: number
+	isFirstInRun: boolean
+	isLastInRun: boolean
+}
+
+type GroupEditorState =
+	| { mode: 'create'; indices: number[] }
+	| { mode: 'rename'; groupId: string }
+	| null
 
 type OrpheusWithBatchRemove = typeof Orpheus & {
 	removeTracks?: (indices: number[]) => Promise<void>
@@ -105,6 +133,9 @@ const TrackItem = memo(
 		isSelected,
 		onToggleSelect,
 		onTriggerSelect,
+		groupMeta,
+		enableQueueGrouping,
+		onPressGroupBadge,
 	}: {
 		track: OrpheusTrack
 		onSwitchTrack: (index: number) => void
@@ -118,6 +149,9 @@ const TrackItem = memo(
 		isSelected: boolean
 		onToggleSelect: (index: number) => void
 		onTriggerSelect: (index: number) => void
+		groupMeta?: QueueGroupMeta
+		enableQueueGrouping: boolean
+		onPressGroupBadge: (meta: QueueGroupMeta) => void
 	}) => {
 		const colors = useTheme().colors
 		const isCurrentTrack = useIsCurrentTrack(track.id)
@@ -532,20 +566,45 @@ const TrackItem = memo(
 									height: ROW_HEIGHT,
 									backgroundColor: isSelected
 										? (colors.primaryContainer ?? colors.elevation.level3)
-										: isCurrentTrack
-											? colors.elevation.level5
-											: colors.elevation.level1,
+										: groupMeta && enableQueueGrouping
+											? Color(colors.primaryContainer)
+													.alpha(isCurrentTrack ? 0.34 : 0.16)
+													.rgb()
+													.string()
+											: isCurrentTrack
+												? colors.elevation.level5
+												: colors.elevation.level1,
 								},
 								rForegroundStyle,
 							]}
 						>
+							{groupMeta && enableQueueGrouping && (
+								<View
+									pointerEvents='none'
+									style={[
+										styles.groupRail,
+										{
+											backgroundColor: Color(colors.primary)
+												.alpha(0.75)
+												.rgb()
+												.string(),
+											borderTopLeftRadius: groupMeta.isFirstInRun ? 2 : 0,
+											borderTopRightRadius: groupMeta.isFirstInRun ? 2 : 0,
+											borderBottomLeftRadius: groupMeta.isLastInRun ? 2 : 0,
+											borderBottomRightRadius: groupMeta.isLastInRun ? 2 : 0,
+											top: groupMeta.isFirstInRun ? 6 : 0,
+											bottom: groupMeta.isLastInRun ? 6 : 0,
+										},
+									]}
+								/>
+							)}
 							<View
 								style={{
 									flex: 1,
 									height: ROW_HEIGHT,
 									flexDirection: 'row',
 									alignItems: 'center',
-									paddingLeft: 14,
+									paddingLeft: groupMeta && enableQueueGrouping ? 18 : 14,
 									paddingRight: selectMode && canReorder ? 6 : 14,
 								}}
 							>
@@ -581,6 +640,13 @@ const TrackItem = memo(
 												flex: 1,
 												flexDirection: 'column',
 												justifyContent: 'center',
+												paddingRight:
+													groupMeta &&
+													enableQueueGrouping &&
+													groupMeta.isFirstInRun &&
+													!selectMode
+														? 8
+														: 0,
 											}}
 										>
 											<Text
@@ -595,19 +661,86 @@ const TrackItem = memo(
 											>
 												{track.title}
 											</Text>
-											<Text
-												variant='bodySmall'
-												numberOfLines={1}
-												style={{
-													color: colors.onSurfaceVariant,
-													marginTop: 2,
-												}}
-											>
-												{track.artist ?? '未知作者'}
-											</Text>
+											<View style={styles.artistRow}>
+												<Text
+													variant='bodySmall'
+													numberOfLines={1}
+													style={{
+														color: colors.onSurfaceVariant,
+														flexShrink: 1,
+													}}
+												>
+													{track.artist ?? '未知作者'}
+												</Text>
+												{groupMeta &&
+													enableQueueGrouping &&
+													!groupMeta.isFirstInRun && (
+														<View
+															style={[
+																styles.memberIndexPill,
+																{
+																	backgroundColor: Color(colors.primary)
+																		.alpha(0.14)
+																		.rgb()
+																		.string(),
+																},
+															]}
+														>
+															<Text
+																style={[
+																	styles.memberIndexPillText,
+																	{ color: colors.primary },
+																]}
+															>
+																{groupMeta.memberIndex}/{groupMeta.memberCount}
+															</Text>
+														</View>
+													)}
+											</View>
 										</View>
 									</View>
 								</Touchable>
+								{groupMeta &&
+									enableQueueGrouping &&
+									groupMeta.isFirstInRun &&
+									!selectMode && (
+										<Pressable
+											onPress={() => onPressGroupBadge(groupMeta)}
+											hitSlop={6}
+											style={({ pressed }) => [
+												styles.groupBadgePill,
+												{
+													backgroundColor: colors.secondaryContainer,
+													borderColor: Color(colors.primary)
+														.alpha(0.32)
+														.rgb()
+														.string(),
+													opacity: pressed ? 0.72 : 1,
+												},
+											]}
+										>
+											<PaperIcon
+												source={
+													groupMeta.isMultiPageGroup
+														? 'layers-outline'
+														: 'link-variant'
+												}
+												size={12}
+												color={colors.onSecondaryContainer}
+											/>
+											<Text
+												numberOfLines={1}
+												style={[
+													styles.groupBadgeText,
+													{ color: colors.onSecondaryContainer },
+												]}
+											>
+												{groupMeta.isMultiPageGroup
+													? `分P组 · ${groupMeta.memberCount}首`
+													: `${groupMeta.groupTitle} · ${groupMeta.memberCount}首`}
+											</Text>
+										</Pressable>
+									)}
 								{selectMode && canReorder && (
 									<GestureDetector gesture={handleDragPan}>
 										<View style={styles.dragHandle}>
@@ -649,11 +782,16 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	const clearQueueKeepPlaying = useAppStore(
 		(state) => state.settings.clearQueueKeepPlaying ?? false,
 	)
+	const enableQueueGrouping = useAppStore(
+		(state) => state.settings.enableQueueGrouping ?? true,
+	)
 
 	const [selectMode, setSelectMode] = useState(false)
 	const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
 		() => new Set(),
 	)
+	const [groupEditor, setGroupEditor] = useState<GroupEditorState>(null)
+	const [groupNameInput, setGroupNameInput] = useState('')
 
 	const toggleSelectIndex = useCallback((idx: number) => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
@@ -681,6 +819,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	const exitSelectMode = useCallback(() => {
 		setSelectMode(false)
 		setSelectedIndices(new Set())
+		setGroupEditor(null)
+		setGroupNameInput('')
 	}, [])
 
 	const currentTrackId = useCurrentTrackIdHook()
@@ -694,6 +834,179 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	useEffect(() => {
 		queueRef.current = queue
 	}, [queue])
+
+	const { groupMetaMap, hasAnyGroup, groupMetaVersion } = useMemo(() => {
+		const counts = new Map<string, number>()
+		for (const track of queue) {
+			const gid = track.groupId
+			if (gid) {
+				counts.set(gid, (counts.get(gid) ?? 0) + 1)
+			}
+		}
+		const seenPerGroup = new Map<string, number>()
+		const map = new Map<number, QueueGroupMeta>()
+		const versionParts: string[] = []
+		let anyGroup = false
+
+		for (let i = 0; i < queue.length; i++) {
+			const track = queue[i]
+			const gid = track.groupId
+			if (!gid) continue
+			const total = counts.get(gid) ?? 0
+			if (total < 2) continue
+			anyGroup = true
+			const memberIndex = (seenPerGroup.get(gid) ?? 0) + 1
+			seenPerGroup.set(gid, memberIndex)
+			const prevGid = i > 0 ? queue[i - 1]?.groupId : undefined
+			const nextGid = i < queue.length - 1 ? queue[i + 1]?.groupId : undefined
+			const isMultiPageGroup = gid.startsWith('bvid::')
+			const groupTitle =
+				track.groupTitle?.trim() ||
+				(isMultiPageGroup ? '分P合集' : '自定义分组')
+			map.set(i, {
+				groupId: gid,
+				groupTitle,
+				isMultiPageGroup,
+				memberIndex,
+				memberCount: total,
+				isFirstInRun: prevGid !== gid,
+				isLastInRun: nextGid !== gid,
+			})
+			if (prevGid !== gid) {
+				versionParts.push(`${i}:${gid}:${groupTitle}:${total}`)
+			}
+		}
+
+		return {
+			groupMetaMap: map,
+			hasAnyGroup: anyGroup,
+			groupMetaVersion: versionParts.join('|'),
+		}
+	}, [queue])
+
+	const hasSelectedGroupedTrack = useMemo(() => {
+		for (const idx of selectedIndices) {
+			if (queue[idx]?.groupId) return true
+		}
+		return false
+	}, [selectedIndices, queue])
+
+	const openCreateGroupEditor = useCallback(() => {
+		if (selectedIndices.size < 2) return
+		const sorted = Array.from(selectedIndices).sort((a, b) => a - b)
+		setGroupNameInput('')
+		setGroupEditor({ mode: 'create', indices: sorted })
+	}, [selectedIndices])
+
+	const handleConfirmGroupEditor = useCallback(async () => {
+		if (!groupEditor) return
+		const trimmed = groupNameInput.trim()
+		setClearing(true)
+		try {
+			if (groupEditor.mode === 'create') {
+				if (typeof Orpheus.groupQueueTracks !== 'function') {
+					toast.error('当前版本暂不支持队列分组')
+					return
+				}
+				const gid = await Orpheus.groupQueueTracks(
+					groupEditor.indices,
+					trimmed || undefined,
+				)
+				await usePlayerQueueStore.getState().sync()
+				if (gid) {
+					void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+					toast.success(
+						trimmed
+							? `已绑定分组「${trimmed}」`
+							: `已将 ${groupEditor.indices.length} 首歌曲绑定为分组`,
+					)
+				}
+				exitSelectMode()
+			} else {
+				if (typeof Orpheus.renameQueueGroup !== 'function') {
+					toast.error('当前版本暂不支持重命名分组')
+					return
+				}
+				if (!trimmed) {
+					toast.info('请输入新的分组名称')
+					return
+				}
+				await Orpheus.renameQueueGroup(groupEditor.groupId, trimmed)
+				await usePlayerQueueStore.getState().sync()
+				void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+				toast.success('已更新分组名称')
+				setGroupEditor(null)
+				setGroupNameInput('')
+			}
+		} catch (e) {
+			toastAndLogError(
+				groupEditor.mode === 'create' ? '绑定分组失败' : '重命名分组失败',
+				e,
+				'Player.Queue',
+			)
+		} finally {
+			setClearing(false)
+		}
+	}, [groupEditor, groupNameInput, exitSelectMode])
+
+	const handleUngroupSelected = useCallback(async () => {
+		if (selectedIndices.size === 0) return
+		if (typeof Orpheus.ungroupQueueIndices !== 'function') {
+			toast.error('当前版本暂不支持移出分组')
+			return
+		}
+		setClearing(true)
+		try {
+			const sorted = Array.from(selectedIndices).sort((a, b) => a - b)
+			await Orpheus.ungroupQueueIndices(sorted)
+			await usePlayerQueueStore.getState().sync()
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+			toast.success('已移出分组')
+			exitSelectMode()
+		} catch (e) {
+			toastAndLogError('移出分组失败', e, 'Player.Queue')
+		} finally {
+			setClearing(false)
+		}
+	}, [selectedIndices, exitSelectMode])
+
+	const handlePressGroupBadge = useCallback((meta: QueueGroupMeta) => {
+		useModalStore.getState().close('Alert')
+		Alert.alert(
+			meta.isMultiPageGroup ? '分P曲目分组' : `分组「${meta.groupTitle}」`,
+			`包含 ${meta.memberCount} 首曲目，开启「播放队列分组捆绑」后随机播放不会被拆散。`,
+			[
+				{ text: '取消', style: 'cancel' },
+				{
+					text: '重命名分组',
+					onPress: () => {
+						setGroupNameInput(meta.groupTitle)
+						setGroupEditor({ mode: 'rename', groupId: meta.groupId })
+					},
+				},
+				{
+					text: '解散该分组',
+					style: 'destructive',
+					onPress: () => {
+						void (async () => {
+							if (typeof Orpheus.ungroupQueueTracks !== 'function') return
+							setClearing(true)
+							try {
+								await Orpheus.ungroupQueueTracks(meta.groupId)
+								await usePlayerQueueStore.getState().sync()
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+								toast.success('已解散分组')
+							} catch (e) {
+								toastAndLogError('解散分组失败', e, 'Player.Queue')
+							} finally {
+								setClearing(false)
+							}
+						})()
+					},
+				},
+			],
+		)
+	}, [])
 
 	const removeSelectedTracksHandler = useCallback(() => {
 		if (selectedIndices.size === 0) return
@@ -896,6 +1209,9 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 				isSelected={selectedIndices.has(index)}
 				onToggleSelect={toggleSelectIndex}
 				onTriggerSelect={triggerSelectIndex}
+				groupMeta={groupMetaMap.get(index)}
+				enableQueueGrouping={enableQueueGrouping}
+				onPressGroupBadge={handlePressGroupBadge}
 			/>
 		),
 		[
@@ -909,6 +1225,9 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			selectedIndices,
 			toggleSelectIndex,
 			triggerSelectIndex,
+			groupMetaMap,
+			enableQueueGrouping,
+			handlePressGroupBadge,
 		],
 	)
 
@@ -945,6 +1264,18 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 							} else {
 								setSelectedIndices(new Set(queue.map((_, i) => i)))
 							}
+						},
+					},
+					{
+						title: '绑定为分组',
+						attributes: { disabled: selectedIndices.size < 2 || clearing },
+						onPress: openCreateGroupEditor,
+					},
+					{
+						title: '移出所在分组',
+						attributes: { disabled: !hasSelectedGroupedTrack || clearing },
+						onPress: () => {
+							void handleUngroupSelected()
 						},
 					},
 					{
@@ -990,12 +1321,18 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	)
 
 	const selectedIndicesVersion = useMemo(() => {
-		return `${selectMode}-${canReorder}-${selectedIndices.size}-${Array.from(
+		return `${selectMode}-${canReorder}-${enableQueueGrouping}-${groupMetaVersion}-${selectedIndices.size}-${Array.from(
 			selectedIndices,
 		)
 			.sort((a, b) => a - b)
 			.join(',')}`
-	}, [selectMode, canReorder, selectedIndices])
+	}, [
+		selectMode,
+		canReorder,
+		enableQueueGrouping,
+		groupMetaVersion,
+		selectedIndices,
+	])
 
 	const draggedTrack = activeDrag ? queue[activeDrag.from] : undefined
 
@@ -1049,19 +1386,56 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								</Text>
 							</View>
 						) : (
-							<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
+							<View
+								style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+							>
+								<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
+								{shuffleMode && enableQueueGrouping && hasAnyGroup && (
+									<View
+										style={[
+											styles.shuffleGroupPill,
+											{ backgroundColor: theme.colors.secondaryContainer },
+										]}
+									>
+										<PaperIcon
+											source='link-variant'
+											size={11}
+											color={theme.colors.onSecondaryContainer}
+										/>
+										<Text
+											style={[
+												styles.shuffleGroupPillText,
+												{ color: theme.colors.onSecondaryContainer },
+											]}
+										>
+											分组防打乱
+										</Text>
+									</View>
+								)}
+							</View>
 						)}
 						<View style={{ flexDirection: 'row', alignItems: 'center' }}>
 							{selectMode && (
-								<IconButton
-									icon='trash-can-outline'
-									size={22}
-									iconColor={theme.colors.error}
-									disabled={selectedIndices.size === 0 || clearing}
-									loading={clearing}
-									onPress={removeSelectedTracksHandler}
-									testID='player-queue-batch-delete'
-								/>
+								<>
+									<IconButton
+										icon='link-variant-plus'
+										size={22}
+										iconColor={theme.colors.primary}
+										disabled={selectedIndices.size < 2 || clearing}
+										onPress={openCreateGroupEditor}
+										accessibilityLabel='绑定为分组'
+										testID='player-queue-group-selected'
+									/>
+									<IconButton
+										icon='trash-can-outline'
+										size={22}
+										iconColor={theme.colors.error}
+										disabled={selectedIndices.size === 0 || clearing}
+										loading={clearing}
+										onPress={removeSelectedTracksHandler}
+										testID='player-queue-batch-delete'
+									/>
+								</>
 							)}
 							<MenuView {...menuActions}>
 								<IconButton
@@ -1073,6 +1447,58 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 							</MenuView>
 						</View>
 					</View>
+					{groupEditor && (
+						<Animated.View
+							entering={FadeInDown.duration(200).easing(
+								EASING_EMPHASIZED_DECEL,
+							)}
+							exiting={FadeOutUp.duration(140).easing(EASING_EMPHASIZED_ACCEL)}
+							style={[
+								styles.editorBar,
+								{
+									backgroundColor: theme.colors.elevation.level2,
+									borderBottomColor: theme.colors.outlineVariant,
+								},
+							]}
+						>
+							<TextInput
+								mode='outlined'
+								dense
+								placeholder={
+									groupEditor.mode === 'create'
+										? '输入分组名称（可选）'
+										: '输入新的分组名称'
+								}
+								value={groupNameInput}
+								onChangeText={setGroupNameInput}
+								outlineStyle={{ borderRadius: 10 }}
+								style={styles.editorInput}
+								autoFocus
+								returnKeyType='done'
+								onSubmitEditing={() => void handleConfirmGroupEditor()}
+							/>
+							<Button
+								mode='text'
+								compact
+								disabled={clearing}
+								onPress={() => {
+									setGroupEditor(null)
+									setGroupNameInput('')
+								}}
+							>
+								取消
+							</Button>
+							<Button
+								mode='contained-tonal'
+								compact
+								loading={clearing}
+								disabled={clearing}
+								onPress={() => void handleConfirmGroupEditor()}
+							>
+								{groupEditor.mode === 'create' ? '绑定分组' : '保存'}
+							</Button>
+						</Animated.View>
+					)}
 					<View
 						style={{ flex: 1, minHeight: 2, overflow: 'hidden' }}
 						onLayout={(event) => {
@@ -1189,6 +1615,67 @@ const styles = StyleSheet.create({
 		padding: 10,
 		justifyContent: 'center',
 		alignItems: 'center',
+	},
+	groupRail: {
+		position: 'absolute',
+		left: 4,
+		width: 3,
+	},
+	artistRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		marginTop: 2,
+	},
+	memberIndexPill: {
+		paddingHorizontal: 5,
+		paddingVertical: 1,
+		borderRadius: 999,
+	},
+	memberIndexPillText: {
+		fontSize: 10,
+		fontWeight: '600',
+		lineHeight: 13,
+	},
+	groupBadgePill: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 4,
+		paddingHorizontal: 8,
+		paddingVertical: 4,
+		borderRadius: 999,
+		borderWidth: StyleSheet.hairlineWidth,
+		maxWidth: 120,
+	},
+	groupBadgeText: {
+		fontSize: 11,
+		fontWeight: '600',
+		flexShrink: 1,
+	},
+	shuffleGroupPill: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 3,
+		paddingHorizontal: 7,
+		paddingVertical: 2,
+		borderRadius: 999,
+	},
+	shuffleGroupPillText: {
+		fontSize: 10,
+		fontWeight: '600',
+	},
+	editorBar: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		paddingHorizontal: 14,
+		paddingVertical: 10,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+	},
+	editorInput: {
+		flex: 1,
+		height: 40,
+		fontSize: 14,
 	},
 })
 

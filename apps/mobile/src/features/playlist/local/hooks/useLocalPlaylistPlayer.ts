@@ -2,6 +2,7 @@ import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { useCallback } from 'react'
 
 import { type PlaylistSort, sortTracks } from '@/features/playlist/local/sort'
+import { playMultiPageFromFirstPart } from '@/features/playlist/shared/multiPageHelpers'
 import { playlistService } from '@/lib/services/playlistService'
 import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -117,5 +118,50 @@ export function useLocalPlaylistPlayer(
 		[playlistId, isOffline, playableOfflineKeys],
 	)
 
-	return { playAll, handleTrackPress }
+	const playMultiPageGroup = useCallback(
+		(
+			bvid: string,
+			parentTrack: Track,
+			existingParts?: Track[],
+			startPartKey?: string,
+		) => {
+			if (
+				parentTrack.source === 'bilibili' &&
+				!parentTrack.bilibiliMetadata.videoIsValid
+			) {
+				return
+			}
+			let targetParts = existingParts
+			if (isOffline && playableOfflineKeys) {
+				if (existingParts && existingParts.length > 0) {
+					if (startPartKey && !playableOfflineKeys.has(startPartKey)) {
+						toast.show('当前无网络，无法播放，请检查网络设置')
+						return
+					}
+					const playable = existingParts.filter((t) =>
+						playableOfflineKeys.has(t.uniqueKey),
+					)
+					if (playable.length === 0) {
+						toast.show('当前无网络，无法播放，请检查网络设置')
+						return
+					}
+					targetParts = playable
+				} else if (!playableOfflineKeys.has(parentTrack.uniqueKey)) {
+					toast.show('当前无网络，无法播放，请检查网络设置')
+					return
+				}
+			}
+			void playMultiPageFromFirstPart({
+				bvid,
+				parentTrack,
+				existingParts: targetParts,
+				startPartKey,
+				playlistId,
+				isRemote: false,
+			})
+		},
+		[playlistId, isOffline, playableOfflineKeys],
+	)
+
+	return { playAll, handleTrackPress, playMultiPageGroup }
 }

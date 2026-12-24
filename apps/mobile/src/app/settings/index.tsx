@@ -1,7 +1,7 @@
 import { useObserve } from 'expo-observe'
 import { useRouter } from 'expo-router'
 import { useEffect } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, View } from 'react-native'
 import { Appbar, Divider, List, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -131,7 +131,11 @@ export default function SettingsPage() {
 					<SettingsSectionTitle title='数据' />
 					<List.Item
 						title='数据与备份'
-						description='本地备份与 WebDAV 同步'
+						description={
+							Platform.OS === 'ios'
+								? '本地、iCloud 与 WebDAV 同步'
+								: '本地备份与 WebDAV 同步'
+						}
 						left={(props) => (
 							<List.Icon
 								{...props}

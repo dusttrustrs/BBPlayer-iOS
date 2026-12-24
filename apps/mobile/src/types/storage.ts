@@ -45,6 +45,7 @@ export interface AppStorageSchema {
 	toast_shown_play_order_repeat_track_off: boolean
 	toast_shown_thumb_up: boolean
 	bilibili_search_history: string
+	bilibili_multipage_meta_v1: string
 }
 
 export type StorageKey = keyof AppStorageSchema

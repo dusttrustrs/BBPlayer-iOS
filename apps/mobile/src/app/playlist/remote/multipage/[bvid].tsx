@@ -28,6 +28,7 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
 import { bv2av } from '@/lib/api/bilibili/utils'
+import { recordMultiPageList } from '@/lib/cache/multiPageCache'
 import type {
 	BilibiliMultipageVideo,
 	BilibiliVideoDetails,
@@ -116,6 +117,12 @@ export default function MultipagePage() {
 		}
 		return rawMultipageData.map((item) => mapApiItemToTrack(item, videoData))
 	}, [rawMultipageData, videoData])
+
+	useEffect(() => {
+		if (bvid && rawMultipageData && rawMultipageData.length > 0) {
+			recordMultiPageList(bvid, rawMultipageData)
+		}
+	}, [bvid, rawMultipageData])
 
 	const coverRef = useImage(resolveBilibiliImageUrl(videoData?.pic) ?? '', {
 		onError: () => void 0,
@@ -351,6 +358,7 @@ export default function MultipagePage() {
 					trackMenuItems={trackMenuItems}
 					selection={selection}
 					showItemCover={false}
+					disableMultiPageExpand
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

@@ -1,5 +1,5 @@
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Surface, useTheme } from 'react-native-paper'
@@ -9,6 +9,7 @@ import { MenuView } from '@/components/common/FunctionalMenu'
 import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { VariantPlainText } from '@/components/common/VariantPlainText'
 import type { ExtraData } from '@/features/playlist/remote/components/RemoteTrackList'
+import { MultiPageBadge } from '@/features/playlist/shared/MultiPageBadge'
 import useIsCurrentTrack from '@/hooks/player/useIsCurrentTrack'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import {
@@ -21,6 +22,8 @@ import * as Haptics from '@/utils/haptics'
 import { formatDurationToHHMMSS } from '@/utils/time'
 
 import ProgressRing from './ProgressRing'
+
+const DOUBLE_TAP_WINDOW_MS = 240
 
 export interface TrackMenuItem {
 	title: string
@@ -55,6 +58,11 @@ interface TrackListItemProps {
 	isSelected: boolean
 	selectMode: boolean
 	enterSelectMode: (id: number) => void
+	isMultiPage?: boolean
+	multiPageCount?: number
+	isMultiPageExpanded?: boolean
+	onDoubleTapExpand?: () => void
+	highlightedOverride?: boolean
 }
 
 /**
@@ -71,10 +79,26 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 	isSelected,
 	selectMode,
 	enterSelectMode,
+	isMultiPage = false,
+	multiPageCount,
+	isMultiPageExpanded = false,
+	onDoubleTapExpand,
+	highlightedOverride = false,
 }: TrackListItemProps) {
 	const { colors } = useTheme()
 	const dark = useColorScheme() === 'dark'
 	const isCurrentTrack = useIsCurrentTrack(data.uniqueKey)
+
+	const lastTapAtRef = useRef(0)
+	const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => {
+		return () => {
+			if (singleTapTimerRef.current) {
+				clearTimeout(singleTapTimerRef.current)
+				singleTapTimerRef.current = null
+			}
+		}
+	}, [])
 
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...menuItem }) => ({
@@ -83,7 +107,8 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 		})),
 	)
 
-	const highlighted = (isCurrentTrack && !selectMode) || isSelected
+	const highlighted =
+		((isCurrentTrack || highlightedOverride) && !selectMode) || isSelected
 
 	return (
 		<Touchable
@@ -103,6 +128,29 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 			onPress={() => {
 				if (selectMode) {
 					toggleSelected(data.id)
+					return
+				}
+				if (isMultiPage && onDoubleTapExpand) {
+					const now = Date.now()
+					if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
+						if (singleTapTimerRef.current) {
+							clearTimeout(singleTapTimerRef.current)
+							singleTapTimerRef.current = null
+						}
+						lastTapAtRef.current = 0
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						onDoubleTapExpand()
+						return
+					}
+					lastTapAtRef.current = now
+					if (singleTapTimerRef.current) {
+						clearTimeout(singleTapTimerRef.current)
+					}
+					singleTapTimerRef.current = setTimeout(() => {
+						singleTapTimerRef.current = null
+						lastTapAtRef.current = 0
+						if (!isCurrentTrack) onTrackPress()
+					}, DOUBLE_TAP_WINDOW_MS)
 					return
 				}
 				if (isCurrentTrack) return
@@ -128,7 +176,6 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 							</View>
 						)}
 
-						{/* 序号也是 */}
 						<View style={{ opacity: selectMode ? 0 : 1 }}>
 							<VariantPlainText
 								variant='bodyMedium'
@@ -155,7 +202,6 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 							{data.title}
 						</VariantPlainText>
 						<View style={styles.detailsContainer}>
-							{/* Display Artist if available */}
 							{data.artistName && (
 								<>
 									<VariantPlainText
@@ -172,10 +218,16 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 									</VariantPlainText>
 								</>
 							)}
-							{/* Display Duration */}
 							<VariantPlainText variant='bodySmall'>
 								{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
 							</VariantPlainText>
+							{isMultiPage && (
+								<MultiPageBadge
+									count={multiPageCount}
+									expanded={isMultiPageExpanded}
+									showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+								/>
+							)}
 						</View>
 					</View>
 
@@ -258,12 +310,35 @@ const renderToViewItem = ({
 	ExtraData
 >) => {
 	if (!extraData) throw new Error('Extradata 不存在')
-	const { playTrack, trackMenuItems, selection, showItemCover } = extraData
+	const {
+		playTrack,
+		trackMenuItems,
+		selection,
+		showItemCover,
+		isMultiPageMap,
+		expandedBvids,
+		onToggleExpand,
+		onPlayMultiPageFirst,
+		currentTrackIdRef,
+	} = extraData
+	const bvid = item.bilibiliMetadata.bvid
+	const mpCount = isMultiPageMap?.get(bvid)
+	const isMultiPage = (mpCount ?? 0) > 1
+	const isExpanded = isMultiPage && Boolean(expandedBvids?.has(bvid))
+	const highlightedOverride =
+		isMultiPage &&
+		Boolean(currentTrackIdRef.current?.startsWith(`bilibili::${bvid}::`))
 
 	return (
 		<ToViewTrackListItem
 			index={index}
-			onTrackPress={() => playTrack(item)}
+			onTrackPress={() => {
+				if (isMultiPage && onPlayMultiPageFirst) {
+					onPlayMultiPageFirst(item)
+					return
+				}
+				playTrack(item)
+			}}
 			menuItems={trackMenuItems(item)}
 			showCoverImage={showItemCover ?? true}
 			data={{
@@ -285,6 +360,13 @@ const renderToViewItem = ({
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
 				selection.enter(item.id)
 			}}
+			isMultiPage={isMultiPage}
+			multiPageCount={mpCount}
+			isMultiPageExpanded={isExpanded}
+			onDoubleTapExpand={
+				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
+			}
+			highlightedOverride={highlightedOverride}
 		/>
 	)
 }

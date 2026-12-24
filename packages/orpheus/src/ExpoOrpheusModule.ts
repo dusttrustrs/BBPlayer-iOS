@@ -37,6 +37,8 @@ export interface Track {
 	artist?: string
 	artwork?: string
 	duration?: number
+	groupId?: string
+	groupTitle?: string
 }
 
 export interface LyricSpan {
@@ -340,6 +342,18 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	 * 随机播放开启时不会改变队列。
 	 */
 	reverseRemainingQueue(): Promise<void>
+	/** 设置随机播放时是否将同组曲目（含分 P）捆绑在一起不被打乱。 */
+	setQueueGroupingEnabled?(enabled: boolean): Promise<void>
+	/** 查询是否启用了队列分组捆绑。 */
+	getQueueGroupingEnabled?(): Promise<boolean>
+	/** 将队列中指定索引的曲目合并为一个分组（移动到首个选中项处连续排列），返回新 groupId。 */
+	groupQueueTracks?(indices: number[], groupTitle?: string): Promise<string>
+	/** 解散指定 groupId 的分组（保留曲目在队列中）。 */
+	ungroupQueueTracks?(groupId: string): Promise<void>
+	/** 将队列中指定索引的曲目移出其所在分组。 */
+	ungroupQueueIndices?(indices: number[]): Promise<void>
+	/** 重命名指定分组。 */
+	renameQueueGroup?(groupId: string, groupTitle: string): Promise<void>
 	/**
 	 * 将曲目追加到队列末尾。
 	 *

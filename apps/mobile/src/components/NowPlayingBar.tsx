@@ -16,7 +16,6 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
-import { EaseView } from 'react-native-ease'
 import {
 	Directions,
 	useTapGesture,
@@ -31,11 +30,12 @@ import Animated, {
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
-	withTiming,
+	withSpring,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { SPRING_SMOOTH, SPRING_SNAPPY } from '@/constants/motion'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
 import {
@@ -121,14 +121,15 @@ function NowPlayingBar() {
 	const hiddenScreenActive = useValue(nowPlayingBarStore$.hiddenScreenActive)
 	const shouldShow =
 		!hiddenScreenActive && !shouldHideNowPlayingBar(segments.join('/'))
-	if (!shouldShow) {
-		return null
-	}
 
-	return <NowPlayingBarContent />
+	return <NowPlayingBarContent shouldShow={shouldShow} />
 }
 
-const NowPlayingBarContent = memo(function NowPlayingBarContent() {
+const NowPlayingBarContent = memo(function NowPlayingBarContent({
+	shouldShow,
+}: {
+	shouldShow: boolean
+}) {
 	const parentTheme = useTheme()
 	const colorScheme = useColorScheme()
 	const isPlaying = useIsPlaying()
@@ -289,7 +290,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 			} else if (dragOffset.value < -SWIPE_THRESHOLD && hasNextSv.value) {
 				scheduleOnRN(() => void Orpheus.skipToNext())
 			}
-			dragOffset.set(withTiming(0))
+			dragOffset.set(withSpring(0, SPRING_SNAPPY))
 			hapticFired.set(0)
 		},
 	})
@@ -331,17 +332,46 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 	// 沉浸模式下播放条瞬时显示/隐藏，不做任何过渡。
 	const disableTransition = reduceMotion
 
+	const bottomMarginSv = useSharedValue(bottomMargin)
+	const visibilitySv = useSharedValue(shouldShow ? 1 : 0)
+
+	useEffect(() => {
+		if (disableTransition) {
+			bottomMarginSv.set(bottomMargin)
+		} else {
+			bottomMarginSv.set(withSpring(bottomMargin, SPRING_SMOOTH))
+		}
+	}, [bottomMargin, bottomMarginSv, disableTransition])
+
+	useEffect(() => {
+		if (disableTransition) {
+			visibilitySv.set(shouldShow ? 1 : 0)
+		} else {
+			visibilitySv.set(
+				withSpring(shouldShow ? 1 : 0, {
+					damping: 19,
+					stiffness: 180,
+					mass: 0.88,
+				}),
+			)
+		}
+	}, [shouldShow, visibilitySv, disableTransition])
+
+	const containerAnimatedStyle = useAnimatedStyle(() => ({
+		opacity: Math.max(0, Math.min(1, visibilitySv.value * 1.25)),
+		transform: [
+			{
+				translateY:
+					-bottomMarginSv.value +
+					(1 - visibilitySv.value) * (bottomMarginSv.value + 92),
+			},
+		],
+	}))
+
 	return (
-		<EaseView
-			initialAnimate={{ translateY: -bottomMargin }}
-			animate={{ translateY: -bottomMargin }}
-			transition={
-				disableTransition
-					? { type: 'none' }
-					: { type: 'timing', duration: 240, easing: 'easeOut' }
-			}
-			pointerEvents='box-none'
-			style={styles.nowPlayingBarContainer}
+		<Animated.View
+			pointerEvents={shouldShow ? 'box-none' : 'none'}
+			style={[styles.nowPlayingBarContainer, containerAnimatedStyle]}
 		>
 			{isVisible && (
 				<ThemeProvider theme={effectiveTheme}>
@@ -524,7 +554,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent() {
 					</GestureDetector>
 				</ThemeProvider>
 			)}
-		</EaseView>
+		</Animated.View>
 	)
 })
 

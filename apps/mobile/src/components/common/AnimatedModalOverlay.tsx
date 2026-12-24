@@ -1,11 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ViewStyle } from 'react-native'
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions } from 'react-native'
 import SquircleView from 'react-native-fast-squircle'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import { useTheme } from 'react-native-paper'
-import Animated, { useAnimatedStyle } from 'react-native-reanimated'
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withSpring,
+	withTiming,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+import { EASING_EMPHASIZED_DECEL, SPRING_SMOOTH } from '@/constants/motion'
 
 interface Props {
 	visible: boolean
@@ -25,12 +32,45 @@ export default function AnimatedModalOverlay({
 	const isLandscape = windowWidth > windowHeight
 	const { height } = useReanimatedKeyboardAnimation()
 	const theme = useTheme()
-	const [showContent, setShowContent] = useState(false)
+	const [layoutReady, setLayoutReady] = useState(false)
+
+	const backdropOpacity = useSharedValue(0)
+	const cardProgress = useSharedValue(0)
+
+	useEffect(() => {
+		if (!visible) {
+			setLayoutReady(false)
+			backdropOpacity.set(0)
+			cardProgress.set(0)
+			return
+		}
+		backdropOpacity.set(
+			withTiming(1, { duration: 180, easing: EASING_EMPHASIZED_DECEL }),
+		)
+	}, [visible, backdropOpacity, cardProgress])
+
+	useEffect(() => {
+		if (visible && layoutReady) {
+			cardProgress.set(withSpring(1, SPRING_SMOOTH))
+		}
+	}, [visible, layoutReady, cardProgress])
 
 	const wrapperAvoiding = useAnimatedStyle(() => {
 		const k = Math.max(0, Math.abs(height.value) - insets.bottom)
 		return { paddingBottom: k }
 	})
+
+	const backdropStyle = useAnimatedStyle(() => ({
+		opacity: backdropOpacity.value,
+	}))
+
+	const cardAnimatedStyle = useAnimatedStyle(() => ({
+		opacity: Math.max(0, Math.min(1, cardProgress.value)),
+		transform: [
+			{ translateY: (1 - cardProgress.value) * 14 },
+			{ scale: 0.93 + cardProgress.value * 0.07 },
+		],
+	}))
 
 	if (!visible) return null
 
@@ -45,11 +85,15 @@ export default function AnimatedModalOverlay({
 
 	return (
 		<Animated.View style={[styles.wrapper, wrapperAvoiding]}>
+			<Animated.View
+				pointerEvents='none'
+				style={[styles.backdrop, backdropStyle]}
+			/>
 			<Pressable
 				style={StyleSheet.absoluteFill}
 				onPress={onDismiss}
 			/>
-			<View
+			<Animated.View
 				style={[
 					styles.content,
 					{
@@ -58,13 +102,15 @@ export default function AnimatedModalOverlay({
 						maxWidth: maxModalWidth,
 						alignSelf: isLandscape ? 'center' : 'stretch',
 						width: isLandscape ? maxModalWidth : undefined,
-						opacity: showContent ? 1 : 0,
 					},
+					cardAnimatedStyle,
 				]}
 				onLayout={(e) => {
-					setShowContent(
-						e.nativeEvent.layout.height > 0 && e.nativeEvent.layout.width > 0,
-					)
+					const hasSize =
+						e.nativeEvent.layout.height > 0 && e.nativeEvent.layout.width > 0
+					if (hasSize && !layoutReady) {
+						setLayoutReady(true)
+					}
 				}}
 			>
 				<SquircleView
@@ -80,7 +126,7 @@ export default function AnimatedModalOverlay({
 				>
 					{children}
 				</SquircleView>
-			</View>
+			</Animated.View>
 		</Animated.View>
 	)
 }
@@ -89,8 +135,11 @@ const styles = StyleSheet.create({
 	wrapper: {
 		...StyleSheet.absoluteFill,
 		justifyContent: 'center',
-		backgroundColor: 'rgba(0,0,0,0.5)',
 		zIndex: 1000,
+	},
+	backdrop: {
+		...StyleSheet.absoluteFill,
+		backgroundColor: 'rgba(0,0,0,0.5)',
 	},
 	content: {
 		maxHeight: '85%',
