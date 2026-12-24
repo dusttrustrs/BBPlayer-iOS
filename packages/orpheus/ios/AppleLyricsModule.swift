@@ -229,6 +229,34 @@ public class BBPlayerLyricsViewModule: Module {
             )
         }
 
+        AsyncFunction("exportBackupToICloudFiles") { (localFileUri: String, fileName: String, promise: Promise) in
+            let presenter = self.appContext?.utilities?.currentViewController()
+            OrpheusICloudBackupManager.shared.exportBackupFile(
+                localFileUri: localFileUri,
+                fileName: fileName,
+                from: presenter,
+                completion: { result in
+                    promise.resolve(result)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }.runOnQueue(.main)
+
+        AsyncFunction("importBackupFromICloudFiles") { (promise: Promise) in
+            let presenter = self.appContext?.utilities?.currentViewController()
+            OrpheusICloudBackupManager.shared.importBackupFile(
+                from: presenter,
+                completion: { result in
+                    promise.resolve(result)
+                },
+                onError: { error in
+                    promise.reject(error)
+                }
+            )
+        }.runOnQueue(.main)
+
         View(AppleLyricsView.self) {
             Prop("lines") { (view: AppleLyricsView, lines: [AppleLyricLineRecord]?) in
                 view.setLines((lines ?? []).map { $0.toLineData() })

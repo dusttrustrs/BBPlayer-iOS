@@ -22,13 +22,18 @@ export {
 	clearICloudBackupFolder,
 	deleteICloudBackup,
 	downloadICloudBackupToCache,
+	exportBackupToICloudFiles,
 	getICloudBackupStatus,
+	importBackupFromICloudFiles,
 	listICloudBackups,
 	pickICloudBackupFolder,
 	setICloudBackupFolderUri,
 	uploadBackupToICloud,
 	type ICloudBackupEntry,
 	type ICloudBackupStatus,
+	type ICloudExportFileResult,
+	type ICloudFolderPickerBlockedReason,
+	type ICloudImportFileResult,
 	type ICloudPickFolderResult,
 } from './ICloudBackup'
 
