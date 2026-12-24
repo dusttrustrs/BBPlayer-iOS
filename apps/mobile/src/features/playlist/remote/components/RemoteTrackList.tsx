@@ -10,6 +10,8 @@ import { Divider, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { alert } from '@/components/modals/AlertModal'
+import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
 import {
 	buildSubPartTracks,
 	playMultiPageFromFirstPart,
@@ -18,7 +20,9 @@ import {
 	MultiPageLoadingRow,
 	MultiPageSubRow,
 } from '@/features/playlist/shared/MultiPageSubRow'
+import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { useIsActuallyOffline } from '@/hooks/utils/useIsActuallyOffline'
 import {
 	getCachedOrFetchMultiPageList,
@@ -83,6 +87,14 @@ interface TrackListProps extends Omit<
 	 * 是否禁用列表内分 P 标记与双击展开（例如已在分 P 详情页时）。
 	 */
 	disableMultiPageExpand?: boolean
+	/**
+	 * 左滑删除回调（仅本人收藏夹 / 稍后再看等支持删除的云端列表传入）。
+	 */
+	onDeleteTrack?: (track: BilibiliTrack) => void
+	/**
+	 * 是否在开启「点击歌单曲目加入整个歌单」设置时将整个列表加入播放队列。
+	 */
+	enablePlayEntirePlaylist?: boolean
 }
 
 export interface ExtraData {
@@ -208,6 +220,8 @@ export function TrackList({
 	renderCustomItem,
 	listRef,
 	disableMultiPageExpand = false,
+	onDeleteTrack,
+	enablePlayEntirePlaylist = false,
 	...flashListProps
 }: TrackListProps) {
 	const { colors } = useTheme()
@@ -215,6 +229,7 @@ export function TrackList({
 	const currentTrackIdRef = useRef(currentTrackId)
 	const isOffline = useIsActuallyOffline()
 	const multiPageCountMap = useMultiPageCountMap()
+	const { playTrackFromPlaylist } = useRemotePlaylist()
 
 	const [expandedBvids, setExpandedBvids] = useState<Set<string>>(
 		() => new Set(),
@@ -312,8 +327,29 @@ export function TrackList({
 		[disableMultiPageExpand, expandedBvids, fetchedPartsByBvid],
 	)
 
+	const effectivePlayTrack = useCallback(
+		(track: BilibiliTrack) => {
+			const playEntirePlaylist =
+				enablePlayEntirePlaylist &&
+				(useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false)
+			if (playEntirePlaylist) {
+				void playTrackFromPlaylist(track, tracks)
+				return
+			}
+			playTrack(track)
+		},
+		[enablePlayEntirePlaylist, playTrack, playTrackFromPlaylist, tracks],
+	)
+
 	const onPlayMultiPageFirst = useCallback(
 		(track: BilibiliTrack) => {
+			const playEntirePlaylist =
+				enablePlayEntirePlaylist &&
+				(useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false)
+			if (playEntirePlaylist) {
+				void playTrackFromPlaylist(track, tracks)
+				return
+			}
 			const bvid = track.bilibiliMetadata.bvid
 			void playMultiPageFromFirstPart({
 				bvid,
@@ -322,7 +358,12 @@ export function TrackList({
 				isRemote: true,
 			})
 		},
-		[fetchedPartsByBvid],
+		[
+			enablePlayEntirePlaylist,
+			fetchedPartsByBvid,
+			playTrackFromPlaylist,
+			tracks,
+		],
 	)
 
 	const onPlayPart = useCallback(
@@ -331,6 +372,13 @@ export function TrackList({
 			part: BilibiliTrack,
 			allParts: BilibiliTrack[],
 		) => {
+			const playEntirePlaylist =
+				enablePlayEntirePlaylist &&
+				(useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false)
+			if (playEntirePlaylist) {
+				void playTrackFromPlaylist(part, tracks, part.uniqueKey)
+				return
+			}
 			void playMultiPageFromFirstPart({
 				bvid: parentTrack.bilibiliMetadata.bvid,
 				parentTrack,
@@ -339,7 +387,7 @@ export function TrackList({
 				isRemote: true,
 			})
 		},
-		[],
+		[enablePlayEntirePlaylist, playTrackFromPlaylist, tracks],
 	)
 
 	const displayRows = useMemo<RemoteDisplayRow[]>(() => {
@@ -405,7 +453,7 @@ export function TrackList({
 	const extraData = useMemo<ExtraData>(
 		() => ({
 			selection,
-			playTrack,
+			playTrack: effectivePlayTrack,
 			showItemCover,
 			currentTrackIdRef,
 			currentTrackId,
@@ -418,7 +466,7 @@ export function TrackList({
 		}),
 		[
 			selection,
-			playTrack,
+			effectivePlayTrack,
 			showItemCover,
 			currentTrackId,
 			trackMenuItems,
@@ -448,7 +496,7 @@ export function TrackList({
 					/>
 				)
 			}
-			return renderTrackItem({
+			const itemNode = renderTrackItem({
 				item: row.item,
 				index: row.displayIndex,
 				data: tracks,
@@ -456,8 +504,48 @@ export function TrackList({
 				extraData,
 				target: 'Cell',
 			} as unknown as ListRenderItemInfoWithExtraData<BilibiliTrack, ExtraData>)
+			if (!itemNode) return null
+
+			const canSwipeSelect = !selection.active
+			const canSwipeDelete =
+				!selection.active && typeof onDeleteTrack === 'function'
+
+			return (
+				<SwipeableTrackRow
+					enabled={canSwipeSelect || canSwipeDelete}
+					canSelect={canSwipeSelect}
+					canDelete={canSwipeDelete}
+					onSwipeSelect={() => {
+						selection.enter(row.item.id)
+					}}
+					onSwipeDelete={() => {
+						alert(
+							'移除歌曲',
+							`确定从列表中移除「${row.item.title}」吗？`,
+							[
+								{ text: '取消' },
+								{
+									text: '确定',
+									onPress: () => onDeleteTrack?.(row.item),
+								},
+							],
+							{ cancelable: true },
+						)
+					}}
+				>
+					{itemNode}
+				</SwipeableTrackRow>
+			)
 		},
-		[extraData, onPlayPart, renderTrackItem, trackMenuItems, tracks],
+		[
+			extraData,
+			onDeleteTrack,
+			onPlayPart,
+			renderTrackItem,
+			selection,
+			trackMenuItems,
+			tracks,
+		],
 	)
 
 	return (

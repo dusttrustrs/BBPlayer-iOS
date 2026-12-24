@@ -51,6 +51,7 @@ private final class AppleLyricLineView: UIView {
 
     private(set) var measuredLayout: AppleMeasuredLineLayout?
     private var lyricColor: UIColor = .white
+    private var textAlign: AppleLyricsTextAlign = .left
     private var isPressed: Bool = false
 
     /// Cached static inactive snapshot at 1.5x scale (zero re-render cost for static blurred lines)
@@ -86,6 +87,15 @@ private final class AppleLyricLineView: UIView {
     func applyLayout(_ layout: AppleMeasuredLineLayout, color: UIColor) {
         self.measuredLayout = layout
         self.lyricColor = color
+        self.textAlign = layout.metrics.textAlign
+
+        let anchorX: CGFloat
+        switch self.textAlign {
+        case .left: anchorX = 0.0
+        case .center: anchorX = 0.5
+        case .right: anchorX = 1.0
+        }
+        layer.anchorPoint = CGPoint(x: anchorX, y: 0.5)
 
         let size = CGSize(width: layout.contentWidth, height: layout.totalHeight)
         layer.bounds = CGRect(origin: .zero, size: size)
@@ -176,7 +186,13 @@ private final class AppleLyricLineView: UIView {
         }
 
         let h = layout.totalHeight
-        layer.position = CGPoint(x: 0.0, y: y + h * 0.5)
+        let posX: CGFloat
+        switch textAlign {
+        case .left: posX = 0.0
+        case .center: posX = layout.contentWidth * 0.5
+        case .right: posX = layout.contentWidth
+        }
+        layer.position = CGPoint(x: posX, y: y + h * 0.5)
         layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
         layer.opacity = Float(alpha)
 
@@ -276,6 +292,8 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
     private var blendPlus: Bool = false
     private var customFontSize: CGFloat = 0.0
     private var customFontFamily: String? = nil
+    private var textAlign: AppleLyricsTextAlign = .left
+    private var lineSpacing: AppleLyricsLineSpacing = .normal
     private var fadeTop: CGFloat = 60.0
     private var fadeBottom: CGFloat = 60.0
     private var topInset: CGFloat = 0.0
@@ -401,6 +419,20 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
         if customFontFamily == normalized { return }
         customFontFamily = normalized
+        remeasureAllLines(force: true)
+    }
+
+    func setTextAlign(_ value: String) {
+        let next = AppleLyricsTextAlign(rawValue: value) ?? .left
+        if textAlign == next { return }
+        textAlign = next
+        remeasureAllLines(force: true)
+    }
+
+    func setLineSpacing(_ value: String) {
+        let next = AppleLyricsLineSpacing(rawValue: value) ?? .normal
+        if lineSpacing == next { return }
+        lineSpacing = next
         remeasureAllLines(force: true)
     }
 
@@ -538,9 +570,18 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         guard w > 1.0 && h > 1.0 else { return }
 
         let fontPx: CGFloat = (customFontSize > 0.0) ? customFontSize : max(w * 0.08, 12.0)
-        let needMetrics = (metrics == nil) || abs(metrics!.fontPx - fontPx) > 0.1 || metrics!.fontFamily != customFontFamily
+        let needMetrics = (metrics == nil)
+            || abs(metrics!.fontPx - fontPx) > 0.1
+            || metrics!.fontFamily != customFontFamily
+            || metrics!.textAlign != textAlign
+            || metrics!.lineSpacing != lineSpacing
         if needMetrics {
-            metrics = AppleLyricsMetrics(fontPx: fontPx, fontFamily: customFontFamily)
+            metrics = AppleLyricsMetrics(
+                fontPx: fontPx,
+                fontFamily: customFontFamily,
+                textAlign: textAlign,
+                lineSpacing: lineSpacing
+            )
         }
         guard let currentMetrics = metrics else { return }
 
@@ -704,7 +745,16 @@ public final class AppleLyricsView: ExpoView, UIGestureRecognizerDelegate {
         // 间奏点位置与逐帧演出
         let dotsY = visibleTop + CGFloat(layoutState.dotsY.value) + scrollOffset
         let dotsSize = dotsView.bounds.size
-        dotsView.layer.position = CGPoint(x: dotsSize.width * 0.5, y: dotsY + dotsSize.height * 0.5)
+        let dotsCenterX: CGFloat
+        switch textAlign {
+        case .left:
+            dotsCenterX = dotsSize.width * 0.5
+        case .center:
+            dotsCenterX = bounds.width * 0.5
+        case .right:
+            dotsCenterX = bounds.width - dotsSize.width * 0.5
+        }
+        dotsView.layer.position = CGPoint(x: dotsCenterX, y: dotsY + dotsSize.height * 0.5)
         dotsView.isHidden = !built || layoutState.dots == nil
         if built {
             dotsView.update(timeline: layoutState.dots, timeMs: timeMs)

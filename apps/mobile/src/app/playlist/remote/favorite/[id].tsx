@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { RefreshControl, StyleSheet, View } from 'react-native'
 import { Appbar, useTheme } from 'react-native-paper'
 
+import { alert } from '@/components/modals/AlertModal'
 import { PlaylistError } from '@/features/playlist/remote/components/PlaylistError'
 import { PlaylistHeader } from '@/features/playlist/remote/components/PlaylistHeader'
 import { TrackList } from '@/features/playlist/remote/components/RemoteTrackList'
@@ -12,7 +13,9 @@ import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMen
 import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
+import { useBatchDeleteFavoriteListContents } from '@/hooks/mutations/bilibili/favorite'
 import { useInfiniteFavoriteList } from '@/hooks/queries/bilibili/favorite'
+import { usePersonalInformation } from '@/hooks/queries/bilibili/user'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
@@ -64,9 +67,17 @@ export default function FavoritePage() {
 	const router = useRouter()
 	const [refreshing, setRefreshing] = useState(false)
 	const linkedPlaylistId = useCheckLinkedToPlaylist(Number(id), 'favorite')
+	const { data: personalInfo } = usePersonalInformation()
+	const { mutate: batchDeleteFavorite } = useBatchDeleteFavoriteListContents()
 
-	const { selected, selectMode, toggle, enterSelectMode, exitSelectMode } =
-		useTrackSelection()
+	const {
+		selected,
+		selectMode,
+		toggle,
+		enterSelectMode,
+		exitSelectMode,
+		setSelected,
+	} = useTrackSelection()
 	const selection = useMemo(
 		() => ({
 			active: selectMode,
@@ -96,6 +107,10 @@ export default function FavoritePage() {
 				.map(mapApiItemToTrack) ?? []
 		)
 	}, [favoriteData])
+
+	const isOwnFavorite =
+		!!personalInfo?.mid &&
+		personalInfo.mid === favoriteData?.pages[0]?.info?.upper?.mid
 
 	useEffect(() => {
 		const entries =
@@ -209,6 +224,54 @@ export default function FavoritePage() {
 				{selectMode ? (
 					<>
 						<Appbar.Action
+							icon='select-all'
+							onPress={() => setSelected(new Set(tracks.map((t) => t.id)))}
+						/>
+						<Appbar.Action
+							icon='select-compare'
+							onPress={() =>
+								setSelected(
+									new Set(
+										tracks.filter((t) => !selected.has(t.id)).map((t) => t.id),
+									),
+								)
+							}
+						/>
+						{isOwnFavorite && (
+							<Appbar.Action
+								icon='trash-can'
+								onPress={() => {
+									const bvids = Array.from(
+										new Set(
+											tracks
+												.filter((t) => selected.has(t.id))
+												.map((t) => t.bilibiliMetadata.bvid)
+												.filter(Boolean),
+										),
+									)
+									if (bvids.length === 0) return
+									alert(
+										'移出收藏夹',
+										`确定从收藏夹移除选中的 ${bvids.length} 首歌曲？`,
+										[
+											{ text: '取消' },
+											{
+												text: '确定',
+												onPress: () => {
+													batchDeleteFavorite({
+														favoriteId: Number(id),
+														bvids,
+													})
+													exitSelectMode()
+												},
+											},
+										],
+										{ cancelable: true },
+									)
+								}}
+							/>
+						)}
+						<Appbar.Action
 							icon='playlist-plus'
 							onPress={() => {
 								const payloads = []
@@ -226,6 +289,24 @@ export default function FavoritePage() {
 								})
 							}}
 						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracks
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
 					</>
 				) : null}
 			</Appbar.Header>
@@ -237,6 +318,16 @@ export default function FavoritePage() {
 					playTrack={playTrack}
 					trackMenuItems={trackMenuItems}
 					selection={selection}
+					enablePlayEntirePlaylist
+					onDeleteTrack={
+						isOwnFavorite
+							? (track) =>
+									batchDeleteFavorite({
+										favoriteId: Number(id),
+										bvids: [track.bilibiliMetadata.bvid],
+									})
+							: undefined
+					}
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

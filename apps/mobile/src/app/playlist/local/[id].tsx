@@ -95,6 +95,7 @@ import {
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { CustomError } from '@/lib/errors'
+import { LIKED_PLAYLIST_TITLE } from '@/lib/services/likedPlaylistService'
 import { playlistService } from '@/lib/services/playlistService'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -907,6 +908,13 @@ function LocalPlaylistContent({
 		}
 	}
 
+	const likedPlaylistId = useAppStore((state) => state.settings.likedPlaylistId)
+	const isLikedPlaylist =
+		(typeof likedPlaylistId === 'number' &&
+			playlistMetadata.id === likedPlaylistId) ||
+		(playlistMetadata.type === 'local' &&
+			playlistMetadata.title === LIKED_PLAYLIST_TITLE)
+
 	const openBatchAddTracksModal = async () => {
 		setIsResolvingSelection(true)
 		try {
@@ -926,6 +934,38 @@ function LocalPlaylistContent({
 				})),
 			})
 			setIsResolvingSelection(false)
+		} catch {
+			setIsResolvingSelection(false)
+		}
+	}
+
+	const openBatchAddToBilibiliFavModal = async () => {
+		if (selected.size === 0) return
+		setIsResolvingSelection(true)
+		try {
+			const tracksResult = await playlistService.getPlaylistTracks(Number(id))
+			if (tracksResult.isErr()) {
+				toastAndLogError('获取播放列表歌曲失败', tracksResult.error, SCOPE)
+				setIsResolvingSelection(false)
+				return
+			}
+			const bvids = Array.from(
+				new Set(
+					tracksResult.value
+						.filter(
+							(track): track is BilibiliTrack =>
+								selected.has(track.id) && track.source === 'bilibili',
+						)
+						.map((track) => track.bilibiliMetadata.bvid)
+						.filter(Boolean),
+				),
+			)
+			setIsResolvingSelection(false)
+			if (bvids.length === 0) {
+				toast.info('所选歌曲中没有 B 站曲目')
+				return
+			}
+			openModal('AddVideoToBilibiliFavorite', { bvids })
 		} catch {
 			setIsResolvingSelection(false)
 		}
@@ -1278,19 +1318,24 @@ function LocalPlaylistContent({
 			},
 		})
 
-		menu.add({
-			title: '删除播放列表',
-			image: DELETE_ICON,
-			attributes: { destructive: true },
-			onPress: () => {
-				alert(
-					'删除播放列表',
-					deletePlaylistDialogPrompt(playlistMetadata, colors),
-					[{ text: '取消' }, { text: '确定', onPress: onClickDeletePlaylist }],
-					{ cancelable: true },
-				)
-			},
-		})
+		if (!isLikedPlaylist) {
+			menu.add({
+				title: '删除播放列表',
+				image: DELETE_ICON,
+				attributes: { destructive: true },
+				onPress: () => {
+					alert(
+						'删除播放列表',
+						deletePlaylistDialogPrompt(playlistMetadata, colors),
+						[
+							{ text: '取消' },
+							{ text: '确定', onPress: onClickDeletePlaylist },
+						],
+						{ cancelable: true },
+					)
+				},
+			})
+		}
 	}
 
 	return (
@@ -1304,7 +1349,15 @@ function LocalPlaylistContent({
 				elevated
 				style={{ backgroundColor: 'transparent' }}
 			>
-				<Appbar.BackAction onPress={() => router.back()} />
+				<Appbar.BackAction
+					onPress={() => {
+						if (selectMode) {
+							exitSelectMode()
+						} else {
+							router.back()
+						}
+					}}
+				/>
 				<Appbar.Content
 					title={
 						selectMode
@@ -1325,6 +1378,18 @@ function LocalPlaylistContent({
 							disabled={isResolvingSelection}
 							onPress={() => void invertSelectedTracks()}
 						/>
+						{playlistMetadata.type === 'local' &&
+							!isSharedSubscriber &&
+							isSorted && (
+								<Appbar.Action
+									icon='swap-vertical'
+									accessibilityLabel='切换回自定义顺序以拖拽排序'
+									onPress={() => {
+										setSort(DEFAULT_PLAYLIST_SORT)
+										toast.info('已切换回自定义顺序，可拖动右侧把手调整顺序')
+									}}
+								/>
+							)}
 						{playlistMetadata.type === 'local' && (
 							<Appbar.Action
 								icon='trash-can'
@@ -1345,6 +1410,11 @@ function LocalPlaylistContent({
 							icon='playlist-plus'
 							disabled={isResolvingSelection}
 							onPress={() => void openBatchAddTracksModal()}
+						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							disabled={isResolvingSelection}
+							onPress={() => void openBatchAddToBilibiliFavModal()}
 						/>
 					</>
 				) : (
@@ -1407,6 +1477,15 @@ function LocalPlaylistContent({
 						onDeleteTrack={
 							playlistMetadata.type === 'local' && !isSharedSubscriber
 								? deleteTrack
+								: undefined
+						}
+						onDeleteTracks={
+							playlistMetadata.type === 'local' && !isSharedSubscriber
+								? (trackIds) =>
+										deleteTrackFromLocalPlaylist({
+											trackIds,
+											playlistId: Number(id),
+										})
 								: undefined
 						}
 						expandedBvids={expandedBvids}

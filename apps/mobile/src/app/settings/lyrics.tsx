@@ -2,7 +2,14 @@ import { Orpheus } from '@bbplayer/orpheus'
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native'
+import {
+	AppState,
+	Platform,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	View,
+} from 'react-native'
 import { Appbar, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -78,6 +85,12 @@ export default function LyricsSettingsPage() {
 	)
 	const lyricControlButtonMode = useAppStore(
 		(state) => state.settings.lyricControlButtonMode ?? 'always',
+	)
+	const lyricsTextAlign = useAppStore(
+		(state) => state.settings.lyricsTextAlign ?? 'left',
+	)
+	const lyricsLineSpacing = useAppStore(
+		(state) => state.settings.lyricsLineSpacing ?? 'normal',
 	)
 	const setSettings = useAppStore((state) => state.setSettings)
 
@@ -490,6 +503,116 @@ export default function LyricsSettingsPage() {
 						/>
 					</MenuView>
 				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<View style={styles.settingTitleWithChips}>
+							<Text>歌词排版</Text>
+							<View style={styles.chipGroup}>
+								{(
+									[
+										{ key: 'left', label: '左对齐' },
+										{ key: 'center', label: '居中' },
+										{ key: 'right', label: '右对齐' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = lyricsTextAlign === key
+									return (
+										<Pressable
+											key={key}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() => setSettings({ lyricsTextAlign: key })}
+											style={[
+												styles.chip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							控制歌词文本与间奏点的水平对齐方式
+						</Text>
+					</View>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<View style={styles.settingTitleWithChips}>
+							<Text>歌词疏密</Text>
+							<View style={styles.chipGroup}>
+								{(
+									[
+										{ key: 'compact', label: '紧凑' },
+										{ key: 'normal', label: '适中' },
+										{ key: 'relaxed', label: '宽松' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = lyricsLineSpacing === key
+									return (
+										<Pressable
+											key={key}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() => setSettings({ lyricsLineSpacing: key })}
+											style={[
+												styles.chip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							控制歌词行距与译文间距的疏密程度
+						</Text>
+					</View>
+				</View>
 			</ScrollView>
 		</View>
 	)
@@ -510,5 +633,26 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'space-between',
 		marginTop: 16,
+	},
+	settingTextContainer: {
+		flex: 1,
+	},
+	settingTitleWithChips: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		flexWrap: 'wrap',
+		gap: 8,
+		marginBottom: 4,
+	},
+	chipGroup: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+	},
+	chip: {
+		paddingHorizontal: 9,
+		paddingVertical: 3,
+		borderRadius: 999,
+		borderWidth: 1,
 	},
 })

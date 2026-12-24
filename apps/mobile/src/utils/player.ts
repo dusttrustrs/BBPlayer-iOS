@@ -1,4 +1,4 @@
-import { type Track as OrpheusTrack } from '@bbplayer/orpheus'
+import { Orpheus, type Track as OrpheusTrack } from '@bbplayer/orpheus'
 import { router } from 'expo-router'
 import type { Result } from 'neverthrow'
 import { err, ok } from 'neverthrow'
@@ -158,6 +158,90 @@ async function addToQueue({
 			const result = convertToOrpheusTrack(track)
 			if (result.isOk()) orpheusTracks.push(result.value)
 		}
+
+		const shouldOpenPlayerAfter = () => {
+			if (playNow || startFromKey) {
+				const shouldOpenPlayer =
+					useAppStore.getState().settings.openPlayerOnTrackPress !== false
+				if (shouldOpenPlayer) {
+					requestAnimationFrame(() => {
+						try {
+							router.navigate('/player')
+						} catch {
+							// ignore navigation timing errors
+						}
+					})
+				}
+			}
+		}
+
+		if (!clearQueue && !playNext) {
+			const existingQueue = await Orpheus.getQueue()
+			const existingIndexById = new Map<string, number>()
+			existingQueue.forEach((t, idx) => {
+				if (!existingIndexById.has(t.id)) existingIndexById.set(t.id, idx)
+			})
+
+			const seen = new Set<string>()
+			const deduped: OrpheusTrack[] = []
+			for (const t of orpheusTracks) {
+				if (!seen.has(t.id)) {
+					seen.add(t.id)
+					deduped.push(t)
+				}
+			}
+
+			const missingTracks = deduped.filter((t) => !existingIndexById.has(t.id))
+			const targetId = startFromKey ?? deduped[0]?.id
+
+			if (missingTracks.length === 0) {
+				if (playNow && targetId) {
+					const existingIdx = existingIndexById.get(targetId)
+					if (existingIdx !== undefined) {
+						const current = await Orpheus.getCurrentTrack()
+						if (current?.id === targetId) {
+							const playing = await Orpheus.getIsPlaying()
+							if (!playing) await Orpheus.play()
+						} else {
+							await Orpheus.skipTo(existingIdx)
+						}
+					}
+				}
+				shouldOpenPlayerAfter()
+				return true
+			}
+
+			if (playNow && targetId && existingIndexById.has(targetId)) {
+				const existingIdx = existingIndexById.get(targetId)!
+				await enqueueTracks({
+					tracks: missingTracks,
+					playNow: false,
+					startFromKey: undefined,
+					playNext: false,
+					playlistId,
+				})
+				const current = await Orpheus.getCurrentTrack()
+				if (current?.id === targetId) {
+					const playing = await Orpheus.getIsPlaying()
+					if (!playing) await Orpheus.play()
+				} else {
+					await Orpheus.skipTo(existingIdx)
+				}
+				shouldOpenPlayerAfter()
+				return true
+			}
+
+			await enqueueTracks({
+				tracks: missingTracks,
+				playNow,
+				startFromKey: playNow ? targetId : undefined,
+				playNext: false,
+				playlistId,
+			})
+			shouldOpenPlayerAfter()
+			return true
+		}
+
 		const submit = clearQueue ? startPlayback : enqueueTracks
 		await submit({
 			tracks: orpheusTracks,
@@ -166,19 +250,7 @@ async function addToQueue({
 			playNext,
 			playlistId,
 		})
-		if (playNow || startFromKey) {
-			const shouldOpenPlayer =
-				useAppStore.getState().settings.openPlayerOnTrackPress !== false
-			if (shouldOpenPlayer) {
-				requestAnimationFrame(() => {
-					try {
-						router.navigate('/player')
-					} catch {
-						// ignore navigation timing errors
-					}
-				})
-			}
-		}
+		shouldOpenPlayerAfter()
 		return true
 	} catch (error) {
 		toastAndLogError('添加到播放队列失败', error, 'Utils.Player')

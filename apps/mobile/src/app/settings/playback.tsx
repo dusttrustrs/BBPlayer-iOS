@@ -90,8 +90,14 @@ export default function PlaybackSettingsPage() {
 	const enableQueueGrouping = useAppStore(
 		(state) => state.settings.enableQueueGrouping ?? true,
 	)
+	const playEntirePlaylistOnTrackTap = useAppStore(
+		(state) => state.settings.playEntirePlaylistOnTrackTap ?? false,
+	)
 	const rotatePlayerCover = useAppStore(
 		(state) => state.settings.rotatePlayerCover ?? false,
+	)
+	const rotatePlayerCoverDirection = useAppStore(
+		(state) => state.settings.rotatePlayerCoverDirection ?? 'cw',
 	)
 	const spectrumVisualizerStyle = useAppStore((state) =>
 		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
@@ -402,12 +408,59 @@ export default function PlaybackSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<View style={styles.settingTextContainer}>
-						<Text>旋转歌曲封面</Text>
+						<View style={styles.settingTitleWithChips}>
+							<Text>旋转歌曲封面</Text>
+							<View style={styles.spectrumStyleChipGroup}>
+								{(
+									[
+										{ key: 'cw', label: '顺时针' },
+										{ key: 'ccw', label: '逆时针' },
+									] as const
+								).map(({ key, label }) => {
+									const selected = rotatePlayerCoverDirection === key
+									return (
+										<Pressable
+											key={key}
+											accessibilityRole='radio'
+											accessibilityState={{ selected }}
+											onPress={() =>
+												setSettings({ rotatePlayerCoverDirection: key })
+											}
+											style={[
+												styles.spectrumStyleChip,
+												{
+													backgroundColor: selected
+														? colors.primaryContainer
+														: colors.surfaceVariant,
+													borderColor: selected
+														? colors.primary
+														: colors.outlineVariant,
+												},
+											]}
+										>
+											<Text
+												variant='labelSmall'
+												style={{
+													color: selected
+														? colors.onPrimaryContainer
+														: colors.onSurfaceVariant,
+													fontWeight: selected ? '600' : '400',
+												}}
+											>
+												{label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</View>
+						</View>
 						<Text
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							播放时顺时针匀速旋转圆形封面
+							{rotatePlayerCoverDirection === 'ccw'
+								? '开启后播放时逆时针匀速旋转圆形封面'
+								: '开启后播放时顺时针匀速旋转圆形封面'}
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -583,7 +636,7 @@ export default function PlaybackSettingsPage() {
 					/>
 				</View>
 
-				<SettingsSectionTitle title='播放列表' />
+				<SettingsSectionTitle title='播放队列' />
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>清空时保留当前播放</Text>
@@ -612,6 +665,24 @@ export default function PlaybackSettingsPage() {
 							setSettings({ enableQueueGrouping: value })
 						}}
 						testID='queue-grouping-switch'
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 10 }}>
+						<Text>点击歌单曲目加入整个歌单</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							开启后，点击歌单中的任意歌曲会将所属歌单全部歌曲加入播放队列并从该曲开始播放
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={playEntirePlaylistOnTrackTap}
+						onValueChange={(value) => {
+							setSettings({ playEntirePlaylistOnTrackTap: value })
+						}}
+						testID='play-entire-playlist-switch'
 					/>
 				</View>
 

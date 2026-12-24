@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect, useCallback } from 'react'
+import { useState, useLayoutEffect, useEffect, useCallback } from 'react'
 
 import { type Track, Orpheus } from '../ExpoOrpheusModule'
 
@@ -17,6 +17,13 @@ export function useAdjacentTracks() {
 	useLayoutEffect(() => {
 		refresh()
 	}, [currentTrack.track?.id, refresh])
+
+	useEffect(() => {
+		const sub = Orpheus.addListener('onQueueChanged', refresh)
+		return () => {
+			sub.remove()
+		}
+	}, [refresh])
 
 	return { adjacent, refresh }
 }

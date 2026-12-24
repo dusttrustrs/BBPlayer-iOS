@@ -63,9 +63,31 @@ private func appleEmphasisEasing(_ x: CGFloat) -> CGFloat {
 
 // MARK: - Metrics
 
+enum AppleLyricsTextAlign: String {
+    case left
+    case center
+    case right
+
+    var nsTextAlignment: NSTextAlignment {
+        switch self {
+        case .left: return .left
+        case .center: return .center
+        case .right: return .right
+        }
+    }
+}
+
+enum AppleLyricsLineSpacing: String {
+    case compact
+    case normal
+    case relaxed
+}
+
 final class AppleLyricsMetrics {
     let fontPx: CGFloat
     let fontFamily: String?
+    let textAlign: AppleLyricsTextAlign
+    let lineSpacing: AppleLyricsLineSpacing
     let mainFont: UIFont
     let subFont: UIFont
     let mainLineHeight: CGFloat
@@ -98,18 +120,40 @@ final class AppleLyricsMetrics {
         return UIFont.systemFont(ofSize: size, weight: weight)
     }
 
-    init(fontPx: CGFloat, fontFamily: String? = nil) {
+    init(
+        fontPx: CGFloat,
+        fontFamily: String? = nil,
+        textAlign: AppleLyricsTextAlign = .left,
+        lineSpacing: AppleLyricsLineSpacing = .normal
+    ) {
         self.fontPx = fontPx
         let normalizedFamily = fontFamily?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.fontFamily = (normalizedFamily?.isEmpty == false) ? normalizedFamily : nil
+        self.textAlign = textAlign
+        self.lineSpacing = lineSpacing
         self.mainFont = Self.resolveFont(size: fontPx, weight: .bold, family: self.fontFamily)
         self.subFont = Self.resolveFont(size: fontPx * 0.5, weight: .medium, family: self.fontFamily)
-        self.mainLineHeight = fontPx * 1.2
-        self.subLineHeight = fontPx * 0.75
-        self.linePaddingVertical = fontPx * 0.4
-        self.subLineGap = fontPx * 0.3
+        switch lineSpacing {
+        case .compact:
+            self.mainLineHeight = fontPx * 1.12
+            self.subLineHeight = fontPx * 0.70
+            self.linePaddingVertical = fontPx * 0.24
+            self.subLineGap = fontPx * 0.16
+            self.dotMargin = fontPx * 0.26
+        case .normal:
+            self.mainLineHeight = fontPx * 1.2
+            self.subLineHeight = fontPx * 0.75
+            self.linePaddingVertical = fontPx * 0.4
+            self.subLineGap = fontPx * 0.3
+            self.dotMargin = fontPx * 0.4
+        case .relaxed:
+            self.mainLineHeight = fontPx * 1.32
+            self.subLineHeight = fontPx * 0.84
+            self.linePaddingVertical = fontPx * 0.62
+            self.subLineGap = fontPx * 0.44
+            self.dotMargin = fontPx * 0.56
+        }
         self.cornerRadius = fontPx * 0.25
-        self.dotMargin = fontPx * 0.4
     }
 }
 
@@ -800,7 +844,8 @@ final class AppleMeasuredLineLayout {
             line.data.text,
             font: metrics.mainFont,
             lineHeight: metrics.mainLineHeight,
-            maxWidth: innerWidth
+            maxWidth: innerWidth,
+            alignment: metrics.textAlign.nsTextAlignment
         )
         self.mainCTLines = mLines
         self.mainBaselines = mBaselines
@@ -831,7 +876,8 @@ final class AppleMeasuredLineLayout {
                 subText,
                 font: metrics.subFont,
                 lineHeight: metrics.subLineHeight,
-                maxWidth: innerWidth
+                maxWidth: innerWidth,
+                alignment: metrics.textAlign.nsTextAlignment
             )
             self.subCTLines = sLines
             self.subBaselines = sBaselines
@@ -852,14 +898,15 @@ final class AppleMeasuredLineLayout {
         _ text: String,
         font: UIFont,
         lineHeight: CGFloat,
-        maxWidth: CGFloat
+        maxWidth: CGFloat,
+        alignment: NSTextAlignment
     ) -> ([CTLine], [CGFloat], [CGFloat], CGFloat, [CFRange]) {
         guard !text.isEmpty else { return ([], [], [], 0.0, []) }
         let para = NSMutableParagraphStyle()
         para.minimumLineHeight = lineHeight
         para.maximumLineHeight = lineHeight
         para.lineBreakMode = .byWordWrapping
-        para.alignment = .left
+        para.alignment = alignment
 
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,

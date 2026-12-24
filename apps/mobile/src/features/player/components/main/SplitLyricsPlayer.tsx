@@ -405,6 +405,7 @@ export function SplitLyricsPlayer({
 		doThumbUpAction({
 			bvid: currentTrack.bilibiliMetadata.bvid,
 			like: !isThumbUp,
+			track: currentTrack,
 		})
 	}, [
 		isThumbUpPending,

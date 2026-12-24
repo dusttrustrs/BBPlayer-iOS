@@ -14,19 +14,25 @@ import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMen
 import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
 import renderToViewItem from '@/features/playlist/remote/toview/components/Item'
+import { expandTracksMultiPages } from '@/features/playlist/shared/multiPageHelpers'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import {
 	useClearToViewVideoList,
 	useDeleteToViewVideo,
 } from '@/hooks/mutations/bilibili/video'
-import { useGetToViewVideoList } from '@/hooks/queries/bilibili/video'
+import {
+	useGetToViewVideoList,
+	videoDataQueryKeys,
+} from '@/hooks/queries/bilibili/video'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useDoubleTapScrollToTop } from '@/hooks/ui/useDoubleTapScrollToTop'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { usePlaylistBackgroundColor } from '@/hooks/ui/usePlaylistBackgroundColor'
+import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { bv2av } from '@/lib/api/bilibili/utils'
 import { recordMultiPageCountsBatch } from '@/lib/cache/multiPageCache'
+import { queryClient } from '@/lib/config/queryClient'
 import { syncFacade } from '@/lib/facades/syncBilibiliPlaylist'
 import type { BilibiliToViewVideoList } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
@@ -172,13 +178,79 @@ export default function ToViewPage() {
 			return
 		}
 
-		await addToQueue({
-			tracks: tracksData,
-			playNow: true,
-			clearQueue: true,
-			playNext: false,
-		})
+		const toastId = 'expand-mp-toview'
+		toast.loading('正在展开分 P 曲目…', { id: toastId, duration: Infinity })
+		try {
+			const { tracks: expandedTracks } = await expandTracksMultiPages(
+				tracksData,
+				{ isRemote: true },
+			)
+			toast.dismiss(toastId)
+			await addToQueue({
+				tracks: expandedTracks,
+				playNow: true,
+				clearQueue: true,
+				playNext: false,
+			})
+		} catch (e) {
+			toast.dismiss(toastId)
+			toastAndLogError('播放全部失败', e, 'UI.Playlist.Remote')
+		}
 	}, [tracksData])
+
+	const handleBatchDeleteSelected = useCallback(() => {
+		const avids = Array.from(selected)
+		if (avids.length === 0) return
+		alert(
+			'移出稍后再看',
+			`确定从稍后再看移除选中的 ${avids.length} 首歌曲？`,
+			[
+				{ text: '取消' },
+				{
+					text: '确定',
+					onPress: () => {
+						exitSelectMode()
+						void (async () => {
+							const toastId = `toview-del-${Date.now()}`
+							toast.loading(`正在删除 (0/${avids.length})...`, {
+								id: toastId,
+								duration: Infinity,
+							})
+							let okCount = 0
+							let failCount = 0
+							for (let i = 0; i < avids.length; i++) {
+								const res = await bilibiliApi.deleteToViewVideo({
+									avid: avids[i],
+									deleteAllViewed: false,
+								})
+								if (res.isOk()) okCount++
+								else failCount++
+								toast.loading(`正在删除 (${i + 1}/${avids.length})...`, {
+									id: toastId,
+									duration: Infinity,
+								})
+							}
+							await queryClient.invalidateQueries({
+								queryKey: videoDataQueryKeys.getToViewVideoList(),
+							})
+							if (failCount === 0) {
+								toast.success(`已移除 ${okCount} 首歌曲`, {
+									id: toastId,
+									duration: 2000,
+								})
+							} else {
+								toast.info(`移除完成：成功 ${okCount}，失败 ${failCount}`, {
+									id: toastId,
+									duration: 3000,
+								})
+							}
+						})()
+					},
+				},
+			],
+			{ cancelable: true },
+		)
+	}, [selected, exitSelectMode])
 
 	const menuActions = useMenuActions([
 		{
@@ -264,6 +336,10 @@ export default function ToViewPage() {
 							}
 						/>
 						<Appbar.Action
+							icon='trash-can'
+							onPress={handleBatchDeleteSelected}
+						/>
+						<Appbar.Action
 							icon='playlist-plus'
 							onPress={() => {
 								const trackMap = new Map(tracksData.map((t) => [t.id, t]))
@@ -282,6 +358,24 @@ export default function ToViewPage() {
 								})
 							}}
 						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracksData
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
 					</>
 				) : null}
 				<MenuView {...menuActions}>
@@ -296,6 +390,13 @@ export default function ToViewPage() {
 					playTrack={handlePlay}
 					trackMenuItems={trackMenuItems}
 					selection={selection}
+					enablePlayEntirePlaylist
+					onDeleteTrack={(track) =>
+						deleteToViewVideo({
+							avid: track.id,
+							deleteAllViewed: false,
+						})
+					}
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

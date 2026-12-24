@@ -217,6 +217,24 @@ export default function CollectionPage() {
 								})
 							}}
 						/>
+						<Appbar.Action
+							icon='star-plus-outline'
+							onPress={() => {
+								const bvids = Array.from(
+									new Set(
+										tracks
+											.filter((t) => selected.has(t.id))
+											.map((t) => t.bilibiliMetadata.bvid)
+											.filter(Boolean),
+									),
+								)
+								if (bvids.length === 0) {
+									toast.info('请先选择歌曲')
+									return
+								}
+								openModal('AddVideoToBilibiliFavorite', { bvids })
+							}}
+						/>
 					</>
 				) : null}
 			</Appbar.Header>
@@ -228,6 +246,7 @@ export default function CollectionPage() {
 					playTrack={playTrack}
 					trackMenuItems={trackMenuItems}
 					selection={selection}
+					enablePlayEntirePlaylist
 					ListHeaderComponent={
 						<PlaylistHeader
 							cover={coverRef ?? undefined}

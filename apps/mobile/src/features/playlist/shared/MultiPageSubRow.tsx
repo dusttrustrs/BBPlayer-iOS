@@ -18,6 +18,7 @@ export interface MultiPageSubRowMenuItem {
 	title: string
 	leadingIcon?: ReturnType<typeof ExpoIcon.select>
 	onPress: () => void
+	danger?: boolean
 }
 
 interface MultiPageSubRowProps {
@@ -42,9 +43,10 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 	const { colors } = useTheme()
 	const isCurrentTrack = useIsCurrentTrack(track.uniqueKey)
 	const menuActions = useMenuActions(
-		(menuItems ?? []).map(({ leadingIcon, ...item }) => ({
+		(menuItems ?? []).map(({ leadingIcon, danger, ...item }) => ({
 			...item,
 			image: leadingIcon,
+			...(danger ? { attributes: { destructive: true } } : {}),
 		})),
 	)
 

@@ -29,8 +29,26 @@ class OrpheusQueueManager {
 
     // MARK: - Static Global Helpers (invoked from ExpoOrpheusModule)
 
+    private static func ensureActive() -> OrpheusQueueManager? {
+        _ = OrpheusPlayerManager.shared
+        return Self.sharedActive
+    }
+
+    private static func cloneTrack(_ src: Track, groupId: String?, groupTitle: String?) -> Track {
+        var copy = Track()
+        copy.id = src.id
+        copy.url = src.url
+        copy.title = src.title
+        copy.artist = src.artist
+        copy.artwork = src.artwork
+        copy.duration = src.duration
+        copy.groupId = (groupId?.isEmpty == false) ? groupId : nil
+        copy.groupTitle = (groupTitle?.isEmpty == false) ? groupTitle : nil
+        return copy
+    }
+
     static func setGroupingEnabledGlobal(_ enabled: Bool) {
-        if let mgr = Self.sharedActive {
+        if let mgr = ensureActive() {
             mgr.setGroupingEnabled(enabled)
         } else {
             Self.isQueueGroupingEnabled = enabled
@@ -39,7 +57,7 @@ class OrpheusQueueManager {
     }
 
     static func groupTracksGlobal(at indices: [Int], title: String?) -> String {
-        guard let mgr = Self.sharedActive else { return "" }
+        guard let mgr = ensureActive() else { return "" }
         let gid = mgr.groupTracks(at: indices, title: title)
         if !gid.isEmpty {
             notifyQueueChanged()
@@ -48,21 +66,21 @@ class OrpheusQueueManager {
     }
 
     static func ungroupTracksGlobal(groupId: String) {
-        guard let mgr = Self.sharedActive else { return }
+        guard let mgr = ensureActive() else { return }
         if mgr.ungroupTracks(groupId: groupId) {
             notifyQueueChanged()
         }
     }
 
     static func ungroupIndicesGlobal(at indices: [Int]) {
-        guard let mgr = Self.sharedActive else { return }
+        guard let mgr = ensureActive() else { return }
         if mgr.ungroupIndices(indices) {
             notifyQueueChanged()
         }
     }
 
     static func renameGroupGlobal(groupId: String, title: String) {
-        guard let mgr = Self.sharedActive else { return }
+        guard let mgr = ensureActive() else { return }
         if mgr.renameGroup(groupId: groupId, title: title) {
             notifyQueueChanged()
         }
@@ -235,9 +253,7 @@ class OrpheusQueueManager {
         let finalTitle = !trimmedTitle.isEmpty ? trimmedTitle : ((fallbackTitle?.isEmpty == false ? fallbackTitle! : "自定义分组"))
 
         let selectedItems: [(orig: Int, track: Track)] = validSorted.map { idx in
-            var copy = indexedItems[idx].track
-            copy.groupId = newGroupId
-            copy.groupTitle = finalTitle
+            let copy = Self.cloneTrack(indexedItems[idx].track, groupId: newGroupId, groupTitle: finalTitle)
             return (orig: idx, track: copy)
         }
 
@@ -268,8 +284,7 @@ class OrpheusQueueManager {
         var changed = false
         for i in 0..<backingQueue.count {
             if backingQueue[i].groupId == groupId {
-                backingQueue[i].groupId = nil
-                backingQueue[i].groupTitle = nil
+                backingQueue[i] = Self.cloneTrack(backingQueue[i], groupId: nil, groupTitle: nil)
                 changed = true
             }
         }
@@ -292,8 +307,7 @@ class OrpheusQueueManager {
         var changed = false
         for idx in valid {
             if backingQueue[idx].groupId != nil {
-                backingQueue[idx].groupId = nil
-                backingQueue[idx].groupTitle = nil
+                backingQueue[idx] = Self.cloneTrack(backingQueue[idx], groupId: nil, groupTitle: nil)
                 changed = true
             }
         }
@@ -318,7 +332,7 @@ class OrpheusQueueManager {
         var changed = false
         for i in 0..<backingQueue.count {
             if backingQueue[i].groupId == groupId && backingQueue[i].groupTitle != trimmed {
-                backingQueue[i].groupTitle = trimmed
+                backingQueue[i] = Self.cloneTrack(backingQueue[i], groupId: groupId, groupTitle: trimmed)
                 changed = true
             }
         }
@@ -336,8 +350,7 @@ class OrpheusQueueManager {
         var changed = false
         for i in 0..<backingQueue.count {
             if let gid = backingQueue[i].groupId, gid.hasPrefix("custom::"), (counts[gid] ?? 0) < 2 {
-                backingQueue[i].groupId = nil
-                backingQueue[i].groupTitle = nil
+                backingQueue[i] = Self.cloneTrack(backingQueue[i], groupId: nil, groupTitle: nil)
                 changed = true
             }
         }
@@ -482,19 +495,69 @@ class OrpheusQueueManager {
     func append(tracks: [Track]) {
         lock.lock()
         defer { lock.unlock() }
+        guard !tracks.isEmpty else { return }
+
+        var existingIndexById: [String: Int] = [:]
+        existingIndexById.reserveCapacity(backingQueue.count)
+        for i in 0..<backingQueue.count {
+            if existingIndexById[backingQueue[i].id] == nil {
+                existingIndexById[backingQueue[i].id] = i
+            }
+        }
+
+        var uniqueNewTracks: [Track] = []
+        uniqueNewTracks.reserveCapacity(tracks.count)
+        var seenIncomingIds = Set<String>()
+
+        for track in tracks {
+            if let existingIdx = existingIndexById[track.id] {
+                let existing = backingQueue[existingIdx]
+                if (existing.groupId == nil || existing.groupId?.isEmpty == true),
+                   let newGid = track.groupId, !newGid.isEmpty {
+                    backingQueue[existingIdx] = Self.cloneTrack(
+                        existing,
+                        groupId: newGid,
+                        groupTitle: track.groupTitle
+                    )
+                }
+                continue
+            }
+            if seenIncomingIds.contains(track.id) {
+                continue
+            }
+            seenIncomingIds.insert(track.id)
+            uniqueNewTracks.append(track)
+        }
+
+        guard !uniqueNewTracks.isEmpty else { return }
+
         let startIndex = backingQueue.count
-        backingQueue.append(contentsOf: tracks)
+        backingQueue.append(contentsOf: uniqueNewTracks)
 
         if pendingShuffleInit {
             generateShuffleIndices()
             pendingShuffleInit = false
         } else if var indices = shuffleIndices {
             if Self.isQueueGroupingEnabled {
+                var existingUnits: [[Int]] = []
+                for idx in indices {
+                    guard idx >= 0 && idx < backingQueue.count else { continue }
+                    let gid = backingQueue[idx].groupId
+                    if let gid = gid, !gid.isEmpty,
+                       let lastIdx = existingUnits.last?.last,
+                       lastIdx >= 0 && lastIdx < backingQueue.count,
+                       backingQueue[lastIdx].groupId == gid {
+                        existingUnits[existingUnits.count - 1].append(idx)
+                    } else {
+                        existingUnits.append([idx])
+                    }
+                }
+
                 var newUnits: [[Int]] = []
                 var groupUnitIndex: [String: Int] = [:]
-                for offset in 0..<tracks.count {
+                for offset in 0..<uniqueNewTracks.count {
                     let backingIdx = startIndex + offset
-                    if let gid = tracks[offset].groupId, !gid.isEmpty {
+                    if let gid = uniqueNewTracks[offset].groupId, !gid.isEmpty {
                         if let existingPos = groupUnitIndex[gid] {
                             newUnits[existingPos].append(backingIdx)
                         } else {
@@ -505,9 +568,18 @@ class OrpheusQueueManager {
                         newUnits.append([backingIdx])
                     }
                 }
-                indices.append(contentsOf: newUnits.flatMap { $0 })
+
+                for unit in newUnits {
+                    let insertPos = Int.random(in: 0...existingUnits.count)
+                    existingUnits.insert(unit, at: insertPos)
+                }
+                indices = existingUnits.flatMap { $0 }
             } else {
-                indices.append(contentsOf: startIndex..<(startIndex + tracks.count))
+                for offset in 0..<uniqueNewTracks.count {
+                    let backingIdx = startIndex + offset
+                    let insertPos = Int.random(in: 0...indices.count)
+                    indices.insert(backingIdx, at: insertPos)
+                }
             }
             shuffleIndices = indices
         }

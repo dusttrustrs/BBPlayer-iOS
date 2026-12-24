@@ -6,6 +6,7 @@ import { Button, Text, useTheme } from 'react-native-paper'
 import { DataFetchingError } from '@/features/library/shared/DataFetchingError'
 import { RecommendListSkeleton } from '@/features/library/skeletons/LibraryTabSkeleton'
 import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
+import { expandTracksMultiPages } from '@/features/playlist/shared/multiPageHelpers'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import {
 	useGetHotSongsToplist,
@@ -78,15 +79,34 @@ export const RecommendListComponent = memo(function RecommendListComponent() {
 		for (const t of tracks) {
 			void syncFacade.addTrackToLocal(t)
 		}
-		const success = await addToQueue({
-			tracks,
-			playNow: true,
-			clearQueue: true,
-			startFromKey: tracks[0]?.uniqueKey,
-			playNext: false,
-		})
-		if (success) {
-			toast.success('已开始播放全部')
+		const expandToastId = 'expand-mp-recommend'
+		let shownLoadingToast = false
+		try {
+			const expanded = await expandTracksMultiPages(tracks, {
+				startFromKey: tracks[0]?.uniqueKey,
+				isRemote: true,
+				onProgress: (expanding) => {
+					if (expanding) {
+						shownLoadingToast = true
+						toast.loading('正在展开分 P 曲目...', { id: expandToastId })
+					} else if (shownLoadingToast) {
+						toast.dismiss(expandToastId)
+						shownLoadingToast = false
+					}
+				},
+			})
+			const success = await addToQueue({
+				tracks: expanded.tracks,
+				playNow: true,
+				clearQueue: true,
+				startFromKey: expanded.startFromKey ?? expanded.tracks[0]?.uniqueKey,
+				playNext: false,
+			})
+			if (success) {
+				toast.success('已开始播放全部')
+			}
+		} finally {
+			if (shownLoadingToast) toast.dismiss(expandToastId)
 		}
 	}, [items])
 

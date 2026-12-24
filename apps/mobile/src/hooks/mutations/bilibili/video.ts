@@ -3,22 +3,36 @@ import { useMutation } from '@tanstack/react-query'
 import { videoDataQueryKeys } from '@/hooks/queries/bilibili/video'
 import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { queryClient } from '@/lib/config/queryClient'
+import { likedPlaylistService } from '@/lib/services/likedPlaylistService'
 import type { BilibiliToViewVideoList } from '@/types/apis/bilibili'
+import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
 import { returnOrThrowAsync } from '@/utils/neverthrow-utils'
 import toast from '@/utils/toast'
 
 export const useThumbUpVideo = () => {
 	return useMutation({
-		mutationFn: ({ bvid, like }: { bvid: string; like: boolean }) =>
+		mutationFn: ({
+			bvid,
+			like,
+		}: {
+			bvid: string
+			like: boolean
+			track?: Track
+		}) =>
 			returnOrThrowAsync(
 				bilibiliApi.thumbUpVideo({ bvid, like }).map((res) => res ?? undefined),
 			),
-		onSuccess: (_, { bvid, like }) => {
+		onSuccess: (_, { bvid, like, track }) => {
 			queryClient.setQueryData(
 				videoDataQueryKeys.getVideoIsThumbUp(bvid),
 				like ? 1 : 0,
 			)
+			if (like) {
+				void likedPlaylistService.addLikedTrack(bvid, track)
+			} else {
+				void likedPlaylistService.removeLikedTrack(bvid, track)
+			}
 			toast.successOnce(
 				'toast_shown_thumb_up',
 				`${like ? '点赞' : '取消点赞'}成功`,

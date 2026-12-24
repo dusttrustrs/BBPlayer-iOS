@@ -10,13 +10,14 @@ import { Divider, Icon, Text, useTheme } from 'react-native-paper'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
 import { ReorderableRow } from '@/components/common/ReorderableListAnimation'
+import { likedPlaylistService } from '@/lib/services/likedPlaylistService'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
 
 export const PLAYLIST_ROW_HEIGHT = 80
 
 export interface LocalPlaylistItemProps {
-	item: Playlist & { isToView?: boolean }
+	item: Playlist & { isToView?: boolean; isLikedPlaylist?: boolean }
 	index?: number
 	canDrag?: boolean
 	isDragging?: boolean
@@ -73,6 +74,18 @@ const LocalPlaylistItem = memo(
 							style={styles.rectButton}
 							onPress={() => {
 								if (isDragging || didDragRef.current) return
+								if (item.isLikedPlaylist && item.id <= 0) {
+									void likedPlaylistService
+										.ensureLikedPlaylist()
+										.then((ensuredId) => {
+											if (!ensuredId) return
+											router.navigate({
+												pathname: '/playlist/local/[id]',
+												params: { id: String(ensuredId) },
+											})
+										})
+									return
+								}
 								router.navigate({
 									pathname: item.isToView
 										? '/playlist/remote/toview'
@@ -83,12 +96,22 @@ const LocalPlaylistItem = memo(
 							testID={`local-playlist-${item.id}`}
 						>
 							<View style={styles.itemContainer}>
-								<CoverWithPlaceHolder
-									id={item.id}
-									cover={item.coverUrl}
-									title={item.title}
-									size={LIST_ITEM_COVER_SIZE}
-								/>
+								{item.isLikedPlaylist && !item.coverUrl ? (
+									<View style={styles.likedCover}>
+										<Icon
+											source='heart'
+											size={26}
+											color='#ffffff'
+										/>
+									</View>
+								) : (
+									<CoverWithPlaceHolder
+										id={item.id}
+										cover={item.coverUrl}
+										title={item.title}
+										size={LIST_ITEM_COVER_SIZE}
+									/>
+								)}
 								<View style={styles.textContainer}>
 									<Text
 										variant='titleMedium'
@@ -102,6 +125,13 @@ const LocalPlaylistItem = memo(
 												? '与\u2009B\u2009站「稍后再看」同步'
 												: `${item.itemCount}\u2009首歌曲`}
 										</Text>
+										{item.isLikedPlaylist && (
+											<Icon
+												source='heart'
+												color='#fb7299'
+												size={13}
+											/>
+										)}
 										{item.isPinned && (
 											<Icon
 												source='pin'
@@ -161,6 +191,14 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		padding: 8,
+	},
+	likedCover: {
+		width: LIST_ITEM_COVER_SIZE,
+		height: LIST_ITEM_COVER_SIZE,
+		borderRadius: 10,
+		backgroundColor: '#fb7299',
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	textContainer: {
 		marginLeft: 12,

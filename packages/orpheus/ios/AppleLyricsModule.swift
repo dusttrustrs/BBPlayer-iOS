@@ -304,6 +304,14 @@ public class BBPlayerLyricsViewModule: Module {
                 view.setBottomInset(value ?? 0.0)
             }
 
+            Prop("textAlign") { (view: AppleLyricsView, value: String?) in
+                view.setTextAlign(value ?? "left")
+            }
+
+            Prop("lineSpacing") { (view: AppleLyricsView, value: String?) in
+                view.setLineSpacing(value ?? "normal")
+            }
+
             Events("onLinePress", "onBackgroundPress")
         }
     }

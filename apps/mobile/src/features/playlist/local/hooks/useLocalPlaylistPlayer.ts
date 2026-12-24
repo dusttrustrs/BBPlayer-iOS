@@ -2,7 +2,11 @@ import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { useCallback } from 'react'
 
 import { type PlaylistSort, sortTracks } from '@/features/playlist/local/sort'
-import { playMultiPageFromFirstPart } from '@/features/playlist/shared/multiPageHelpers'
+import {
+	expandTracksMultiPages,
+	playMultiPageFromFirstPart,
+} from '@/features/playlist/shared/multiPageHelpers'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { playlistService } from '@/lib/services/playlistService'
 import type { Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
@@ -77,20 +81,41 @@ export function useLocalPlaylistPlayer(
 				return
 			}
 
+			const expandToastId = `expand-mp-local-${playlistId}`
+			let shownLoadingToast = false
 			try {
+				const expanded = await expandTracksMultiPages(tracks, {
+					startFromKey: startFromId,
+					isOffline,
+					playableOfflineKeys,
+					isRemote: false,
+					onProgress: (expanding) => {
+						if (expanding) {
+							shownLoadingToast = true
+							toast.loading('正在展开分 P 曲目...', { id: expandToastId })
+						} else if (shownLoadingToast) {
+							toast.dismiss(expandToastId)
+							shownLoadingToast = false
+						}
+					},
+				})
+				if (expanded.tracks.length === 0) {
+					return
+				}
 				await addToQueue({
 					playlistId,
-					tracks: tracks,
+					tracks: expanded.tracks,
 					playNow: true,
 					clearQueue: true,
-					startFromKey: startFromId,
+					startFromKey: expanded.startFromKey,
 					playNext: false,
 				})
 			} catch (error) {
+				if (shownLoadingToast) toast.dismiss(expandToastId)
 				toastAndLogError('播放全部失败', error, SCOPE)
 			}
 		},
-		[playlistId, isOffline, sort],
+		[playlistId, isOffline, playableOfflineKeys, sort],
 	)
 
 	const handleTrackPress = useCallback(
@@ -106,6 +131,12 @@ export function useLocalPlaylistPlayer(
 				toast.show('当前无网络，无法播放，请检查网络设置')
 				return
 			}
+			const playEntirePlaylist =
+				useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false
+			if (playEntirePlaylist) {
+				void playAll(track.uniqueKey)
+				return
+			}
 			void addToQueue({
 				playlistId,
 				tracks: [track],
@@ -115,7 +146,7 @@ export function useLocalPlaylistPlayer(
 				playNext: false,
 			})
 		},
-		[playlistId, isOffline, playableOfflineKeys],
+		[playlistId, isOffline, playableOfflineKeys, playAll],
 	)
 
 	const playMultiPageGroup = useCallback(
@@ -129,6 +160,12 @@ export function useLocalPlaylistPlayer(
 				parentTrack.source === 'bilibili' &&
 				!parentTrack.bilibiliMetadata.videoIsValid
 			) {
+				return
+			}
+			const playEntirePlaylist =
+				useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false
+			if (playEntirePlaylist) {
+				void playAll(startPartKey ?? parentTrack.uniqueKey)
 				return
 			}
 			let targetParts = existingParts
@@ -160,7 +197,7 @@ export function useLocalPlaylistPlayer(
 				isRemote: false,
 			})
 		},
-		[playlistId, isOffline, playableOfflineKeys],
+		[playlistId, isOffline, playableOfflineKeys, playAll],
 	)
 
 	return { playAll, handleTrackPress, playMultiPageGroup }

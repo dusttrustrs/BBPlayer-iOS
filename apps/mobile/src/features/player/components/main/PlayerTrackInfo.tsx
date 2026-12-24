@@ -112,14 +112,25 @@ export function TrackInfo({
 			(state.settings as { rotatePlayerCover?: boolean }).rotatePlayerCover ??
 			false,
 	)
+	const rotatePlayerCoverDirection = useAppStore(
+		(state) => state.settings.rotatePlayerCoverDirection ?? 'cw',
+	)
 	const allowCoverRotation = rotatePlayerCover && (!isPodcast || forceCircle)
 
 	const rotation = useSharedValue(0)
+	const rotationDirection = useSharedValue(
+		rotatePlayerCoverDirection === 'ccw' ? -1 : 1,
+	)
+
+	useEffect(() => {
+		rotationDirection.set(rotatePlayerCoverDirection === 'ccw' ? -1 : 1)
+	}, [rotatePlayerCoverDirection, rotationDirection])
 
 	const frameCallback = useFrameCallback((frameInfo) => {
 		'worklet'
 		const delta = frameInfo.timeSincePreviousFrame ?? 16.6
-		rotation.set((rotation.value + (360 / 20000) * delta) % 360)
+		const step = (360 / 20000) * delta * rotationDirection.value
+		rotation.set((((rotation.value + step) % 360) + 360) % 360)
 	}, false)
 
 	const animatedRotateStyle = useAnimatedStyle(() => ({
@@ -172,6 +183,7 @@ export function TrackInfo({
 		doThumbUpAction({
 			bvid: currentTrack.bilibiliMetadata.bvid,
 			like: !isThumbUp,
+			track: currentTrack,
 		})
 	}
 

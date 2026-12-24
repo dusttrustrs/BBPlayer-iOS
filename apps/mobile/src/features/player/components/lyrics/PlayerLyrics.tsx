@@ -141,6 +141,12 @@ const Lyrics = memo(function Lyrics({
 			(state.settings.enableAppleStyleLyrics ?? true),
 	)
 	const lyricsFontFamily = useLyricsCustomFontFamily()
+	const lyricsTextAlign = useAppStore(
+		(state) => state.settings.lyricsTextAlign ?? 'left',
+	)
+	const lyricsLineSpacing = useAppStore(
+		(state) => state.settings.lyricsLineSpacing ?? 'normal',
+	)
 
 	const scrollToIndex = useCallback(
 		(index: number, animated = true) => {
@@ -492,7 +498,7 @@ const Lyrics = memo(function Lyrics({
 					<RNText
 						style={[
 							styles.rawLyricsText,
-							{ color: colors.onSurface },
+							{ color: colors.onSurface, textAlign: lyricsTextAlign },
 							lyricsFontFamily ? { fontFamily: lyricsFontFamily } : undefined,
 						]}
 					>
@@ -572,6 +578,8 @@ const Lyrics = memo(function Lyrics({
 								preferredLyricType={preferredLyricType}
 								fontFamily={lyricsFontFamily}
 								immersiveMode={immersiveMode}
+								textAlign={lyricsTextAlign}
+								lineSpacing={lyricsLineSpacing}
 							/>
 						</View>
 					)
@@ -604,6 +612,8 @@ const Lyrics = memo(function Lyrics({
 			topInset={effectiveTopInset}
 			bottomInset={effectiveBottomInset}
 			fontFamily={lyricsFontFamily ?? ''}
+			textAlign={lyricsTextAlign}
+			lineSpacing={lyricsLineSpacing}
 			onLinePress={({ nativeEvent }) => {
 				void handleJumpToLyric(nativeEvent.index)
 			}}

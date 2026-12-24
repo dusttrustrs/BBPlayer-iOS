@@ -37,10 +37,19 @@ import {
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
+import {
+	LIKED_PLAYLIST_DESCRIPTION,
+	LIKED_PLAYLIST_TITLE,
+} from '@/lib/services/likedPlaylistService'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
 
 import LocalPlaylistItem, { PLAYLIST_ROW_HEIGHT } from './LocalPlaylistItem'
+
+type LibraryPlaylistItem = Playlist & {
+	isToView?: boolean
+	isLikedPlaylist?: boolean
+}
 
 export const libraryPlaylistDragging$ = observable(false)
 
@@ -78,11 +87,13 @@ const renderPlaylistItem = ({
 	index,
 	extraData,
 }: {
-	item: Playlist & { isToView?: boolean }
+	item: LibraryPlaylistItem
 	index: number
 	extraData?: PlaylistListExtraData
 }) => {
-	const isDraggable = Boolean(extraData?.canDragReorder && !item.isToView)
+	const isDraggable = Boolean(
+		extraData?.canDragReorder && !item.isToView && !item.isLikedPlaylist,
+	)
 	return (
 		<LocalPlaylistItem
 			item={item}
@@ -105,6 +116,9 @@ const LocalPlaylistListComponent = memo(() => {
 	const deferredSearchQuery = useDeferredValue(searchQuery)
 	const openModal = useModalStore((state) => state.open)
 	const hasBilibiliCookie = useAppStore((state) => state.hasBilibiliCookie)
+	const likedPlaylistId = useAppStore(
+		(state) => state.settings.likedPlaylistId ?? null,
+	)
 	const playlistOrder = useAppStore((state) => state.settings.playlistOrder)
 	const setSettings = useAppStore((state) => state.setSettings)
 
@@ -137,18 +151,55 @@ const LocalPlaylistListComponent = memo(() => {
 		return [...unknown, ...known]
 	}, [playlists, playlistOrder])
 
-	const finalPlaylists = useMemo<(Playlist & { isToView?: boolean })[]>(() => {
+	const { likedPlaylist, regularPlaylists } = useMemo(() => {
+		let matched: Playlist | undefined
+		const rest: Playlist[] = []
+		for (const p of orderedPlaylists) {
+			const isLiked =
+				!matched &&
+				p.type === 'local' &&
+				((likedPlaylistId !== null && p.id === likedPlaylistId) ||
+					p.title === LIKED_PLAYLIST_TITLE)
+			if (isLiked) {
+				matched = p
+			} else {
+				rest.push(p)
+			}
+		}
+		return { likedPlaylist: matched, regularPlaylists: rest }
+	}, [orderedPlaylists, likedPlaylistId])
+
+	const finalPlaylists = useMemo<LibraryPlaylistItem[]>(() => {
 		if (deferredSearchQuery.trim()) {
 			return searchResults ?? []
 		}
 
-		if (orderedPlaylists.length === 0) return []
+		const pinned: LibraryPlaylistItem[] = [
+			likedPlaylist
+				? { ...likedPlaylist, isLikedPlaylist: true }
+				: {
+						playerPreference: 'inherit',
+						id: -999999,
+						title: LIKED_PLAYLIST_TITLE,
+						author: null,
+						description: LIKED_PLAYLIST_DESCRIPTION,
+						coverUrl: null,
+						itemCount: 0,
+						type: 'local',
+						remoteSyncId: null,
+						lastSyncedAt: null,
+						shareId: null,
+						shareRole: null,
+						lastShareSyncAt: null,
+						createdAt: new Date(),
+						updatedAt: new Date(),
+						isLikedPlaylist: true,
+					},
+		]
 
-		if (!hasBilibiliCookie()) {
-			return orderedPlaylists
-		}
-		return [
-			{
+		if (hasBilibiliCookie()) {
+			pinned.push({
+				playerPreference: 'inherit',
 				id: 1145141919810,
 				title: '稍后再看',
 				author: null,
@@ -158,29 +209,50 @@ const LocalPlaylistListComponent = memo(() => {
 				type: 'favorite',
 				remoteSyncId: null,
 				lastSyncedAt: null,
+				shareId: null,
+				shareRole: null,
+				lastShareSyncAt: null,
 				createdAt: new Date(),
 				updatedAt: new Date(),
 				isToView: true,
-			},
-			...orderedPlaylists,
-		] as (Playlist & { isToView?: boolean })[]
-	}, [hasBilibiliCookie, orderedPlaylists, deferredSearchQuery, searchResults])
+			})
+		}
+
+		return [...pinned, ...regularPlaylists]
+	}, [
+		hasBilibiliCookie,
+		likedPlaylist,
+		regularPlaylists,
+		deferredSearchQuery,
+		searchResults,
+	])
+
+	const minDraggableIndex = useMemo(() => {
+		let offset = 0
+		while (
+			offset < finalPlaylists.length &&
+			(finalPlaylists[offset].isLikedPlaylist ||
+				finalPlaylists[offset].isToView)
+		) {
+			offset++
+		}
+		return offset
+	}, [finalPlaylists])
 
 	const canDragReorder =
-		!deferredSearchQuery.trim() && orderedPlaylists.length >= 2
-	const minDraggableIndex = finalPlaylists[0]?.isToView ? 1 : 0
+		!deferredSearchQuery.trim() && regularPlaylists.length >= 2
 
 	const listRef = useRef<LegendListRef>(null)
 	const finalPlaylistsRef = useRef(finalPlaylists)
-	const orderedPlaylistsRef = useRef(orderedPlaylists)
+	const regularPlaylistsRef = useRef(regularPlaylists)
 	const minDraggableIndexRef = useRef(minDraggableIndex)
 	const canDragReorderRef = useRef(canDragReorder)
 	useEffect(() => {
 		finalPlaylistsRef.current = finalPlaylists
 	}, [finalPlaylists])
 	useEffect(() => {
-		orderedPlaylistsRef.current = orderedPlaylists
-	}, [orderedPlaylists])
+		regularPlaylistsRef.current = regularPlaylists
+	}, [regularPlaylists])
 	useEffect(() => {
 		minDraggableIndexRef.current = minDraggableIndex
 	}, [minDraggableIndex])
@@ -193,7 +265,7 @@ const LocalPlaylistListComponent = memo(() => {
 			const offset = minDraggableIndexRef.current
 			const fromReal = from - offset
 			const toReal = to - offset
-			const current = orderedPlaylistsRef.current
+			const current = regularPlaylistsRef.current
 			if (
 				fromReal >= 0 &&
 				fromReal < current.length &&
