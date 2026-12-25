@@ -23,7 +23,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { TabBarChristmasCap } from '@/components/christmas/ChristmasDecorations'
+import { LiquidGlassChristmasLights } from '@/components/christmas/ChristmasDecorations'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
@@ -380,145 +380,148 @@ export function FloatingTabBar({
 				},
 			]}
 		>
-			<View
-				style={[
-					styles.capsule,
-					{
-						width: pillWidth,
-						backgroundColor: capsuleBackground,
-						borderColor: capsuleBorderColor,
-						shadowOpacity: isDark ? 0.36 : 0.14,
-					},
-				]}
-				accessibilityRole='tablist'
-				testID='floating-tab-bar'
-			>
-				<TabBarChristmasCap
-					width={pillWidth}
-					isDark={isDark}
-					variant='md3'
-				/>
-				<GestureDetector gesture={scrubPan}>
-					<View style={styles.pillInnerRow}>
-						{/* 弹性滑块激活指示胶囊（支持点击弹簧切换与手指无级滑动调节） */}
-						<Animated.View
-							pointerEvents='none'
-							style={[
-								styles.activeLens,
-								{
-									width: slotWidth,
-									backgroundColor: lensBackground,
-									borderColor: lensBorderColor,
-								},
-								indicatorStyle,
-							]}
-						/>
+			<View style={[styles.capsuleWrapper, { width: pillWidth }]}>
+				<View
+					style={[
+						styles.capsule,
+						{
+							width: pillWidth,
+							backgroundColor: capsuleBackground,
+							borderColor: capsuleBorderColor,
+							shadowOpacity: isDark ? 0.36 : 0.14,
+						},
+					]}
+					accessibilityRole='tablist'
+					testID='floating-tab-bar'
+				>
+					<GestureDetector gesture={scrubPan}>
+						<View style={styles.pillInnerRow}>
+							{/* 弹性滑块激活指示胶囊（支持点击弹簧切换与手指无级滑动调节） */}
+							<Animated.View
+								pointerEvents='none'
+								style={[
+									styles.activeLens,
+									{
+										width: slotWidth,
+										backgroundColor: lensBackground,
+										borderColor: lensBorderColor,
+									},
+									indicatorStyle,
+								]}
+							/>
 
-						{visibleRoutes.map((route, visibleIdx) => {
-							const options = descriptors[route.key]?.options
-							const meta = TAB_FALLBACK_META[route.name]
-							const label =
-								options?.tabBarLabel ??
-								options?.title ??
-								meta?.label ??
-								route.name
-							const focused = visibleIdx === effectiveActiveIndex
+							{visibleRoutes.map((route, visibleIdx) => {
+								const options = descriptors[route.key]?.options
+								const meta = TAB_FALLBACK_META[route.name]
+								const label =
+									options?.tabBarLabel ??
+									options?.title ??
+									meta?.label ??
+									route.name
+								const focused = visibleIdx === effectiveActiveIndex
 
-							const isSlotSkinEnabled = meta
-								? (enabledTabBarIcons?.[meta.tabKey] ?? true)
-								: false
-							const skinIconUri =
-								isSlotSkinEnabled && meta
-									? focused
-										? skinIcons?.[meta.skinSlot].selected
-										: skinIcons?.[meta.skinSlot].default
-									: undefined
+								const isSlotSkinEnabled = meta
+									? (enabledTabBarIcons?.[meta.tabKey] ?? true)
+									: false
+								const skinIconUri =
+									isSlotSkinEnabled && meta
+										? focused
+											? skinIcons?.[meta.skinSlot].selected
+											: skinIcons?.[meta.skinSlot].default
+										: undefined
 
-							const tintColor = focused
-								? colors.primary
-								: colors.onSurfaceVariant
+								const tintColor = focused
+									? colors.primary
+									: colors.onSurfaceVariant
 
-							const onPress = () => {
-								void Haptics.performHaptics(
-									Haptics.AndroidHaptics.Context_Click,
-								)
-								lensLift.set(
-									withSequence(
-										withSpring(0.7, {
-											damping: 18,
-											stiffness: 360,
-											mass: 0.7,
-										}),
-										withSpring(0, {
-											damping: 20,
-											stiffness: 280,
-											mass: 0.8,
-										}),
-									),
-								)
-								navigateToVisibleIndex(visibleIdx)
-							}
+								const onPress = () => {
+									void Haptics.performHaptics(
+										Haptics.AndroidHaptics.Context_Click,
+									)
+									lensLift.set(
+										withSequence(
+											withSpring(0.7, {
+												damping: 18,
+												stiffness: 360,
+												mass: 0.7,
+											}),
+											withSpring(0, {
+												damping: 20,
+												stiffness: 280,
+												mass: 0.8,
+											}),
+										),
+									)
+									navigateToVisibleIndex(visibleIdx)
+								}
 
-							const onLongPress = () => {
-								navigation.emit({
-									type: 'tabLongPress',
-									target: route.key,
-								})
-							}
+								const onLongPress = () => {
+									navigation.emit({
+										type: 'tabLongPress',
+										target: route.key,
+									})
+								}
 
-							return (
-								<Pressable
-									key={route.key}
-									onPress={onPress}
-									onLongPress={onLongPress}
-									accessibilityRole='tab'
-									accessibilityState={{
-										selected: state.routes[state.index]?.key === route.key,
-									}}
-									accessibilityLabel={label}
-									testID={
-										options?.tabBarButtonTestID ?? `floating-tab-${route.name}`
-									}
-									style={({ pressed }) => [
-										styles.tabItem,
-										{ opacity: pressed ? 0.72 : 1 },
-									]}
-								>
-									{skinIconUri ? (
-										<Image
-											source={{ uri: skinIconUri }}
-											style={styles.skinIcon}
-											contentFit='contain'
-											tintColor={tabBarIconSilhouette ? tintColor : undefined}
-										/>
-									) : (
-										<Icon
-											name={
-												focused
-													? (meta?.activeIcon ?? 'circle')
-													: (meta?.inactiveIcon ?? 'circle-outline')
-											}
-											size={22}
-											color={tintColor}
-										/>
-									)}
-									<Text
-										numberOfLines={1}
-										style={[
-											styles.tabLabel,
-											{
-												color: tintColor,
-												fontWeight: focused ? '700' : '500',
-											},
+								return (
+									<Pressable
+										key={route.key}
+										onPress={onPress}
+										onLongPress={onLongPress}
+										accessibilityRole='tab'
+										accessibilityState={{
+											selected: state.routes[state.index]?.key === route.key,
+										}}
+										accessibilityLabel={label}
+										testID={
+											options?.tabBarButtonTestID ??
+											`floating-tab-${route.name}`
+										}
+										style={({ pressed }) => [
+											styles.tabItem,
+											{ opacity: pressed ? 0.72 : 1 },
 										]}
 									>
-										{label}
-									</Text>
-								</Pressable>
-							)
-						})}
-					</View>
-				</GestureDetector>
+										{skinIconUri ? (
+											<Image
+												source={{ uri: skinIconUri }}
+												style={styles.skinIcon}
+												contentFit='contain'
+												tintColor={tabBarIconSilhouette ? tintColor : undefined}
+											/>
+										) : (
+											<Icon
+												name={
+													focused
+														? (meta?.activeIcon ?? 'circle')
+														: (meta?.inactiveIcon ?? 'circle-outline')
+												}
+												size={22}
+												color={tintColor}
+											/>
+										)}
+										<Text
+											numberOfLines={1}
+											style={[
+												styles.tabLabel,
+												{
+													color: tintColor,
+													fontWeight: focused ? '700' : '500',
+												},
+											]}
+										>
+											{label}
+										</Text>
+									</Pressable>
+								)
+							})}
+						</View>
+					</GestureDetector>
+				</View>
+				<LiquidGlassChristmasLights
+					width={pillWidth}
+					height={PILL_HEIGHT}
+					isDark={isDark}
+				/>
 			</View>
 		</View>
 	)
@@ -529,6 +532,10 @@ const styles = StyleSheet.create({
 		width: '100%',
 		alignItems: 'center',
 		paddingTop: 4,
+	},
+	capsuleWrapper: {
+		position: 'relative',
+		height: PILL_HEIGHT,
 	},
 	capsule: {
 		height: PILL_HEIGHT,

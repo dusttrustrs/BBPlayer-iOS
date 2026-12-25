@@ -12,6 +12,7 @@ import {
 } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { SantaHatBadge } from '@/components/christmas/ChristmasDecorations'
 import Button from '@/components/common/Button'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
@@ -110,6 +111,10 @@ export default function BilibiliAccountSettingsPage() {
 										cachePolicy='memory-disk'
 									/>
 								) : null}
+								<SantaHatBadge
+									variant='red'
+									size='large'
+								/>
 							</View>
 							<View style={styles.profileText}>
 								<Text
@@ -253,6 +258,10 @@ export default function BilibiliAccountSettingsPage() {
 										cachePolicy='memory-disk'
 									/>
 								) : null}
+								<SantaHatBadge
+									variant='red'
+									size='large'
+								/>
 							</View>
 							<View style={styles.loginHeroText}>
 								<Text variant='headlineSmall'>连接 Bilibili</Text>

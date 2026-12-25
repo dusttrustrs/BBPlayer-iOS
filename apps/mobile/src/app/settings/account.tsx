@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, View } from 'react-native'
 import { Appbar, Avatar, Text, TextInput, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { SantaHatBadge } from '@/components/christmas/ChristmasDecorations'
 import Button from '@/components/common/Button'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -296,6 +297,10 @@ export default function AccountSettingsPage() {
 										cachePolicy='memory-disk'
 									/>
 								) : null}
+								<SantaHatBadge
+									variant='green'
+									size='large'
+								/>
 							</View>
 							<View style={styles.profileText}>
 								<Text variant='titleMedium'>{account.name}</Text>
