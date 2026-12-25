@@ -988,6 +988,29 @@ public class ExpoOrpheusModule: Module {
   }
 
   @MainActor
+  private static func isTabBarInteracting(in root: UIView, depth: Int) -> Bool {
+      if depth > 5 { return false }
+      if !root.transform.isIdentity { return true }
+      if let control = root as? UIControl, control.isTracking || control.isHighlighted {
+          return true
+      }
+      if let recognizers = root.gestureRecognizers {
+          for gr in recognizers {
+              if gr.state == .began || gr.state == .changed {
+                  return true
+              }
+          }
+      }
+      for subview in root.subviews {
+          if subview.isHidden || subview.alpha <= 0.01 { continue }
+          if isTabBarInteracting(in: subview, depth: depth + 1) {
+              return true
+          }
+      }
+      return false
+  }
+
+  @MainActor
   private static func findLiquidGlassPillFrame(
       in root: UIView,
       window: UIWindow,
@@ -998,7 +1021,7 @@ public class ExpoOrpheusModule: Module {
       let winWidth = window.bounds.width
 
       for subview in root.subviews {
-          if subview.isHidden || subview.alpha <= 0.01 { continue }
+          if subview.isHidden || subview.alpha <= 0.01 || !subview.transform.isIdentity { continue }
           let rect = subview.convert(subview.bounds, to: window)
           let cr = subview.layer.cornerRadius
           if rect.width >= 180,
@@ -1042,6 +1065,7 @@ public class ExpoOrpheusModule: Module {
               .first
       guard let window else { return nil }
       guard let tabBar = findVisibleTabBar(in: window) else { return nil }
+      if isTabBarInteracting(in: tabBar, depth: 0) { return nil }
 
       var best: (rect: CGRect, width: CGFloat)?
       findLiquidGlassPillFrame(in: tabBar, window: window, depth: 0, best: &best)

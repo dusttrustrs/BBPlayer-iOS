@@ -1,7 +1,7 @@
 import { Orpheus, type NativeTabBarPillFrame } from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { useSegments } from 'expo-router'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	AppState,
 	Platform,
@@ -464,22 +464,28 @@ export const NativeTabBarChristmasOverlay = memo(
 		const { width: windowWidth, height: windowHeight } = useWindowDimensions()
 		const colorScheme = useColorScheme()
 		const isDark = colorScheme === 'dark'
-		const [measuredFrame, setMeasuredFrame] =
-			useState<NativeTabBarPillFrame | null>(null)
+		const [measuredEntry, setMeasuredEntry] = useState<{
+			key: string
+			frame: NativeTabBarPillFrame
+		} | null>(null)
+		const lockedLayoutKeyRef = useRef<string | null>(null)
 
+		const isOnTabs = segments[0] === '(tabs)'
 		const shouldShow =
-			Platform.OS === 'ios' &&
-			enabled &&
-			!enableFloatingTabBar &&
-			segments[0] === '(tabs)'
+			Platform.OS === 'ios' && enabled && !enableFloatingTabBar && isOnTabs
+		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}`
 
 		useEffect(() => {
 			if (!shouldShow || !Orpheus.getNativeTabBarPillFrame) {
-				setMeasuredFrame(null)
 				return
 			}
+			if (lockedLayoutKeyRef.current === layoutKey) {
+				return
+			}
+
 			let cancelled = false
-			const measure = () => {
+			const measure = (lockOnSuccess: boolean) => {
+				if (cancelled || lockedLayoutKeyRef.current === layoutKey) return
 				const fn = Orpheus.getNativeTabBarPillFrame
 				if (!fn) return
 				void fn()
@@ -491,15 +497,19 @@ export const NativeTabBarChristmasOverlay = memo(
 							frame.height >= 48 &&
 							frame.height <= 80
 						) {
-							setMeasuredFrame((prev) =>
+							setMeasuredEntry((prev) =>
 								prev &&
-								Math.abs(prev.x - frame.x) <= 0.5 &&
-								Math.abs(prev.bottom - frame.bottom) <= 0.5 &&
-								Math.abs(prev.width - frame.width) <= 0.5 &&
-								Math.abs(prev.height - frame.height) <= 0.5
+								prev.key === layoutKey &&
+								Math.abs(prev.frame.x - frame.x) <= 0.5 &&
+								Math.abs(prev.frame.bottom - frame.bottom) <= 0.5 &&
+								Math.abs(prev.frame.width - frame.width) <= 0.5 &&
+								Math.abs(prev.frame.height - frame.height) <= 0.5
 									? prev
-									: frame,
+									: { key: layoutKey, frame },
 							)
+							if (lockOnSuccess) {
+								lockedLayoutKeyRef.current = layoutKey
+							}
 						}
 					})
 					.catch(() => {
@@ -507,27 +517,26 @@ export const NativeTabBarChristmasOverlay = memo(
 					})
 			}
 
-			measure()
-			const t1 = setTimeout(measure, 150)
-			const t2 = setTimeout(measure, 500)
+			measure(false)
+			const t1 = setTimeout(() => measure(true), 400)
+			const t2 = setTimeout(() => {
+				if (lockedLayoutKeyRef.current !== layoutKey) {
+					measure(true)
+				}
+			}, 900)
 			return () => {
 				cancelled = true
 				clearTimeout(t1)
 				clearTimeout(t2)
 			}
-		}, [
-			enabled,
-			enableFloatingTabBar,
-			segments,
-			shouldShow,
-			tabBarHeight,
-			windowHeight,
-			windowWidth,
-		])
+		}, [shouldShow, layoutKey])
 
 		if (!shouldShow) {
 			return null
 		}
+
+		const measuredFrame =
+			measuredEntry?.key === layoutKey ? measuredEntry.frame : null
 
 		const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
 		const fallbackHeight = 62
