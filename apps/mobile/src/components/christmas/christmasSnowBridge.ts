@@ -1,4 +1,6 @@
-export const SNOW_BIN_COUNT = 28
+export const SNOW_BIN_COUNT = 64
+export const MAX_SNOW_UP_PX = 7.2
+export const SNOW_PROFILE_SAMPLES = 16
 
 export interface SnowBarRect {
 	active: boolean
@@ -14,6 +16,14 @@ export interface SnowSpillEvent {
 	strength: number
 }
 
+export interface SnowImpactEvent {
+	id: number
+	u: number
+	surfaceYOffset: number
+	size: number
+	isCrystal: boolean
+}
+
 const DEFAULT_BAR_RECT: SnowBarRect = {
 	active: false,
 	left: 0,
@@ -25,22 +35,51 @@ let currentBarRect: SnowBarRect = { ...DEFAULT_BAR_RECT }
 const rectListeners = new Set<(rect: SnowBarRect) => void>()
 
 let snowBins: number[] = Array.from({ length: SNOW_BIN_COUNT }, () => 0)
-const binListeners = new Set<(bins: number[]) => void>()
+const binListeners = new Set<(bins: number[], immediate?: boolean) => void>()
+
+const profileListeners = new Set<(profile: number[]) => void>()
 
 let nextSpillId = 1
 const spillListeners = new Set<(event: SnowSpillEvent) => void>()
 
+let nextImpactId = 1
+const impactListeners = new Set<(event: SnowImpactEvent) => void>()
+
 function getBinMaxHeight(i: number): number {
-	if (i === 0 || i === SNOW_BIN_COUNT - 1) return 0.48
-	if (i === 1 || i === SNOW_BIN_COUNT - 2) return 0.74
-	if (i === 2 || i === SNOW_BIN_COUNT - 3) return 0.9
+	const edgeDist = Math.min(i, SNOW_BIN_COUNT - 1 - i)
+	if (edgeDist === 0) return 0.32
+	if (edgeDist === 1) return 0.52
+	if (edgeDist === 2) return 0.7
+	if (edgeDist === 3) return 0.84
+	if (edgeDist === 4) return 0.94
 	return 1
 }
 
-function emitBins() {
+function buildSurfaceProfile(): number[] {
+	const profile: number[] = []
+	const lastSample = SNOW_PROFILE_SAMPLES - 1
+	const lastBin = SNOW_BIN_COUNT - 1
+	for (let s = 0; s < SNOW_PROFILE_SAMPLES; s++) {
+		const f = (s / lastSample) * lastBin
+		const i0 = Math.floor(f)
+		const i1 = Math.min(lastBin, i0 + 1)
+		const frac = f - i0
+		const h = snowBins[i0] * (1 - frac) + snowBins[i1] * frac
+		profile.push(Math.max(0, Math.min(MAX_SNOW_UP_PX, h * MAX_SNOW_UP_PX)))
+	}
+	return profile
+}
+
+function emitBins(immediate = false) {
 	const snapshot = [...snowBins]
 	for (const listener of binListeners) {
-		listener(snapshot)
+		listener(snapshot, immediate)
+	}
+	if (profileListeners.size > 0) {
+		const profile = buildSurfaceProfile()
+		for (const listener of profileListeners) {
+			listener(profile)
+		}
 	}
 }
 
@@ -52,6 +91,24 @@ function emitSpill(side: 'left' | 'right', i: number, strength: number) {
 		strength: Math.max(0.35, Math.min(1, strength)),
 	}
 	for (const listener of spillListeners) {
+		listener(event)
+	}
+}
+
+function emitImpact(
+	u: number,
+	surfaceYOffset: number,
+	size: number,
+	isCrystal: boolean,
+) {
+	const event: SnowImpactEvent = {
+		id: nextImpactId++,
+		u: Math.max(0, Math.min(1, u)),
+		surfaceYOffset: Math.max(0, Math.min(MAX_SNOW_UP_PX, surfaceYOffset)),
+		size,
+		isCrystal,
+	}
+	for (const listener of impactListeners) {
 		listener(event)
 	}
 }
@@ -90,12 +147,26 @@ export function getSnowBins(): number[] {
 }
 
 export function subscribeSnowBins(
-	listener: (bins: number[]) => void,
+	listener: (bins: number[], immediate?: boolean) => void,
 ): () => void {
 	binListeners.add(listener)
-	listener([...snowBins])
+	listener([...snowBins], true)
 	return () => {
 		binListeners.delete(listener)
+	}
+}
+
+export function getSnowSurfaceProfile(): number[] {
+	return buildSurfaceProfile()
+}
+
+export function subscribeSnowSurfaceProfile(
+	listener: (profile: number[]) => void,
+): () => void {
+	profileListeners.add(listener)
+	listener(buildSurfaceProfile())
+	return () => {
+		profileListeners.delete(listener)
 	}
 }
 
@@ -108,72 +179,91 @@ export function subscribeSnowSpill(
 	}
 }
 
-export function depositSnowAt(u: number, amount: number): void {
+export function subscribeSnowImpact(
+	listener: (event: SnowImpactEvent) => void,
+): () => void {
+	impactListeners.add(listener)
+	return () => {
+		impactListeners.delete(listener)
+	}
+}
+
+export function depositSnowAt(
+	u: number,
+	amount: number,
+	flakeSize = 6,
+	isCrystal = false,
+): void {
 	const clampedU = Math.max(0, Math.min(1, u))
 	const pos = clampedU * (SNOW_BIN_COUNT - 1)
-	const start = Math.max(0, Math.floor(pos) - 2)
-	const end = Math.min(SNOW_BIN_COUNT - 1, Math.ceil(pos) + 2)
+	const centerIdx = Math.max(0, Math.min(SNOW_BIN_COUNT - 1, Math.round(pos)))
+	const preSurfaceY = snowBins[centerIdx] * MAX_SNOW_UP_PX
+
+	// Tight fine-grained Gaussian deposit (sigma = 1.15 bins across 64 bins)
+	const start = Math.max(0, Math.floor(pos) - 3)
+	const end = Math.min(SNOW_BIN_COUNT - 1, Math.ceil(pos) + 3)
 
 	for (let i = start; i <= end; i++) {
-		const dist = (i - pos) / 0.85
+		const dist = (i - pos) / 1.15
 		const weight = Math.exp(-0.5 * dist * dist)
-		snowBins[i] = Math.min(1.25, snowBins[i] + amount * weight)
+		snowBins[i] = Math.min(1.18, snowBins[i] + amount * weight)
 	}
 
-	// Local angle-of-repose relaxation so mounds look soft while untouched spots stay 0
-	const relaxStart = Math.max(0, Math.floor(pos) - 3)
-	const relaxEnd = Math.min(SNOW_BIN_COUNT - 1, Math.ceil(pos) + 3)
-	const maxSlope = 0.22
+	// Fine angle-of-repose relaxation so slopes stay velvety smooth
+	const relaxStart = Math.max(0, Math.floor(pos) - 5)
+	const relaxEnd = Math.min(SNOW_BIN_COUNT - 1, Math.ceil(pos) + 5)
+	const maxSlope = 0.14
 	for (let i = relaxStart; i <= relaxEnd; i++) {
 		if (i > 0) {
 			const diff = snowBins[i] - snowBins[i - 1]
 			if (diff > maxSlope) {
-				const transfer = (diff - maxSlope) * 0.28
+				const transfer = (diff - maxSlope) * 0.26
 				snowBins[i] -= transfer
-				snowBins[i - 1] = Math.min(1.25, snowBins[i - 1] + transfer)
+				snowBins[i - 1] = Math.min(1.18, snowBins[i - 1] + transfer)
 			}
 		}
 		if (i < SNOW_BIN_COUNT - 1) {
 			const diff = snowBins[i] - snowBins[i + 1]
 			if (diff > maxSlope) {
-				const transfer = (diff - maxSlope) * 0.28
+				const transfer = (diff - maxSlope) * 0.26
 				snowBins[i] -= transfer
-				snowBins[i + 1] = Math.min(1.25, snowBins[i + 1] + transfer)
+				snowBins[i + 1] = Math.min(1.18, snowBins[i + 1] + transfer)
 			}
 		}
 	}
 
-	// Enforce height ceiling & emit gentle outward spill when edge snow builds up
+	// Enforce 5-bin tapered edge ceiling & emit gentle outward spill when shoulder builds up
 	let spilled = false
 	for (let i = relaxStart; i <= relaxEnd; i++) {
 		const cap = getBinMaxHeight(i)
-		const isLeftEdge = i <= 3
-		const isRightEdge = i >= SNOW_BIN_COUNT - 4
+		const isLeftEdge = i <= 5
+		const isRightEdge = i >= SNOW_BIN_COUNT - 6
 		const overCap = snowBins[i] > cap
 
 		if (overCap) {
 			const strength = snowBins[i]
-			snowBins[i] = Math.max(0, cap - 0.04)
+			snowBins[i] = Math.max(0, cap - 0.03)
 			if (!spilled && (isLeftEdge || isRightEdge)) {
 				emitSpill(isLeftEdge ? 'left' : 'right', i, strength)
 				spilled = true
 			}
 		} else if (!spilled && i >= start && i <= end) {
-			if (i <= 2 && snowBins[i] >= 0.28) {
+			if (i <= 4 && snowBins[i] >= 0.26) {
 				const strength = snowBins[i]
-				snowBins[i] = Math.max(0, snowBins[i] - 0.04)
+				snowBins[i] = Math.max(0, snowBins[i] - 0.03)
 				emitSpill('left', i, strength)
 				spilled = true
-			} else if (i >= SNOW_BIN_COUNT - 3 && snowBins[i] >= 0.28) {
+			} else if (i >= SNOW_BIN_COUNT - 5 && snowBins[i] >= 0.26) {
 				const strength = snowBins[i]
-				snowBins[i] = Math.max(0, snowBins[i] - 0.04)
+				snowBins[i] = Math.max(0, snowBins[i] - 0.03)
 				emitSpill('right', i, strength)
 				spilled = true
 			}
 		}
 	}
 
-	emitBins()
+	emitImpact(clampedU, preSurfaceY, flakeSize, isCrystal)
+	emitBins(false)
 }
 
 export function clearSnowBins(): void {
@@ -185,7 +275,7 @@ export function clearSnowBins(): void {
 		}
 	}
 	if (hadSnow) {
-		emitBins()
+		emitBins(true)
 	}
 }
 
@@ -195,17 +285,17 @@ export function scaleSnowBins(factor: number): void {
 		const prev = snowBins[i]
 		if (prev > 0) {
 			const next = prev * factor
-			snowBins[i] = next < 0.015 ? 0 : next
+			snowBins[i] = next < 0.01 ? 0 : next
 			if (snowBins[i] !== prev) {
 				changed = true
 			}
 		}
 	}
 	if (changed) {
-		emitBins()
+		emitBins(false)
 	}
 }
 
 export function hasAccumulatedSnow(): boolean {
-	return snowBins.some((v) => v > 0.025)
+	return snowBins.some((v) => v > 0.02)
 }
