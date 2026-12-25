@@ -18,7 +18,7 @@ import {
 	useState,
 } from 'react'
 import {
-	AppState,
+	type LayoutChangeEvent,
 	Platform,
 	StyleSheet,
 	useColorScheme,
@@ -36,17 +36,21 @@ import {
 } from 'react-native-gesture-handler'
 import { Icon, Text, ThemeProvider, useTheme } from 'react-native-paper'
 import Animated, {
-	cancelAnimation,
-	Easing,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
 	withSpring,
-	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import {
+	clearSnowBins,
+	getSnowBins,
+	hasAccumulatedSnow,
+	scaleSnowBins,
+	updateSnowBarRect,
+} from '@/components/christmas/christmasSnowBridge'
 import {
 	NowPlayingBarSnowCap,
 	NowPlayingBarSnowShedOverlay,
@@ -154,7 +158,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	const currentTrack = useCurrentTrack()
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
-	const { width: windowWidth } = useWindowDimensions()
+	const { width: windowWidth, height: windowHeight } = useWindowDimensions()
 	const isVisible = currentTrack !== null
 	const segments = useSegments()
 	const backgroundColor = useValue(nowPlayingBarStore$.backgroundColor)
@@ -184,19 +188,18 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	const enableChristmasTheme = useAppStore(
 		(s) => s.settings.enableChristmasTheme ?? true,
 	)
-	const snowAccumulationSv = useSharedValue(0)
 	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
+	const [barLayout, setBarLayout] = useState({ width: 0, height: 0 })
 	const burstIdRef = useRef(0)
 	const prevActiveVisibleRef = useRef(false)
-	const [isAppActive, setIsAppActive] = useState(
-		AppState.currentState === 'active',
-	)
 
-	useEffect(() => {
-		const subscription = AppState.addEventListener('change', (status) => {
-			setIsAppActive(status === 'active')
-		})
-		return () => subscription.remove()
+	const handleBarLayout = useCallback((event: LayoutChangeEvent) => {
+		const { width, height } = event.nativeEvent.layout
+		setBarLayout((prev) =>
+			Math.abs(width - prev.width) > 0.5 || Math.abs(height - prev.height) > 0.5
+				? { width, height }
+				: prev,
+		)
 	}, [])
 
 	const handleShedFinished = useCallback((id: number) => {
@@ -205,44 +208,22 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 
 	const barGeometryRef = useRef({
 		bottomOffset: 0,
-		horizontalMargin: 12,
-		maxWidth: undefined as number | undefined,
+		snowLeft: 22,
+		snowWidth: 0,
 	})
 
-	const startSnowAccumulation = useCallback(
-		(fromValue?: number) => {
-			cancelAnimation(snowAccumulationSv)
-			const current =
-				fromValue !== undefined ? fromValue : snowAccumulationSv.get()
-			if (fromValue !== undefined) {
-				snowAccumulationSv.set(fromValue)
-			}
-			const clamped = Math.max(0, Math.min(1, current))
-			const remaining = Math.max(0.08, 1 - clamped)
-			snowAccumulationSv.set(
-				withTiming(1, {
-					duration: 24000 * remaining,
-					easing: Easing.out(Easing.quad),
-				}),
-			)
-		},
-		[snowAccumulationSv],
-	)
-
 	const triggerSwipeSnowShake = useCallback(() => {
-		if (!enableChristmasTheme) return
-		const currentAcc = snowAccumulationSv.get()
-		if (currentAcc <= 0.2) return
+		if (!enableChristmasTheme || !hasAccumulatedSnow()) return
 		const geom = barGeometryRef.current
 		setShedBurst({
 			id: ++burstIdRef.current,
-			intensity: currentAcc * 0.55,
+			bins: getSnowBins(),
 			bottomOffset: geom.bottomOffset,
-			horizontalMargin: geom.horizontalMargin,
-			maxWidth: geom.maxWidth,
+			snowLeft: geom.snowLeft,
+			snowWidth: geom.snowWidth,
 		})
-		startSnowAccumulation(currentAcc * 0.65)
-	}, [enableChristmasTheme, snowAccumulationSv, startSnowAccumulation])
+		scaleSnowBins(0.55)
+	}, [enableChristmasTheme])
 
 	const secondSegment = (segments as readonly string[])[1]
 	const currentHomeTab = isOnTabsRoute
@@ -439,75 +420,90 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	}, [shouldShow, visibilitySv, disableTransition])
 
 	const activeVisible = shouldShow && isVisible
-	const snowBarHeight =
-		nowPlayingBarStyle === 'bottom' ? 70 + bottomPadding : 48
-	const snowHorizontalMargin =
+	const effectiveBarHeight =
+		barLayout.height > 0
+			? barLayout.height
+			: nowPlayingBarStyle === 'bottom'
+				? 70 + bottomPadding
+				: 48
+	const effectiveBarWidth =
+		barLayout.width > 0
+			? barLayout.width
+			: isFloatingWide && floatingWideWidth
+				? floatingWideWidth
+				: nowPlayingBarStyle === 'bottom'
+					? windowWidth
+					: Math.max(0, windowWidth - insets.left - insets.right - 40)
+	const barLeft =
 		nowPlayingBarStyle === 'bottom'
-			? 8
+			? 0
 			: isFloatingWide
-				? 0
-				: Math.max(insets.left, insets.right) + 34
-	const snowMaxWidth =
-		isFloatingWide && floatingWideWidth ? floatingWideWidth - 28 : undefined
-	const snowBottomOffset = bottomMargin + snowBarHeight - 10
+				? (windowWidth - effectiveBarWidth) / 2
+				: insets.left + 20
+	const snowLeft = barLeft + 22
+	const snowWidth = Math.max(0, effectiveBarWidth - 44)
+	const snowTopFromTop = windowHeight - bottomMargin - effectiveBarHeight
+	const snowBottomOffset = bottomMargin + effectiveBarHeight - 2
 
 	useEffect(() => {
 		barGeometryRef.current = {
 			bottomOffset: snowBottomOffset,
-			horizontalMargin: snowHorizontalMargin,
-			maxWidth: snowMaxWidth,
+			snowLeft,
+			snowWidth,
 		}
-	}, [snowBottomOffset, snowHorizontalMargin, snowMaxWidth])
+		updateSnowBarRect({
+			active:
+				enableChristmasTheme &&
+				activeVisible &&
+				!disableTransition &&
+				snowWidth > 0,
+			left: snowLeft,
+			right: snowLeft + snowWidth,
+			top: snowTopFromTop,
+		})
+	}, [
+		activeVisible,
+		disableTransition,
+		enableChristmasTheme,
+		snowBottomOffset,
+		snowLeft,
+		snowTopFromTop,
+		snowWidth,
+	])
+
+	useEffect(() => {
+		return () => {
+			updateSnowBarRect({ active: false, left: 0, right: 0, top: 0 })
+		}
+	}, [])
 
 	useEffect(() => {
 		const wasVisible = prevActiveVisibleRef.current
 		prevActiveVisibleRef.current = activeVisible
 
 		if (!enableChristmasTheme) {
-			cancelAnimation(snowAccumulationSv)
-			snowAccumulationSv.set(0)
+			clearSnowBins()
 			return
 		}
 
 		if (wasVisible && !activeVisible) {
-			const currentAcc = snowAccumulationSv.get()
-			if (currentAcc > 0.06) {
+			if (hasAccumulatedSnow()) {
 				setShedBurst({
 					id: ++burstIdRef.current,
-					intensity: currentAcc,
+					bins: getSnowBins(),
 					bottomOffset: barGeometryRef.current.bottomOffset,
-					horizontalMargin: barGeometryRef.current.horizontalMargin,
-					maxWidth: barGeometryRef.current.maxWidth,
+					snowLeft: barGeometryRef.current.snowLeft,
+					snowWidth: barGeometryRef.current.snowWidth,
 				})
 			}
-			cancelAnimation(snowAccumulationSv)
-			snowAccumulationSv.set(withTiming(0, { duration: 120 }))
+			clearSnowBins()
 			return
 		}
 
-		if (!isAppActive) {
-			cancelAnimation(snowAccumulationSv)
-			return
+		if (!wasVisible && activeVisible) {
+			clearSnowBins()
 		}
-
-		if (activeVisible) {
-			if (disableTransition) {
-				cancelAnimation(snowAccumulationSv)
-				snowAccumulationSv.set(0.85)
-			} else if (!wasVisible) {
-				startSnowAccumulation(0)
-			} else {
-				startSnowAccumulation()
-			}
-		}
-	}, [
-		activeVisible,
-		disableTransition,
-		enableChristmasTheme,
-		isAppActive,
-		snowAccumulationSv,
-		startSnowAccumulation,
-	])
+	}, [activeVisible, enableChristmasTheme])
 
 	const containerAnimatedStyle = useAnimatedStyle(() => ({
 		opacity: Math.max(0, Math.min(1, visibilitySv.value * 1.25)),
@@ -560,13 +556,10 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 									},
 								]}
 								testID='now-playing-bar'
+								onLayout={handleBarLayout}
 							>
 								{enableChristmasTheme && (
-									<NowPlayingBarSnowCap
-										accumulationSv={snowAccumulationSv}
-										isDark={effectiveTheme.dark}
-										isBottomStyle={nowPlayingBarStyle === 'bottom'}
-									/>
+									<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
 								)}
 								<View style={styles.nowPlayingBarContent}>
 									<Image

@@ -9,6 +9,7 @@ import {
 import Animated, {
 	cancelAnimation,
 	Easing,
+	useAnimatedReaction,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
@@ -17,8 +18,16 @@ import Animated, {
 	type SharedValue,
 } from 'react-native-reanimated'
 import Svg, { Path } from 'react-native-svg'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import useAppStore from '@/hooks/stores/useAppStore'
+
+import {
+	depositSnowAt,
+	getSnowBarRect,
+	subscribeSnowBarRect,
+	type SnowBarRect,
+} from './christmasSnowBridge'
 
 interface SnowflakeSpec {
 	id: number
@@ -82,6 +91,7 @@ interface SnowFlakeItemProps {
 	screenHeight: number
 	isDark: boolean
 	active: boolean
+	barRectSv: SharedValue<SnowBarRect>
 }
 
 const SnowFlakeItem = memo(function SnowFlakeItem({
@@ -90,14 +100,24 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 	screenHeight,
 	isDark,
 	active,
+	barRectSv,
 }: SnowFlakeItemProps) {
 	const progress: SharedValue<number> = useSharedValue(spec.phase)
+	const landedSv = useSharedValue(false)
+	const prevTSv = useSharedValue(spec.phase)
+
+	const left = useMemo(
+		() => Math.round(spec.xRatio * screenWidth - spec.size / 2),
+		[screenWidth, spec.size, spec.xRatio],
+	)
 
 	useEffect(() => {
 		if (!active) {
 			cancelAnimation(progress)
 			return
 		}
+		landedSv.set(false)
+		prevTSv.set(spec.phase)
 		progress.set(spec.phase)
 		progress.set(
 			withRepeat(
@@ -112,9 +132,63 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 		return () => {
 			cancelAnimation(progress)
 		}
-	}, [active, progress, spec.durationMs, spec.phase])
+	}, [active, landedSv, prevTSv, progress, spec.durationMs, spec.phase])
+
+	useAnimatedReaction(
+		() => {
+			'worklet'
+			const raw = progress.value
+			return raw - Math.floor(raw)
+		},
+		(t) => {
+			'worklet'
+			const prevT = prevTSv.value
+			prevTSv.set(t)
+
+			// Flake wrapped back to top of the screen
+			if (t < prevT - 0.3) {
+				landedSv.set(false)
+				return
+			}
+
+			if (landedSv.value) return
+
+			const rect = barRectSv.value
+			if (!rect.active || rect.right <= rect.left) return
+
+			const tHit = (rect.top + 28) / (screenHeight + 48)
+			if (tHit <= 0.05 || tHit >= 0.98) return
+
+			if (prevT < tHit && t >= tHit) {
+				const sway = Math.sin(tHit * Math.PI * 2 * spec.swayFreq) * spec.swayAmp
+				const flakeCenterX = left + spec.size * 0.5 + sway
+				if (flakeCenterX >= rect.left && flakeCenterX <= rect.right) {
+					const u = (flakeCenterX - rect.left) / (rect.right - rect.left)
+					landedSv.set(true)
+					scheduleOnRN(depositSnowAt, u, spec.isCrystal ? 0.22 : 0.13)
+				}
+			}
+		},
+		[
+			barRectSv,
+			landedSv,
+			left,
+			prevTSv,
+			screenHeight,
+			spec.isCrystal,
+			spec.size,
+			spec.swayAmp,
+			spec.swayFreq,
+		],
+	)
 
 	const animatedStyle = useAnimatedStyle(() => {
+		if (landedSv.value) {
+			return {
+				opacity: 0,
+			}
+		}
+
 		const raw = progress.value
 		const t = raw - Math.floor(raw)
 		const fallDistance = screenHeight + 48
@@ -141,11 +215,6 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 			transform: [{ translateX: sway }, { translateY: y }],
 		}
 	})
-
-	const left = useMemo(
-		() => Math.round(spec.xRatio * screenWidth - spec.size / 2),
-		[screenWidth, spec.size, spec.xRatio],
-	)
 
 	const crystalColor = isDark ? '#FFFFFF' : '#7CB6E6'
 	const dotColor = isDark ? '#FFFFFF' : '#A5CEEE'
@@ -194,7 +263,7 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 /**
  * 全局 LCSign 风格圣诞落雪特效层：
  * - 10 枚旋转晶透六角雪花 + 24 枚柔光散景小雪点
- * - 全程运行在 Reanimated UI 线程，切后台自动暂停，遵守系统减少动态效果设置
+ * - 撞击底部播放器栏顶缘时实时向对应位置累加积雪并融入雪堆
  */
 const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const enableChristmasTheme = useAppStore(
@@ -207,6 +276,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const [isForeground, setIsForeground] = useState(
 		AppState.currentState === 'active',
 	)
+	const barRectSv = useSharedValue<SnowBarRect>(getSnowBarRect())
 
 	useEffect(() => {
 		const sub = AppState.addEventListener('change', (state) => {
@@ -214,6 +284,12 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 		})
 		return () => sub.remove()
 	}, [])
+
+	useEffect(() => {
+		return subscribeSnowBarRect((rect) => {
+			barRectSv.set(rect)
+		})
+	}, [barRectSv])
 
 	if (!enableChristmasTheme || reduceMotion) {
 		return null
@@ -232,6 +308,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 					screenHeight={height}
 					isDark={isDark}
 					active={isForeground}
+					barRectSv={barRectSv}
 				/>
 			))}
 		</View>

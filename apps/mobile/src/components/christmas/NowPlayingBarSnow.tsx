@@ -1,187 +1,180 @@
-import { memo, useEffect } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, {
 	cancelAnimation,
 	Easing,
-	interpolate,
 	useAnimatedStyle,
 	useSharedValue,
 	withTiming,
 	type SharedValue,
 } from 'react-native-reanimated'
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
 
-const CAP_HEIGHT = 18
+import {
+	getSnowBins,
+	SNOW_BIN_COUNT,
+	subscribeSnowBins,
+} from './christmasSnowBridge'
+
+const CAP_HEIGHT = 15
+const SVG_WIDTH = 320
+const BIN_EPSILON = 0.008
 
 interface NowPlayingBarSnowCapProps {
-	accumulationSv: SharedValue<number>
 	isDark: boolean
-	isBottomStyle: boolean
+}
+
+function buildSnowMoundPaths(bins: number[]): {
+	fillPath: string
+	shadowPath: string
+} | null {
+	const count = bins.length
+	if (count < 2) return null
+
+	const runs: [number, number][] = []
+	let runStart = -1
+	for (let i = 0; i < count; i++) {
+		if (bins[i] > BIN_EPSILON) {
+			if (runStart === -1) runStart = i
+		} else if (runStart !== -1) {
+			runs.push([runStart, i - 1])
+			runStart = -1
+		}
+	}
+	if (runStart !== -1) {
+		runs.push([runStart, count - 1])
+	}
+
+	if (runs.length === 0) return null
+
+	const step = SVG_WIDTH / (count - 1)
+	const buildPathForRuns = (yOffset: number): string => {
+		const segments: string[] = []
+		for (const [start, end] of runs) {
+			const leftIdx = Math.max(0, start - 1)
+			const rightIdx = Math.min(count - 1, end + 1)
+
+			const pts: { x: number; y: number }[] = []
+			for (let i = leftIdx; i <= rightIdx; i++) {
+				const val = i < start || i > end ? 0 : Math.max(0, Math.min(1, bins[i]))
+				const x = i * step
+				const y =
+					val <= 0
+						? CAP_HEIGHT + yOffset
+						: Math.max(1, CAP_HEIGHT - 0.5 - val * (CAP_HEIGHT - 2.2) + yOffset)
+				pts.push({ x, y })
+			}
+
+			if (pts.length < 2) continue
+
+			let d = `M ${pts[0].x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)}`
+			for (let k = 0; k < pts.length - 1; k++) {
+				const curr = pts[k]
+				const next = pts[k + 1]
+				const midX = (curr.x + next.x) * 0.5
+				const midY = (curr.y + next.y) * 0.5
+				d += ` Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`
+			}
+			const last = pts[pts.length - 1]
+			d += ` Q ${last.x.toFixed(1)} ${last.y.toFixed(1)} ${last.x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)}`
+			d += ` L ${pts[0].x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)} Z`
+			segments.push(d)
+		}
+		return segments.join(' ')
+	}
+
+	const fillPath = buildPathForRuns(0)
+	if (!fillPath) return null
+	const shadowPath = buildPathForRuns(0.7)
+	return { fillPath, shadowPath }
 }
 
 /**
- * 底部播放器栏顶缘渐进积雪层：
- * - 模仿 LCSign 底部胶囊边缘圆润蓬松的多段积雪曲线
- * - 随 accumulationSv (0 -> 1) 缓缓堆高，右侧点缀迷你圣诞冬青与红果
+ * 底部播放器栏顶缘真实物理积雪层：
+ * - 初始完全干净无雪，仅在雪花落点位置逐点堆起圆润小雪堆
+ * - 紧贴播放器栏顶部平坦边缘，不悬空、不遮挡封面与标题
  */
 export const NowPlayingBarSnowCap = memo(function NowPlayingBarSnowCap({
-	accumulationSv,
 	isDark,
-	isBottomStyle,
 }: NowPlayingBarSnowCapProps) {
-	const animatedStyle = useAnimatedStyle(() => {
-		const acc = Math.max(0, Math.min(1, accumulationSv.value))
-		const scaleY = interpolate(acc, [0, 0.08, 1], [0.08, 0.24, 1])
-		const opacity = interpolate(acc, [0, 0.04, 0.22, 1], [0, 0.65, 0.94, 1])
-		const translateY = (1 - scaleY) * (CAP_HEIGHT * 0.5)
-		return {
-			opacity,
-			transform: [{ translateY }, { scaleY }],
-		}
-	})
+	const [bins, setBins] = useState<number[]>(() => getSnowBins())
 
-	const hollyStyle = useAnimatedStyle(() => {
-		const acc = Math.max(0, Math.min(1, accumulationSv.value))
-		return {
-			opacity: interpolate(acc, [0, 0.2, 0.5, 1], [0, 0.5, 0.95, 1]),
-			transform: [{ scale: interpolate(acc, [0, 0.3, 1], [0.6, 0.92, 1]) }],
-		}
-	})
+	useEffect(() => {
+		return subscribeSnowBins((next) => {
+			setBins(next)
+		})
+	}, [])
+
+	const paths = useMemo(() => buildSnowMoundPaths(bins), [bins])
+
+	if (!paths) {
+		return null
+	}
 
 	const topColor = '#FFFFFF'
-	const bottomColor = isDark ? '#E1F0FF' : '#D5EAFF'
+	const bottomColor = isDark ? '#DCEEFF' : '#D0E7FF'
 	const shadowColor = isDark
-		? 'rgba(180,215,250,0.45)'
-		: 'rgba(116,166,214,0.5)'
-	const strokeColor = isDark ? 'rgba(255,255,255,0.35)' : '#8BBBE6'
+		? 'rgba(180,215,250,0.4)'
+		: 'rgba(116,166,214,0.45)'
+	const strokeColor = isDark ? 'rgba(255,255,255,0.42)' : '#8BBBE6'
 
 	return (
 		<View
 			pointerEvents='none'
-			style={[
-				styles.capWrapper,
-				{
-					left: isBottomStyle ? 8 : 14,
-					right: isBottomStyle ? 8 : 14,
-				},
-			]}
+			style={styles.capWrapper}
 		>
-			<Animated.View style={[styles.capInner, animatedStyle]}>
-				<Svg
-					width='100%'
-					height={CAP_HEIGHT}
-					viewBox='0 0 320 22'
-					preserveAspectRatio='none'
-				>
-					<Defs>
-						<LinearGradient
-							id='npSnowGrad'
-							x1='0'
-							y1='0'
-							x2='0'
-							y2='1'
-						>
-							<Stop
-								offset='0'
-								stopColor={topColor}
-								stopOpacity='0.98'
-							/>
-							<Stop
-								offset='1'
-								stopColor={bottomColor}
-								stopOpacity='0.92'
-							/>
-						</LinearGradient>
-					</Defs>
-					<Path
-						d='M2 16 C12 7, 28 11, 44 13 C62 6, 86 2, 112 10 C134 14, 152 4, 178 9 C198 13, 218 3, 246 8 C268 12, 286 6, 306 11 C312 12, 316 14, 318 16 L318 20 C298 18, 276 21, 250 19 C220 17, 194 21, 162 19 C130 17, 102 21, 70 19 C42 17, 18 20, 2 19 Z'
-						fill={shadowColor}
-					/>
-					<Path
-						d='M2 15 C14 5, 32 9, 48 11 C66 4, 88 1, 112 8 C134 13, 154 2, 178 7 C198 12, 218 2, 246 7 C268 11, 286 5, 306 10 C313 11, 317 13, 318 15 C304 17, 282 14, 258 17 C230 19, 204 14, 172 17 C140 19, 112 14, 78 17 C48 19, 22 15, 2 17 Z'
-						fill='url(#npSnowGrad)'
-						stroke={strokeColor}
-						strokeWidth={0.7}
-					/>
-					<Circle
-						cx='62'
-						cy='10'
-						r='1.2'
-						fill='#FFFFFF'
-						opacity={0.9}
-					/>
-					<Circle
-						cx='176'
-						cy='11'
-						r='1.1'
-						fill='#FFFFFF'
-						opacity={0.85}
-					/>
-					<Circle
-						cx='244'
-						cy='10'
-						r='1.3'
-						fill='#FFFFFF'
-						opacity={0.9}
-					/>
-				</Svg>
-			</Animated.View>
-			<Animated.View style={[styles.hollyBadge, hollyStyle]}>
-				<Svg
-					width={20}
-					height={14}
-					viewBox='0 0 24 16'
-				>
-					<Path
-						d='M12 10 C9 6, 4 5, 2 7 C4 9, 5 11, 3 13 C6 13, 9 12, 12 10 Z'
-						fill='#2E8B57'
-					/>
-					<Path
-						d='M12 10 C15 6, 20 5, 22 7 C20 9, 19 11, 21 13 C18 13, 15 12, 12 10 Z'
-						fill='#257A4B'
-					/>
-					<Circle
-						cx='10.2'
-						cy='10.8'
-						r='2.2'
-						fill='#E03E3E'
-					/>
-					<Circle
-						cx='13.8'
-						cy='10.8'
-						r='2.2'
-						fill='#D12E2E'
-					/>
-					<Circle
-						cx='12'
-						cy='8.3'
-						r='2.2'
-						fill='#EB4B4B'
-					/>
-					<Circle
-						cx='11.2'
-						cy='7.6'
-						r='0.6'
-						fill='#FFFFFF'
-						opacity={0.85}
-					/>
-				</Svg>
-			</Animated.View>
+			<Svg
+				width='100%'
+				height={CAP_HEIGHT}
+				viewBox={`0 0 ${SVG_WIDTH} ${CAP_HEIGHT}`}
+				preserveAspectRatio='none'
+			>
+				<Defs>
+					<LinearGradient
+						id='npBinSnowGrad'
+						x1='0'
+						y1='0'
+						x2='0'
+						y2='1'
+					>
+						<Stop
+							offset='0'
+							stopColor={topColor}
+							stopOpacity='0.98'
+						/>
+						<Stop
+							offset='1'
+							stopColor={bottomColor}
+							stopOpacity='0.93'
+						/>
+					</LinearGradient>
+				</Defs>
+				<Path
+					d={paths.shadowPath}
+					fill={shadowColor}
+				/>
+				<Path
+					d={paths.fillPath}
+					fill='url(#npBinSnowGrad)'
+					stroke={strokeColor}
+					strokeWidth={0.7}
+				/>
+			</Svg>
 		</View>
 	)
 })
 
 export interface SnowShedBurstTrigger {
 	id: number
-	intensity: number
+	bins: number[]
 	bottomOffset: number
-	horizontalMargin: number
-	maxWidth?: number
+	snowLeft: number
+	snowWidth: number
 }
 
 interface ShedClumpSpec {
-	id: number
+	id: string
 	xRatio: number
 	size: number
 	vx: number
@@ -190,42 +183,61 @@ interface ShedClumpSpec {
 	spin: number
 	isCrystal: boolean
 	delayRatio: number
+	strength: number
 }
 
-function buildShedClumps(): ShedClumpSpec[] {
-	const count = 20
-	const items: ShedClumpSpec[] = []
+function buildShedClumpsFromBins(
+	bins: number[],
+	burstId: number,
+): ShedClumpSpec[] {
+	const count = Math.min(bins.length, SNOW_BIN_COUNT)
+	const activeIndices: number[] = []
 	for (let i = 0; i < count; i++) {
-		const seed = (i * 73 + 19) % 100
+		if (bins[i] > 0.03) {
+			activeIndices.push(i)
+		}
+	}
+	if (activeIndices.length === 0) return []
+
+	const maxClumps = 22
+	const result: ShedClumpSpec[] = []
+	const stride =
+		activeIndices.length > maxClumps ? activeIndices.length / maxClumps : 1
+	const targetCount = Math.min(maxClumps, activeIndices.length)
+
+	for (let k = 0; k < targetCount; k++) {
+		const idx =
+			activeIndices[Math.min(activeIndices.length - 1, Math.floor(k * stride))]
+		const strength = Math.max(0.1, Math.min(1, bins[idx]))
+		const seed = (idx * 73 + k * 31 + burstId * 17) % 100
 		const norm = seed / 100
-		items.push({
-			id: i,
-			xRatio: 0.04 + (i / (count - 1)) * 0.92 + (norm - 0.5) * 0.04,
-			size: i % 5 === 0 ? 9 + (seed % 4) : 4 + (seed % 5),
-			vx: (norm - 0.5) * 58,
-			vyPop: -(16 + (seed % 32)),
-			fallY: 92 + (seed % 82),
-			spin: (i % 2 === 0 ? 1 : -1) * (90 + seed * 1.8),
-			isCrystal: i % 5 === 0,
-			delayRatio: (seed % 22) / 100,
+		const u = count > 1 ? idx / (count - 1) : 0.5
+		const isCrystal = k % 5 === 0
+		result.push({
+			id: `${burstId}-${idx}-${k}`,
+			xRatio: u,
+			size: isCrystal ? 8 + strength * 4 : 3.5 + strength * 4.5,
+			vx: (norm - 0.5) * 52,
+			vyPop: -(12 + strength * 24 + (seed % 14)),
+			fallY: 86 + (seed % 76),
+			spin: (k % 2 === 0 ? 1 : -1) * (80 + seed * 1.6),
+			isCrystal,
+			delayRatio: (seed % 20) / 100,
+			strength,
 		})
 	}
-	return items
+	return result
 }
-
-const SHED_CLUMPS = buildShedClumps()
 
 interface ShedClumpItemProps {
 	spec: ShedClumpSpec
 	progressSv: SharedValue<number>
-	intensity: number
 	isDark: boolean
 }
 
 const ShedClumpItem = memo(function ShedClumpItem({
 	spec,
 	progressSv,
-	intensity,
 	isDark,
 }: ShedClumpItemProps) {
 	const style = useAnimatedStyle(() => {
@@ -235,14 +247,12 @@ const ShedClumpItem = memo(function ShedClumpItem({
 			Math.min(1, (raw - spec.delayRatio) / (1 - spec.delayRatio)),
 		)
 		const x = spec.vx * local
-		// 抛物线：先轻抖向上弹开，再受重力落下散开
 		const y =
 			spec.vyPop * local + (spec.fallY - spec.vyPop) * (local * local) * 1.05
+		const peakOpacity = Math.min(1, 0.55 + spec.strength * 0.45)
 		const opacity =
-			local < 0.1
-				? (local / 0.1) * Math.min(1, 0.45 + intensity * 0.6)
-				: (1 - local) * Math.min(1, 0.45 + intensity * 0.6)
-		const scale = (0.75 + intensity * 0.35) * (1 - local * 0.32)
+			local < 0.1 ? (local / 0.1) * peakOpacity : (1 - local) * peakOpacity
+		const scale = (0.75 + spec.strength * 0.3) * (1 - local * 0.3)
 		return {
 			opacity,
 			transform: [
@@ -262,7 +272,7 @@ const ShedClumpItem = memo(function ShedClumpItem({
 			style={[
 				styles.clump,
 				{
-					left: `${Math.max(2, Math.min(96, spec.xRatio * 100))}%`,
+					left: `${Math.max(1, Math.min(97, spec.xRatio * 100))}%`,
 					width: spec.size,
 					height: spec.size,
 				},
@@ -304,7 +314,7 @@ interface NowPlayingBarSnowShedOverlayProps {
 }
 
 /**
- * 底部播放器栏退出或切歌抖动时的积雪抖落粒子层
+ * 底部播放器栏退出或切歌抖动时，仅从真实积雪位置抖落的雪团粒子层
  */
 export const NowPlayingBarSnowShedOverlay = memo(
 	function NowPlayingBarSnowShedOverlay({
@@ -314,9 +324,18 @@ export const NowPlayingBarSnowShedOverlay = memo(
 	}: NowPlayingBarSnowShedOverlayProps) {
 		const progressSv = useSharedValue(0)
 
+		const clumps = useMemo(() => {
+			if (!burstTrigger) return []
+			return buildShedClumpsFromBins(burstTrigger.bins, burstTrigger.id)
+		}, [burstTrigger])
+
 		useEffect(() => {
 			if (!burstTrigger) return
 			const burstId = burstTrigger.id
+			if (clumps.length === 0) {
+				onFinished(burstId)
+				return
+			}
 			cancelAnimation(progressSv)
 			progressSv.set(0)
 			progressSv.set(
@@ -334,9 +353,9 @@ export const NowPlayingBarSnowShedOverlay = memo(
 			return () => {
 				cancelAnimation(progressSv)
 			}
-		}, [burstTrigger, onFinished, progressSv])
+		}, [burstTrigger, clumps.length, onFinished, progressSv])
 
-		if (!burstTrigger) {
+		if (!burstTrigger || clumps.length === 0) {
 			return null
 		}
 
@@ -353,22 +372,17 @@ export const NowPlayingBarSnowShedOverlay = memo(
 				<View
 					style={[
 						styles.shedTrack,
-						burstTrigger.maxWidth
-							? {
-									width: burstTrigger.maxWidth,
-									alignSelf: 'center',
-								}
-							: {
-									marginHorizontal: burstTrigger.horizontalMargin,
-								},
+						{
+							marginLeft: burstTrigger.snowLeft,
+							width: burstTrigger.snowWidth,
+						},
 					]}
 				>
-					{SHED_CLUMPS.map((spec) => (
+					{clumps.map((spec) => (
 						<ShedClumpItem
-							key={`${burstTrigger.id}-${spec.id}`}
+							key={spec.id}
 							spec={spec}
 							progressSv={progressSv}
-							intensity={burstTrigger.intensity}
 							isDark={isDark}
 						/>
 					))}
@@ -381,32 +395,26 @@ export const NowPlayingBarSnowShedOverlay = memo(
 const styles = StyleSheet.create({
 	capWrapper: {
 		position: 'absolute',
-		top: -10,
+		bottom: '100%',
+		marginBottom: -2,
+		left: 22,
+		right: 22,
 		height: CAP_HEIGHT,
 		zIndex: 10,
-	},
-	capInner: {
-		width: '100%',
-		height: CAP_HEIGHT,
-	},
-	hollyBadge: {
-		position: 'absolute',
-		right: 12,
-		top: -3,
 	},
 	shedContainer: {
 		position: 'absolute',
 		left: 0,
 		right: 0,
-		height: 20,
+		height: CAP_HEIGHT,
 		zIndex: 1000,
 	},
 	shedTrack: {
 		position: 'relative',
-		height: 20,
+		height: CAP_HEIGHT,
 	},
 	clump: {
 		position: 'absolute',
-		top: 0,
+		bottom: 0,
 	},
 })
