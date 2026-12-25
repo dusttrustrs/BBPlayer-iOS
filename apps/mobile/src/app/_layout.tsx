@@ -21,6 +21,7 @@ import { Text } from 'react-native-paper'
 import { Toaster as SonnerToaster } from 'sonner-native'
 
 import AnimatedBootSplash from '@/components/AnimatedBootSplash'
+import { NativeTabBarChristmasOverlay } from '@/components/christmas/ChristmasDecorations'
 import ChristmasSnowOverlay from '@/components/christmas/ChristmasSnowOverlay'
 import { alert } from '@/components/modals/AlertModal'
 import { CommentImageViewerModal } from '@/components/modals/CommentImageViewerModal'
@@ -685,6 +686,7 @@ function RootLayout() {
 					<PlayerQueueModal />
 				</PlayerQueueThemeScope>
 				<CommentImageViewerModal />
+				<NativeTabBarChristmasOverlay />
 				<NowPlayingBar />
 				<ChristmasSnowOverlay />
 			</AppProviders>
