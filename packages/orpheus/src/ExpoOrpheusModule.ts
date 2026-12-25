@@ -594,6 +594,8 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 		waveMidColor?: string
 		waveBottomColor?: string
 	}>
+	/** 唤起 iOS 原生系统相册（PHPickerViewController）选取单张图片。 */
+	pickPhotoFromLibrary?(): Promise<string | null | undefined>
 }
 
 const NativeModuleInstance = requireNativeModule<NativeOrpheusModule>('Orpheus')

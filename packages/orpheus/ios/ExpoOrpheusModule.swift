@@ -952,6 +952,17 @@ public class ExpoOrpheusModule: Module {
         )
     }.runOnQueue(.main)
 
+    AsyncFunction("pickPhotoFromLibrary") { (promise: Promise) in
+        let presenter = self.appContext?.utilities?.currentViewController()
+        PhotoPickerHelper.shared.pickSingleImage(from: presenter) { uri in
+            if let uri = uri {
+                promise.resolve(uri)
+            } else {
+                promise.resolve()
+            }
+        }
+    }.runOnQueue(.main)
+
     AsyncFunction("debugTriggerError") {
         throw NSError(domain: "Orpheus", code: 1, userInfo: [NSLocalizedDescriptionKey: "Platform not supported"])
     }

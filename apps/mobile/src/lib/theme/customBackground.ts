@@ -20,15 +20,11 @@ function getCustomBgDirectory(): FileSystem.Directory {
  * 唤起系统相册选取单张图片（iOS 使用原生 PHPickerViewController 相册，Android 回退至图片选择器）
  */
 export async function pickImageFromAlbum(): Promise<string | null> {
-	const orpheusAny = Orpheus as unknown as {
-		pickPhotoFromLibrary?: () => Promise<string | null | undefined>
-	}
-
 	if (
 		Platform.OS === 'ios' &&
-		typeof orpheusAny.pickPhotoFromLibrary === 'function'
+		typeof Orpheus.pickPhotoFromLibrary === 'function'
 	) {
-		const pickedUri = await orpheusAny.pickPhotoFromLibrary()
+		const pickedUri = await Orpheus.pickPhotoFromLibrary()
 		return pickedUri && pickedUri.trim().length > 0 ? pickedUri : null
 	}
 
