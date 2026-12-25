@@ -7,6 +7,13 @@ export interface SnowBarRect {
 	top: number
 }
 
+export interface SnowSpillEvent {
+	id: number
+	side: 'left' | 'right'
+	u: number
+	strength: number
+}
+
 const DEFAULT_BAR_RECT: SnowBarRect = {
 	active: false,
 	left: 0,
@@ -20,10 +27,32 @@ const rectListeners = new Set<(rect: SnowBarRect) => void>()
 let snowBins: number[] = Array.from({ length: SNOW_BIN_COUNT }, () => 0)
 const binListeners = new Set<(bins: number[]) => void>()
 
+let nextSpillId = 1
+const spillListeners = new Set<(event: SnowSpillEvent) => void>()
+
+function getBinMaxHeight(i: number): number {
+	if (i === 0 || i === SNOW_BIN_COUNT - 1) return 0.48
+	if (i === 1 || i === SNOW_BIN_COUNT - 2) return 0.74
+	if (i === 2 || i === SNOW_BIN_COUNT - 3) return 0.9
+	return 1
+}
+
 function emitBins() {
 	const snapshot = [...snowBins]
 	for (const listener of binListeners) {
 		listener(snapshot)
+	}
+}
+
+function emitSpill(side: 'left' | 'right', i: number, strength: number) {
+	const event: SnowSpillEvent = {
+		id: nextSpillId++,
+		side,
+		u: SNOW_BIN_COUNT > 1 ? i / (SNOW_BIN_COUNT - 1) : side === 'left' ? 0 : 1,
+		strength: Math.max(0.35, Math.min(1, strength)),
+	}
+	for (const listener of spillListeners) {
+		listener(event)
 	}
 }
 
@@ -70,6 +99,15 @@ export function subscribeSnowBins(
 	}
 }
 
+export function subscribeSnowSpill(
+	listener: (event: SnowSpillEvent) => void,
+): () => void {
+	spillListeners.add(listener)
+	return () => {
+		spillListeners.delete(listener)
+	}
+}
+
 export function depositSnowAt(u: number, amount: number): void {
 	const clampedU = Math.max(0, Math.min(1, u))
 	const pos = clampedU * (SNOW_BIN_COUNT - 1)
@@ -79,28 +117,58 @@ export function depositSnowAt(u: number, amount: number): void {
 	for (let i = start; i <= end; i++) {
 		const dist = (i - pos) / 0.85
 		const weight = Math.exp(-0.5 * dist * dist)
-		snowBins[i] = Math.min(1, snowBins[i] + amount * weight)
+		snowBins[i] = Math.min(1.25, snowBins[i] + amount * weight)
 	}
 
 	// Local angle-of-repose relaxation so mounds look soft while untouched spots stay 0
 	const relaxStart = Math.max(0, Math.floor(pos) - 3)
 	const relaxEnd = Math.min(SNOW_BIN_COUNT - 1, Math.ceil(pos) + 3)
-	const maxSlope = 0.24
+	const maxSlope = 0.22
 	for (let i = relaxStart; i <= relaxEnd; i++) {
 		if (i > 0) {
 			const diff = snowBins[i] - snowBins[i - 1]
 			if (diff > maxSlope) {
-				const transfer = (diff - maxSlope) * 0.25
+				const transfer = (diff - maxSlope) * 0.28
 				snowBins[i] -= transfer
-				snowBins[i - 1] = Math.min(1, snowBins[i - 1] + transfer)
+				snowBins[i - 1] = Math.min(1.25, snowBins[i - 1] + transfer)
 			}
 		}
 		if (i < SNOW_BIN_COUNT - 1) {
 			const diff = snowBins[i] - snowBins[i + 1]
 			if (diff > maxSlope) {
-				const transfer = (diff - maxSlope) * 0.25
+				const transfer = (diff - maxSlope) * 0.28
 				snowBins[i] -= transfer
-				snowBins[i + 1] = Math.min(1, snowBins[i + 1] + transfer)
+				snowBins[i + 1] = Math.min(1.25, snowBins[i + 1] + transfer)
+			}
+		}
+	}
+
+	// Enforce height ceiling & emit gentle outward spill when edge snow builds up
+	let spilled = false
+	for (let i = relaxStart; i <= relaxEnd; i++) {
+		const cap = getBinMaxHeight(i)
+		const isLeftEdge = i <= 3
+		const isRightEdge = i >= SNOW_BIN_COUNT - 4
+		const overCap = snowBins[i] > cap
+
+		if (overCap) {
+			const strength = snowBins[i]
+			snowBins[i] = Math.max(0, cap - 0.04)
+			if (!spilled && (isLeftEdge || isRightEdge)) {
+				emitSpill(isLeftEdge ? 'left' : 'right', i, strength)
+				spilled = true
+			}
+		} else if (!spilled && i >= start && i <= end) {
+			if (i <= 2 && snowBins[i] >= 0.28) {
+				const strength = snowBins[i]
+				snowBins[i] = Math.max(0, snowBins[i] - 0.04)
+				emitSpill('left', i, strength)
+				spilled = true
+			} else if (i >= SNOW_BIN_COUNT - 3 && snowBins[i] >= 0.28) {
+				const strength = snowBins[i]
+				snowBins[i] = Math.max(0, snowBins[i] - 0.04)
+				emitSpill('right', i, strength)
+				spilled = true
 			}
 		}
 	}

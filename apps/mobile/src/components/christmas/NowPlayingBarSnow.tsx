@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, {
 	cancelAnimation,
@@ -8,16 +8,27 @@ import Animated, {
 	withTiming,
 	type SharedValue,
 } from 'react-native-reanimated'
-import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg'
+import Svg, {
+	Circle,
+	Defs,
+	LinearGradient,
+	Path,
+	Rect,
+	Stop,
+} from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import {
 	getSnowBins,
 	SNOW_BIN_COUNT,
 	subscribeSnowBins,
+	subscribeSnowSpill,
+	type SnowSpillEvent,
 } from './christmasSnowBridge'
 
-const CAP_HEIGHT = 15
+const CAP_HEIGHT = 13
+const BASELINE_Y = 8.2
+const MAX_SNOW_UP = 7.2
 const SVG_WIDTH = 320
 const BIN_EPSILON = 0.008
 
@@ -55,30 +66,49 @@ function buildSnowMoundPaths(bins: number[]): {
 			const leftIdx = Math.max(0, start - 1)
 			const rightIdx = Math.min(count - 1, end + 1)
 
-			const pts: { x: number; y: number }[] = []
+			const topPts: { x: number; y: number }[] = []
+			const bottomPts: { x: number; y: number }[] = []
+
 			for (let i = leftIdx; i <= rightIdx; i++) {
 				const val = i < start || i > end ? 0 : Math.max(0, Math.min(1, bins[i]))
 				const x = i * step
-				const y =
+				const topY =
 					val <= 0
-						? CAP_HEIGHT + yOffset
-						: Math.max(1, CAP_HEIGHT - 0.5 - val * (CAP_HEIGHT - 2.2) + yOffset)
-				pts.push({ x, y })
+						? BASELINE_Y + yOffset
+						: Math.max(0.6, BASELINE_Y - val * MAX_SNOW_UP + yOffset)
+				const seepWave = 2.1 + 1.45 * (0.5 + 0.5 * Math.sin(i * 1.65 + 0.8))
+				const bottomY =
+					val <= 0
+						? BASELINE_Y + yOffset
+						: Math.min(CAP_HEIGHT - 0.4, BASELINE_Y + val * seepWave + yOffset)
+				topPts.push({ x, y: topY })
+				bottomPts.push({ x, y: bottomY })
 			}
 
-			if (pts.length < 2) continue
+			if (topPts.length < 2) continue
 
-			let d = `M ${pts[0].x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)}`
-			for (let k = 0; k < pts.length - 1; k++) {
-				const curr = pts[k]
-				const next = pts[k + 1]
+			// Top ridge: left -> right
+			let d = `M ${topPts[0].x.toFixed(1)} ${topPts[0].y.toFixed(1)}`
+			for (let k = 0; k < topPts.length - 1; k++) {
+				const curr = topPts[k]
+				const next = topPts[k + 1]
 				const midX = (curr.x + next.x) * 0.5
 				const midY = (curr.y + next.y) * 0.5
 				d += ` Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`
 			}
-			const last = pts[pts.length - 1]
-			d += ` Q ${last.x.toFixed(1)} ${last.y.toFixed(1)} ${last.x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)}`
-			d += ` L ${pts[0].x.toFixed(1)} ${(CAP_HEIGHT + yOffset).toFixed(1)} Z`
+			const topLast = topPts[topPts.length - 1]
+			d += ` L ${topLast.x.toFixed(1)} ${topLast.y.toFixed(1)}`
+
+			// Slight downward seepage lip: right -> left
+			for (let k = bottomPts.length - 1; k >= 1; k--) {
+				const curr = bottomPts[k]
+				const prev = bottomPts[k - 1]
+				const midX = (curr.x + prev.x) * 0.5
+				const midY = (curr.y + prev.y) * 0.5
+				d += ` Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${midX.toFixed(1)} ${midY.toFixed(1)}`
+			}
+			const botFirst = bottomPts[0]
+			d += ` Q ${botFirst.x.toFixed(1)} ${botFirst.y.toFixed(1)} ${topPts[0].x.toFixed(1)} ${topPts[0].y.toFixed(1)} Z`
 			segments.push(d)
 		}
 		return segments.join(' ')
@@ -86,14 +116,126 @@ function buildSnowMoundPaths(bins: number[]): {
 
 	const fillPath = buildPathForRuns(0)
 	if (!fillPath) return null
-	const shadowPath = buildPathForRuns(0.7)
+	const shadowPath = buildPathForRuns(0.6)
 	return { fillPath, shadowPath }
 }
 
+interface EdgeSpillCrumbSpec {
+	id: number
+	side: 'left' | 'right'
+	xPercent: number
+	size: number
+	vx: number
+	fallY: number
+}
+
+const EdgeSpillCrumb = memo(function EdgeSpillCrumb({
+	spec,
+	isDark,
+	onDone,
+}: {
+	spec: EdgeSpillCrumbSpec
+	isDark: boolean
+	onDone: (id: number) => void
+}) {
+	const progress = useSharedValue(0)
+
+	useEffect(() => {
+		const crumbId = spec.id
+		progress.set(0)
+		progress.set(
+			withTiming(
+				1,
+				{ duration: 820, easing: Easing.out(Easing.quad) },
+				(finished) => {
+					'worklet'
+					if (finished) {
+						scheduleOnRN(onDone, crumbId)
+					}
+				},
+			),
+		)
+		return () => cancelAnimation(progress)
+	}, [onDone, progress, spec.id])
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const t = progress.value
+		const x = spec.vx * t
+		const y = -3.5 * t + (spec.fallY + 3.5) * (t * t)
+		const opacity = t < 0.12 ? t / 0.12 : (1 - t) * 0.92
+		const scale = 1 - t * 0.35
+		return {
+			opacity,
+			transform: [{ translateX: x }, { translateY: y }, { scale }],
+		}
+	})
+
+	return (
+		<Animated.View
+			style={[
+				styles.spillCrumb,
+				{
+					left: `${spec.xPercent}%`,
+					width: spec.size,
+					height: spec.size,
+					borderRadius: spec.size / 2,
+					backgroundColor: isDark ? '#FFFFFF' : '#BCE0FA',
+				},
+				animatedStyle,
+			]}
+		/>
+	)
+})
+
+const EdgeSpillLayer = memo(function EdgeSpillLayer({
+	isDark,
+}: {
+	isDark: boolean
+}) {
+	const [crumbs, setCrumbs] = useState<EdgeSpillCrumbSpec[]>([])
+
+	const removeCrumb = useCallback((id: number) => {
+		setCrumbs((prev) => prev.filter((item) => item.id !== id))
+	}, [])
+
+	useEffect(() => {
+		return subscribeSnowSpill((event: SnowSpillEvent) => {
+			const dir = event.side === 'left' ? -1 : 1
+			const nextCrumb: EdgeSpillCrumbSpec = {
+				id: event.id,
+				side: event.side,
+				xPercent: Math.max(1, Math.min(98, event.u * 100)),
+				size: 3.4 + event.strength * 2.6,
+				vx: dir * (12 + (event.id % 14)),
+				fallY: 42 + (event.id % 23),
+			}
+			setCrumbs((prev) => [...prev.slice(-5), nextCrumb])
+		})
+	}, [])
+
+	if (crumbs.length === 0) return null
+
+	return (
+		<View
+			pointerEvents='none'
+			style={styles.spillLayer}
+		>
+			{crumbs.map((spec) => (
+				<EdgeSpillCrumb
+					key={spec.id}
+					spec={spec}
+					isDark={isDark}
+					onDone={removeCrumb}
+				/>
+			))}
+		</View>
+	)
+})
+
 /**
  * 底部播放器栏顶缘真实物理积雪层：
- * - 初始完全干净无雪，仅在雪花落点位置逐点堆起圆润小雪堆
- * - 紧贴播放器栏顶部平坦边缘，不悬空、不遮挡封面与标题
+ * - 初始完全干净无雪，仅在雪花落点位置逐点堆起圆润小雪堆并限定合理高度
+ * - 允许底部略微下渗到播放器栏上沿，边缘堆满时会轻柔向外洒落
  */
 export const NowPlayingBarSnowCap = memo(function NowPlayingBarSnowCap({
 	isDark,
@@ -108,62 +250,392 @@ export const NowPlayingBarSnowCap = memo(function NowPlayingBarSnowCap({
 
 	const paths = useMemo(() => buildSnowMoundPaths(bins), [bins])
 
-	if (!paths) {
-		return null
-	}
-
 	const topColor = '#FFFFFF'
-	const bottomColor = isDark ? '#DCEEFF' : '#D0E7FF'
+	const midColor = isDark ? '#EBF5FF' : '#E2F1FF'
+	const bottomColor = isDark ? '#D6EAFF' : '#CBE4FF'
 	const shadowColor = isDark
-		? 'rgba(180,215,250,0.4)'
-		: 'rgba(116,166,214,0.45)'
-	const strokeColor = isDark ? 'rgba(255,255,255,0.42)' : '#8BBBE6'
+		? 'rgba(180,215,250,0.36)'
+		: 'rgba(116,166,214,0.42)'
+	const strokeColor = isDark ? 'rgba(255,255,255,0.4)' : '#8BBBE6'
 
 	return (
 		<View
 			pointerEvents='none'
 			style={styles.capWrapper}
 		>
-			<Svg
-				width='100%'
-				height={CAP_HEIGHT}
-				viewBox={`0 0 ${SVG_WIDTH} ${CAP_HEIGHT}`}
-				preserveAspectRatio='none'
-			>
-				<Defs>
-					<LinearGradient
-						id='npBinSnowGrad'
-						x1='0'
-						y1='0'
-						x2='0'
-						y2='1'
-					>
-						<Stop
-							offset='0'
-							stopColor={topColor}
-							stopOpacity='0.98'
-						/>
-						<Stop
-							offset='1'
-							stopColor={bottomColor}
-							stopOpacity='0.93'
-						/>
-					</LinearGradient>
-				</Defs>
-				<Path
-					d={paths.shadowPath}
-					fill={shadowColor}
-				/>
-				<Path
-					d={paths.fillPath}
-					fill='url(#npBinSnowGrad)'
-					stroke={strokeColor}
-					strokeWidth={0.7}
-				/>
-			</Svg>
+			{paths && (
+				<Svg
+					width='100%'
+					height={CAP_HEIGHT}
+					viewBox={`0 0 ${SVG_WIDTH} ${CAP_HEIGHT}`}
+					preserveAspectRatio='none'
+				>
+					<Defs>
+						<LinearGradient
+							id='npBinSnowGrad'
+							x1='0'
+							y1='0'
+							x2='0'
+							y2='1'
+						>
+							<Stop
+								offset='0'
+								stopColor={topColor}
+								stopOpacity='0.98'
+							/>
+							<Stop
+								offset='0.7'
+								stopColor={midColor}
+								stopOpacity='0.94'
+							/>
+							<Stop
+								offset='1'
+								stopColor={bottomColor}
+								stopOpacity='0.8'
+							/>
+						</LinearGradient>
+					</Defs>
+					<Path
+						d={paths.shadowPath}
+						fill={shadowColor}
+					/>
+					<Path
+						d={paths.fillPath}
+						fill='url(#npBinSnowGrad)'
+						stroke={strokeColor}
+						strokeWidth={0.65}
+					/>
+				</Svg>
+			)}
+			<EdgeSpillLayer isDark={isDark} />
 		</View>
 	)
 })
+
+/**
+ * 底部播放器栏两侧圣诞摆件：
+ * - 左侧（红圈位置）：三层积雪圣诞树 + 红白条纹糖果拐杖
+ * - 右侧（黄圈位置）：四盒叠放的圣诞礼物盒堆
+ */
+export const NowPlayingBarChristmasOrnaments = memo(
+	function NowPlayingBarChristmasOrnaments() {
+		return (
+			<>
+				{/* 左侧：圣诞树 + 糖果拐杖 */}
+				<View
+					pointerEvents='none'
+					style={styles.leftOrnament}
+				>
+					<Svg
+						width={48}
+						height={48}
+						viewBox='0 0 54 54'
+					>
+						{/* 树干 */}
+						<Rect
+							x='16.5'
+							y='43'
+							width='5.2'
+							height='7.5'
+							rx='1.2'
+							fill='#7A4E2D'
+						/>
+						{/* 树冠底层 */}
+						<Path
+							d='M19 25 L4 44 L34 44 Z'
+							fill='#165B3A'
+						/>
+						{/* 树冠中层 */}
+						<Path
+							d='M19 16 L6.8 33.5 L31.2 33.5 Z'
+							fill='#1E744B'
+						/>
+						{/* 树冠顶层 */}
+						<Path
+							d='M19 8.5 L10 23 L28 23 Z'
+							fill='#288E5B'
+						/>
+						{/* 枝叶轻雪高光 */}
+						<Path
+							d='M12 22.8 Q15.5 21.5 19 22.8 Q22.5 21.4 26 22.8'
+							stroke='#FFFFFF'
+							strokeWidth='1.7'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.86}
+						/>
+						<Path
+							d='M8.5 33.2 Q13.5 31.8 19 33.3 Q24.5 31.8 29.5 33.2'
+							stroke='#FFFFFF'
+							strokeWidth='1.7'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.82}
+						/>
+						<Path
+							d='M6 43.4 Q12.5 41.8 19 43.5 Q25.5 41.9 32 43.4'
+							stroke='#FFFFFF'
+							strokeWidth='1.5'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.78}
+						/>
+						{/* 金色灯串弧线 */}
+						<Path
+							d='M12 26 Q19 29.5 26 25.5 M9 36.5 Q19 41 29.5 35.8'
+							stroke='#FFD54F'
+							strokeWidth='1.15'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.92}
+						/>
+						{/* 装饰彩球 */}
+						<Circle
+							cx='16'
+							cy='21'
+							r='1.7'
+							fill='#F25C66'
+						/>
+						<Circle
+							cx='22.8'
+							cy='27.2'
+							r='1.7'
+							fill='#FFD54F'
+						/>
+						<Circle
+							cx='13.2'
+							cy='30.4'
+							r='1.65'
+							fill='#64C5FF'
+						/>
+						<Circle
+							cx='24.6'
+							cy='38.6'
+							r='1.8'
+							fill='#F25C66'
+						/>
+						<Circle
+							cx='12.2'
+							cy='39.4'
+							r='1.7'
+							fill='#FFD54F'
+						/>
+						<Circle
+							cx='18.8'
+							cy='35.2'
+							r='1.45'
+							fill='#64C5FF'
+						/>
+						{/* 顶星 */}
+						<Path
+							d='M19 3.6 L20.5 7.2 L24.4 7.5 L21.4 10 L22.3 13.8 L19 11.7 L15.7 13.8 L16.6 10 L13.6 7.5 L17.5 7.2 Z'
+							fill='#FFD54F'
+							stroke='#FFF4B8'
+							strokeWidth='0.6'
+						/>
+						{/* 糖果拐杖 */}
+						<Path
+							d='M35 49 L40 27 C41.2 21.4 48.8 21.2 48.6 27.2 C48.5 29.2 47.4 30.2 46.8 30.8'
+							stroke='#FFFFFF'
+							strokeWidth='5.6'
+							strokeLinecap='round'
+							fill='none'
+						/>
+						<Path
+							d='M35 49 L40 27 C41.2 21.4 48.8 21.2 48.6 27.2 C48.5 29.2 47.4 30.2 46.8 30.8'
+							stroke='#E53946'
+							strokeWidth='4.2'
+							strokeLinecap='butt'
+							strokeDasharray='3.6 3.8'
+							fill='none'
+						/>
+						<Path
+							d='M35 49 L40 27 C41.2 21.4 48.8 21.2 48.6 27.2'
+							stroke='rgba(255,255,255,0.48)'
+							strokeWidth='1.1'
+							strokeLinecap='round'
+							fill='none'
+						/>
+						{/* 糖果拐杖迷你绿蝴蝶结 */}
+						<Path
+							d='M38.2 35.5 L34.2 33.4 L34.8 37.8 Z M38.6 35.5 L42.5 33.4 L42 37.8 Z'
+							fill='#2E9B5B'
+						/>
+						<Circle
+							cx='38.4'
+							cy='35.5'
+							r='1.45'
+							fill='#E53946'
+						/>
+					</Svg>
+				</View>
+
+				{/* 右侧：礼物盒堆 */}
+				<View
+					pointerEvents='none'
+					style={styles.rightOrnament}
+				>
+					<Svg
+						width={52}
+						height={34}
+						viewBox='0 0 58 38'
+					>
+						{/* 后左：高绿色礼物盒 */}
+						<Rect
+							x='8'
+							y='8'
+							width='20'
+							height='27'
+							rx='2'
+							fill='#1E8A52'
+						/>
+						<Rect
+							x='6.5'
+							y='5.5'
+							width='23'
+							height='5.5'
+							rx='1.5'
+							fill='#28A464'
+						/>
+						<Rect
+							x='16.3'
+							y='5.5'
+							width='3.4'
+							height='29.5'
+							fill='#FFD54F'
+						/>
+						<Path
+							d='M18 5.5 C14.5 0.8, 10.5 2.5, 13.5 5.5 Z M18 5.5 C21.5 0.8, 25.5 2.5, 22.5 5.5 Z'
+							fill='#FFD54F'
+						/>
+						<Path
+							d='M8 6.8 H28'
+							stroke='#FFFFFF'
+							strokeWidth='1.1'
+							strokeLinecap='round'
+							opacity={0.72}
+						/>
+
+						{/* 远右：金色小礼物盒 */}
+						<Rect
+							x='41'
+							y='21'
+							width='13.5'
+							height='14'
+							rx='1.6'
+							fill='#F4B400'
+						/>
+						<Rect
+							x='39.8'
+							y='18.8'
+							width='15.9'
+							height='4'
+							rx='1.2'
+							fill='#FFCA28'
+						/>
+						<Rect
+							x='46.5'
+							y='18.8'
+							width='2.6'
+							height='16.2'
+							fill='#E03E46'
+						/>
+						<Path
+							d='M47.8 18.8 C45 15.2, 42.6 16.6, 45 18.8 Z M47.8 18.8 C50.6 15.2, 53 16.6, 50.6 18.8 Z'
+							fill='#E03E46'
+						/>
+
+						{/* 前中右：绯红主礼物盒 */}
+						<Rect
+							x='23'
+							y='15.5'
+							width='21'
+							height='19.5'
+							rx='2'
+							fill='#D93845'
+						/>
+						<Rect
+							x='21.5'
+							y='13'
+							width='24'
+							height='5'
+							rx='1.4'
+							fill='#EE4C59'
+						/>
+						<Rect
+							x='31.8'
+							y='13'
+							width='3.4'
+							height='22'
+							fill='#FFE082'
+						/>
+						<Rect
+							x='23'
+							y='23.8'
+							width='21'
+							height='2.8'
+							fill='#FFE082'
+							opacity={0.9}
+						/>
+						<Path
+							d='M33.5 13 C29.2 7.2, 24.4 9.5, 28.5 13 Z M33.5 13 C37.8 7.2, 42.6 9.5, 38.5 13 Z'
+							fill='#FFE082'
+						/>
+						<Circle
+							cx='33.5'
+							cy='12.8'
+							r='1.7'
+							fill='#FFF3C4'
+						/>
+						<Path
+							d='M23.5 14 H43.5'
+							stroke='#FFFFFF'
+							strokeWidth='1.1'
+							strokeLinecap='round'
+							opacity={0.75}
+						/>
+
+						{/* 前左：天蓝小礼物盒 */}
+						<Rect
+							x='3'
+							y='22'
+							width='16'
+							height='13'
+							rx='1.6'
+							fill='#4DA6E8'
+						/>
+						<Rect
+							x='1.8'
+							y='19.8'
+							width='18.4'
+							height='4'
+							rx='1.2'
+							fill='#69BBF5'
+						/>
+						<Rect
+							x='9.6'
+							y='19.8'
+							width='2.8'
+							height='15.2'
+							fill='#E53946'
+						/>
+						<Path
+							d='M11 19.8 C7.8 15.8, 5 17.5, 7.8 19.8 Z M11 19.8 C14.2 15.8, 17 17.5, 14.2 19.8 Z'
+							fill='#E53946'
+						/>
+						<Path
+							d='M3.2 21 H18.5'
+							stroke='#FFFFFF'
+							strokeWidth='1'
+							strokeLinecap='round'
+							opacity={0.78}
+						/>
+					</Svg>
+				</View>
+			</>
+		)
+	},
+)
 
 export interface SnowShedBurstTrigger {
 	id: number
@@ -395,12 +867,37 @@ export const NowPlayingBarSnowShedOverlay = memo(
 const styles = StyleSheet.create({
 	capWrapper: {
 		position: 'absolute',
-		bottom: '100%',
-		marginBottom: -2,
-		left: 22,
-		right: 22,
+		top: -BASELINE_Y,
+		left: 20,
+		right: 20,
 		height: CAP_HEIGHT,
 		zIndex: 10,
+	},
+	spillLayer: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: BASELINE_Y - 2,
+		height: 10,
+		zIndex: 11,
+	},
+	spillCrumb: {
+		position: 'absolute',
+		top: 0,
+	},
+	leftOrnament: {
+		position: 'absolute',
+		bottom: '100%',
+		marginBottom: -3,
+		left: 6,
+		zIndex: 11,
+	},
+	rightOrnament: {
+		position: 'absolute',
+		bottom: '100%',
+		marginBottom: -2,
+		right: 12,
+		zIndex: 11,
 	},
 	shedContainer: {
 		position: 'absolute',

@@ -52,6 +52,7 @@ import {
 	updateSnowBarRect,
 } from '@/components/christmas/christmasSnowBridge'
 import {
+	NowPlayingBarChristmasOrnaments,
 	NowPlayingBarSnowCap,
 	NowPlayingBarSnowShedOverlay,
 	type SnowShedBurstTrigger,
@@ -440,8 +441,8 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 			: isFloatingWide
 				? (windowWidth - effectiveBarWidth) / 2
 				: insets.left + 20
-	const snowLeft = barLeft + 22
-	const snowWidth = Math.max(0, effectiveBarWidth - 44)
+	const snowLeft = barLeft + 20
+	const snowWidth = Math.max(0, effectiveBarWidth - 40)
 	const snowTopFromTop = windowHeight - bottomMargin - effectiveBarHeight
 	const snowBottomOffset = bottomMargin + effectiveBarHeight - 2
 
@@ -559,7 +560,10 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 								onLayout={handleBarLayout}
 							>
 								{enableChristmasTheme && (
-									<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
+									<>
+										<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
+										<NowPlayingBarChristmasOrnaments />
+									</>
 								)}
 								<View style={styles.nowPlayingBarContent}>
 									<Image

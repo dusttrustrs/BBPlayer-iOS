@@ -1,3 +1,4 @@
+import { Orpheus, type NativeTabBarPillFrame } from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { useSegments } from 'expo-router'
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -32,7 +33,7 @@ import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 
 const LIGHT_STRIP_PAD = 7
-const LIGHT_BULB_COUNT = 28
+const LIGHT_BULB_COUNT = 24
 const DARK_BULB_COLORS = ['#FF4D5A', '#FFD54F', '#36D67E', '#5CC8FF'] as const
 const LIGHT_BULB_COLORS = ['#E83546', '#F5B400', '#1DB964', '#269CE8'] as const
 
@@ -45,13 +46,13 @@ interface StadiumBulb {
 }
 
 function buildStadiumBulbs(width: number, height: number): StadiumBulb[] {
-	const r = height / 2 + 0.5
+	const r = height / 2
 	const straightLen = Math.max(0, width - height)
 	const arcLen = Math.PI * r
 	const perimeter = straightLen * 2 + arcLen * 2
-	const cxLeft = LIGHT_STRIP_PAD + height / 2
-	const cxRight = LIGHT_STRIP_PAD + width - height / 2
-	const cy = LIGHT_STRIP_PAD + height / 2
+	const cxLeft = LIGHT_STRIP_PAD + r
+	const cxRight = LIGHT_STRIP_PAD + width - r
+	const cy = LIGHT_STRIP_PAD + r
 
 	const bulbs: StadiumBulb[] = []
 	for (let i = 0; i < LIGHT_BULB_COUNT; i++) {
@@ -98,7 +99,7 @@ interface LiquidGlassChristmasLightsProps {
 }
 
 /**
- * 环绕整个液态玻璃底栏一周的圣诞彩色 LED 灯带（两组红绿 / 黄蓝交替闪烁）
+ * 环绕整个液态玻璃底栏一周的圣诞彩色 LED 灯带 + 左上角花体发光 "Merry Christmas" 字样灯带
  */
 export const LiquidGlassChristmasLights = memo(
 	function LiquidGlassChristmasLights({
@@ -153,6 +154,18 @@ export const LiquidGlassChristmasLights = memo(
 			return { opacity: 0.22 + 0.78 * wave }
 		})
 
+		const neonGlowStyle = useAnimatedStyle(() => {
+			if (reduceMotion) return { opacity: 0.9 }
+			const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+			return { opacity: 0.62 + 0.38 * pulse }
+		})
+
+		const neonCoreStyle = useAnimatedStyle(() => {
+			if (reduceMotion) return { opacity: 1 }
+			const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+			return { opacity: 0.86 + 0.14 * pulse }
+		})
+
 		const { bulbsA, bulbsB } = useMemo(() => {
 			const all = buildStadiumBulbs(width, height)
 			return {
@@ -166,7 +179,8 @@ export const LiquidGlassChristmasLights = memo(
 		const totalW = width + LIGHT_STRIP_PAD * 2
 		const totalH = height + LIGHT_STRIP_PAD * 2
 		const palette = isDark ? DARK_BULB_COLORS : LIGHT_BULB_COLORS
-		const cordColor = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(60,82,70,0.3)'
+		const cordColor = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(60,82,70,0.34)'
+		const signLeft = LIGHT_STRIP_PAD + Math.max(18, Math.round(height / 2) - 6)
 
 		return (
 			<View
@@ -185,12 +199,12 @@ export const LiquidGlassChristmasLights = memo(
 					style={StyleSheet.absoluteFill}
 				>
 					<Rect
-						x={LIGHT_STRIP_PAD - 0.5}
-						y={LIGHT_STRIP_PAD - 0.5}
-						width={width + 1}
-						height={height + 1}
-						rx={height / 2 + 0.5}
-						ry={height / 2 + 0.5}
+						x={LIGHT_STRIP_PAD}
+						y={LIGHT_STRIP_PAD}
+						width={width}
+						height={height}
+						rx={height / 2}
+						ry={height / 2}
 						fill='none'
 						stroke={cordColor}
 						strokeWidth={1.35}
@@ -201,34 +215,31 @@ export const LiquidGlassChristmasLights = memo(
 						width={totalW}
 						height={totalH}
 					>
-						{bulbsA.map((b) => {
-							const c = palette[b.colorIndex]
-							return (
-								<Circle
-									key={`${b.id}-halo`}
-									cx={b.x}
-									cy={b.y}
-									r={5.4}
-									fill={c}
-									opacity={isDark ? 0.34 : 0.24}
-								/>
-							)
-						})}
+						{bulbsA.map((b) => (
+							<Circle
+								key={`${b.id}-halo`}
+								cx={b.x}
+								cy={b.y}
+								r={5.2}
+								fill={palette[b.colorIndex]}
+								opacity={isDark ? 0.34 : 0.24}
+							/>
+						))}
 						{bulbsA.map((b) => (
 							<Circle
 								key={`${b.id}-core`}
 								cx={b.x}
 								cy={b.y}
-								r={2.35}
+								r={2.25}
 								fill={palette[b.colorIndex]}
 							/>
 						))}
 						{bulbsA.map((b) => (
 							<Circle
 								key={`${b.id}-spec`}
-								cx={b.x - 0.55}
-								cy={b.y - 0.55}
-								r={0.75}
+								cx={b.x - 0.5}
+								cy={b.y - 0.5}
+								r={0.72}
 								fill='#FFFFFF'
 								opacity={0.92}
 							/>
@@ -240,40 +251,70 @@ export const LiquidGlassChristmasLights = memo(
 						width={totalW}
 						height={totalH}
 					>
-						{bulbsB.map((b) => {
-							const c = palette[b.colorIndex]
-							return (
-								<Circle
-									key={`${b.id}-halo`}
-									cx={b.x}
-									cy={b.y}
-									r={5.4}
-									fill={c}
-									opacity={isDark ? 0.34 : 0.24}
-								/>
-							)
-						})}
+						{bulbsB.map((b) => (
+							<Circle
+								key={`${b.id}-halo`}
+								cx={b.x}
+								cy={b.y}
+								r={5.2}
+								fill={palette[b.colorIndex]}
+								opacity={isDark ? 0.34 : 0.24}
+							/>
+						))}
 						{bulbsB.map((b) => (
 							<Circle
 								key={`${b.id}-core`}
 								cx={b.x}
 								cy={b.y}
-								r={2.35}
+								r={2.25}
 								fill={palette[b.colorIndex]}
 							/>
 						))}
 						{bulbsB.map((b) => (
 							<Circle
 								key={`${b.id}-spec`}
-								cx={b.x - 0.55}
-								cy={b.y - 0.55}
-								r={0.75}
+								cx={b.x - 0.5}
+								cy={b.y - 0.5}
+								r={0.72}
 								fill='#FFFFFF'
 								opacity={0.92}
 							/>
 						))}
 					</Svg>
 				</Animated.View>
+
+				{/* 蓝圈处：花体英文 "Merry Christmas" 发光字样灯带 */}
+				<View
+					pointerEvents='none'
+					style={[styles.neonSignWrap, { left: signLeft }]}
+				>
+					<View style={[styles.neonEndNode, styles.neonEndNodeRed]} />
+					<View style={styles.neonTextBox}>
+						<Animated.Text
+							numberOfLines={1}
+							style={[
+								styles.neonTextBase,
+								styles.neonTextGlow,
+								isDark ? styles.neonGlowDark : styles.neonGlowLight,
+								neonGlowStyle,
+							]}
+						>
+							Merry Christmas
+						</Animated.Text>
+						<Animated.Text
+							numberOfLines={1}
+							style={[
+								styles.neonTextBase,
+								styles.neonTextCore,
+								isDark ? styles.neonCoreDark : styles.neonCoreLight,
+								neonCoreStyle,
+							]}
+						>
+							Merry Christmas
+						</Animated.Text>
+					</View>
+					<View style={[styles.neonEndNode, styles.neonEndNodeGold]} />
+				</View>
 			</View>
 		)
 	},
@@ -409,7 +450,7 @@ export const TabBarChristmasCap = memo(function TabBarChristmasCap({
 })
 
 /**
- * iOS 26 原生液态玻璃底栏 360° 环绕圣诞彩色 LED 灯带
+ * iOS 26 原生液态玻璃底栏 360° 贴边环绕圣诞彩色 LED 灯带（动态测量原生胶囊尺寸）
  */
 export const NativeTabBarChristmasOverlay = memo(
 	function NativeTabBarChristmasOverlay() {
@@ -420,40 +461,107 @@ export const NativeTabBarChristmasOverlay = memo(
 		const segments = useSegments()
 		const tabBarHeight = useValue(nowPlayingBarStore$.bottomTabBarHeight)
 		const insets = useSafeAreaInsets()
-		const { width: windowWidth } = useWindowDimensions()
+		const { width: windowWidth, height: windowHeight } = useWindowDimensions()
 		const colorScheme = useColorScheme()
 		const isDark = colorScheme === 'dark'
+		const [measuredFrame, setMeasuredFrame] =
+			useState<NativeTabBarPillFrame | null>(null)
 
-		if (
-			Platform.OS !== 'ios' ||
-			!enabled ||
-			enableFloatingTabBar ||
-			segments[0] !== '(tabs)'
-		) {
+		const shouldShow =
+			Platform.OS === 'ios' &&
+			enabled &&
+			!enableFloatingTabBar &&
+			segments[0] === '(tabs)'
+
+		useEffect(() => {
+			if (!shouldShow || !Orpheus.getNativeTabBarPillFrame) {
+				setMeasuredFrame(null)
+				return
+			}
+			let cancelled = false
+			const measure = () => {
+				const fn = Orpheus.getNativeTabBarPillFrame
+				if (!fn) return
+				void fn()
+					.then((frame) => {
+						if (cancelled) return
+						if (
+							frame &&
+							frame.width >= 180 &&
+							frame.height >= 48 &&
+							frame.height <= 80
+						) {
+							setMeasuredFrame((prev) =>
+								prev &&
+								Math.abs(prev.x - frame.x) <= 0.5 &&
+								Math.abs(prev.bottom - frame.bottom) <= 0.5 &&
+								Math.abs(prev.width - frame.width) <= 0.5 &&
+								Math.abs(prev.height - frame.height) <= 0.5
+									? prev
+									: frame,
+							)
+						}
+					})
+					.catch(() => {
+						// Fallback geometry remains active if native measurement fails
+					})
+			}
+
+			measure()
+			const t1 = setTimeout(measure, 150)
+			const t2 = setTimeout(measure, 500)
+			return () => {
+				cancelled = true
+				clearTimeout(t1)
+				clearTimeout(t2)
+			}
+		}, [
+			enabled,
+			enableFloatingTabBar,
+			segments,
+			shouldShow,
+			tabBarHeight,
+			windowHeight,
+			windowWidth,
+		])
+
+		if (!shouldShow) {
 			return null
 		}
 
 		const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
-		const pillHeight = 62
-		const pillWidth =
+		const fallbackHeight = 62
+		const fallbackWidth =
 			availWidth >= 500
-				? Math.min(availWidth - 64, 348)
-				: Math.min(Math.max(availWidth - 42, 260), 356)
-		const effectiveTop = tabBarHeight > 0 ? tabBarHeight : insets.bottom + 54
-		const pillBottom = Math.max(8, effectiveTop - pillHeight)
+				? Math.min(availWidth - 140, 290)
+				: Math.min(Math.max(availWidth - 126, 256), 278)
+		const effectiveTop = tabBarHeight > 0 ? tabBarHeight : insets.bottom + 50
+		const fallbackBottom = Math.max(12, effectiveTop - fallbackHeight - 2)
+		const fallbackLeft = (windowWidth - fallbackWidth) / 2
+
+		const pillX = measuredFrame?.x ?? fallbackLeft
+		const pillBottom = measuredFrame?.bottom ?? fallbackBottom
+		const pillWidth = measuredFrame?.width ?? fallbackWidth
+		const pillHeight = measuredFrame?.height ?? fallbackHeight
 
 		return (
 			<View
 				pointerEvents='none'
-				style={[styles.nativeGarlandWrap, { bottom: pillBottom }]}
+				style={[
+					styles.nativePillOverlay,
+					{
+						left: pillX,
+						bottom: pillBottom,
+						width: pillWidth,
+						height: pillHeight,
+					},
+				]}
 			>
-				<View style={{ width: pillWidth, height: pillHeight }}>
-					<LiquidGlassChristmasLights
-						width={pillWidth}
-						height={pillHeight}
-						isDark={isDark}
-					/>
-				</View>
+				<LiquidGlassChristmasLights
+					width={pillWidth}
+					height={pillHeight}
+					isDark={isDark}
+				/>
 			</View>
 		)
 	},
@@ -769,11 +877,8 @@ const styles = StyleSheet.create({
 		right: 10,
 		top: -4,
 	},
-	nativeGarlandWrap: {
+	nativePillOverlay: {
 		position: 'absolute',
-		left: 0,
-		right: 0,
-		alignItems: 'center',
 		zIndex: 997,
 	},
 	ledStripWrap: {
@@ -781,6 +886,70 @@ const styles = StyleSheet.create({
 		left: -LIGHT_STRIP_PAD,
 		top: -LIGHT_STRIP_PAD,
 		zIndex: 12,
+	},
+	neonSignWrap: {
+		position: 'absolute',
+		top: LIGHT_STRIP_PAD - 11.5,
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 3,
+		zIndex: 14,
+	},
+	neonEndNode: {
+		width: 4,
+		height: 4,
+		borderRadius: 2,
+		shadowOffset: { width: 0, height: 0 },
+		shadowOpacity: 0.95,
+		shadowRadius: 3.5,
+	},
+	neonEndNodeRed: {
+		backgroundColor: '#FF5A67',
+		shadowColor: '#FF4D5A',
+	},
+	neonEndNodeGold: {
+		backgroundColor: '#FFE082',
+		shadowColor: '#FFD54F',
+	},
+	neonTextBox: {
+		position: 'relative',
+		justifyContent: 'center',
+	},
+	neonTextBase: {
+		fontFamily: Platform.OS === 'ios' ? 'Snell Roundhand' : 'serif',
+		fontWeight: '700',
+		fontStyle: 'italic',
+		fontSize: 13.5,
+		lineHeight: 17,
+		letterSpacing: 0.2,
+		paddingHorizontal: 2,
+	},
+	neonTextGlow: {
+		position: 'absolute',
+		left: 0,
+		top: 0,
+		textShadowOffset: { width: 0, height: 0 },
+		textShadowRadius: 8,
+	},
+	neonGlowDark: {
+		color: '#FFD54F',
+		textShadowColor: 'rgba(255, 196, 61, 0.95)',
+	},
+	neonGlowLight: {
+		color: '#E53946',
+		textShadowColor: 'rgba(255, 160, 40, 0.85)',
+	},
+	neonTextCore: {
+		textShadowOffset: { width: 0, height: 0 },
+		textShadowRadius: 4,
+	},
+	neonCoreDark: {
+		color: '#FFF9E6',
+		textShadowColor: 'rgba(255, 90, 103, 0.85)',
+	},
+	neonCoreLight: {
+		color: '#FFFFFF',
+		textShadowColor: 'rgba(229, 57, 70, 0.92)',
 	},
 	searchDecorWrap: {
 		position: 'absolute',
