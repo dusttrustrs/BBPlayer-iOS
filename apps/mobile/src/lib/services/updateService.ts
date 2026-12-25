@@ -65,6 +65,24 @@ export const compareSemver = (a: string, b: string): number => {
 	return 0
 }
 
+export class UpdateCheckError extends Error {
+	readonly status?: number
+
+	constructor(message: string, status?: number) {
+		super(message)
+		this.name = 'UpdateCheckError'
+		this.status = status
+	}
+}
+
+export function isUpdateCheckForbiddenError(error: unknown): boolean {
+	if (error instanceof UpdateCheckError && error.status === 403) {
+		return true
+	}
+	const message = error instanceof Error ? error.message : String(error)
+	return /\b403\b/i.test(message) || /forbidden/i.test(message)
+}
+
 export async function fetchLatestRelease(): Promise<
 	Result<ReleaseInfo, Error>
 > {
@@ -82,7 +100,8 @@ export async function fetchLatestRelease(): Promise<
 				}),
 		)
 		if (!res.ok) {
-			return err(new Error(`拉取更新信息: ${res.status} ${res.statusText}`))
+			const detail = [res.status, res.statusText].filter(Boolean).join(' ')
+			return err(new UpdateCheckError(`拉取更新信息: ${detail}`, res.status))
 		}
 		const json: unknown = await res.json()
 		if (typeof json !== 'object' || json === null) {

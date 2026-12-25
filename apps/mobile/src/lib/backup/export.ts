@@ -60,7 +60,7 @@ export async function createBackup(): Promise<string> {
 			tracks: trackCount,
 		})
 
-		const dbBase64 = dbBackupFile.base64Sync()
+		const dbBytes = dbBackupFile.bytesSync()
 
 		const appState = useAppStore.getState()
 		let appStorageRaw = storage.getString('app-storage') ?? ''
@@ -279,10 +279,15 @@ export async function createBackup(): Promise<string> {
 			},
 		}
 
-		zip.file('database.db', dbBase64, { base64: true })
-		zip.file('manifest.json', JSON.stringify(manifest, null, 2))
+		zip.file('database.db', dbBytes, { binary: true, compression: 'STORE' })
+		zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
+			compression: 'STORE',
+		})
 
-		const zipData = await zip.generateAsync({ type: 'uint8array' })
+		const zipData = await zip.generateAsync({
+			type: 'uint8array',
+			compression: 'STORE',
+		})
 		const zipFile = new File(cacheDir, 'bbplayer-backup.bbplayer')
 		zipFile.write(zipData)
 

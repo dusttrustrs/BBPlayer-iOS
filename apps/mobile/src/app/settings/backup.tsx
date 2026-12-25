@@ -540,15 +540,20 @@ export default function BackupSettingsPage() {
 		setIsExporting(true)
 		try {
 			const uri = await createBackup()
-			const fileName = `bbplayer-backup-${Date.now()}.zip`
+			const timestamp = new Date()
+				.toISOString()
+				.replaceAll(':', '-')
+				.replace('.', '-')
+			const fileName = `backup-${timestamp}.bbplayer`
 			if (Platform.OS === 'ios') {
 				const cacheDir = new Directory(Paths.cache)
 				try {
 					for (const entry of cacheDir.list()) {
 						if (
 							entry instanceof File &&
-							entry.name.startsWith('bbplayer-backup-') &&
-							entry.name.endsWith('.zip')
+							(entry.name.startsWith('bbplayer-backup-') ||
+								entry.name.startsWith('backup-')) &&
+							(entry.name.endsWith('.zip') || entry.name.endsWith('.bbplayer'))
 						) {
 							entry.delete()
 						}
@@ -568,16 +573,16 @@ export default function BackupSettingsPage() {
 					throw new Error('当前设备不支持系统文件分享导出')
 				}
 				await Sharing.shareAsync(exportFile.uri, {
-					mimeType: 'application/zip',
-					UTI: 'public.zip-archive',
-					dialogTitle: '导出 BBPlayer 配置文件',
+					mimeType: 'application/octet-stream',
+					UTI: 'public.data',
+					dialogTitle: '导出 BBPlayer 备份文件',
 				})
-				toast.success('已生成备份文件，可通过“存储到文件”保存')
+				toast.success('已生成 .bbplayer 备份文件，可通过“存储到文件”保存')
 			} else {
 				const downloadsUri = exportBackupToDownloads(
 					uri,
 					fileName,
-					'application/zip',
+					'application/octet-stream',
 				)
 				if (!downloadsUri) throw new Error('无法写入文件')
 				toast.success('已导出到下载目录/bbplayer-backup')
@@ -594,17 +599,26 @@ export default function BackupSettingsPage() {
 		if (!isBBPlayerLoggedIn || isImportingRef.current) return
 		isImportingRef.current = true
 		setIsImporting(true)
+		let pickedCacheUri: string | null = null
 		try {
 			const result = await DocumentPicker.getDocumentAsync({
 				copyToCacheDirectory: true,
 			})
 			const file = result.canceled ? undefined : result.assets?.[0]
 			if (!file) return
+			pickedCacheUri = file.uri
 			const summary = await restoreBackup(file.uri)
 			showRestartPrompt(summary)
 		} catch (error) {
 			toastAndLogError('导入失败', error, 'UI.Settings.Backup')
 		} finally {
+			if (pickedCacheUri) {
+				try {
+					new File(pickedCacheUri).delete()
+				} catch {
+					// ignore temp file cleanup errors
+				}
+			}
 			setIsImporting(false)
 			isImportingRef.current = false
 		}
@@ -712,7 +726,7 @@ export default function BackupSettingsPage() {
 					icon='folder-zip-outline'
 					tone='primary'
 					title='本地备份'
-					subtitle='导出或导入完整歌单、历史与设置压缩包'
+					subtitle='导出或导入 .bbplayer 格式完整备份文件'
 					statusLabel='随时可用'
 					statusTone='primary'
 					delay={0}
