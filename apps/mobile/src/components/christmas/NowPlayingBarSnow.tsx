@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, {
 	cancelAnimation,
@@ -20,17 +20,20 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import {
 	getSnowBins,
+	MAX_SNOW_UP_PX,
 	SNOW_BIN_COUNT,
 	subscribeSnowBins,
+	subscribeSnowImpact,
 	subscribeSnowSpill,
+	type SnowImpactEvent,
 	type SnowSpillEvent,
 } from './christmasSnowBridge'
 
 const CAP_HEIGHT = 13
 const BASELINE_Y = 8.2
-const MAX_SNOW_UP = 7.2
+const MAX_SNOW_UP = MAX_SNOW_UP_PX
 const SVG_WIDTH = 320
-const BIN_EPSILON = 0.008
+const BIN_EPSILON = 0.004
 
 interface NowPlayingBarSnowCapProps {
 	isDark: boolean
@@ -76,11 +79,21 @@ function buildSnowMoundPaths(bins: number[]): {
 					val <= 0
 						? BASELINE_Y + yOffset
 						: Math.max(0.6, BASELINE_Y - val * MAX_SNOW_UP + yOffset)
-				const seepWave = 2.1 + 1.45 * (0.5 + 0.5 * Math.sin(i * 1.65 + 0.8))
+
+				// Downward seepage activates progressively only after local snow thickens
+				const seepFactor = Math.max(0, (val - 0.16) / 0.84)
+				const seepWave =
+					1.7 +
+					1.15 * (0.5 + 0.5 * Math.sin(i * 0.72 + 0.5)) +
+					0.45 * (0.5 + 0.5 * Math.cos(i * 1.45))
 				const bottomY =
 					val <= 0
 						? BASELINE_Y + yOffset
-						: Math.min(CAP_HEIGHT - 0.4, BASELINE_Y + val * seepWave + yOffset)
+						: Math.min(
+								CAP_HEIGHT - 0.4,
+								BASELINE_Y + seepFactor * seepWave + yOffset,
+							)
+
 				topPts.push({ x, y: topY })
 				bottomPts.push({ x, y: bottomY })
 			}
@@ -99,7 +112,7 @@ function buildSnowMoundPaths(bins: number[]): {
 			const topLast = topPts[topPts.length - 1]
 			d += ` L ${topLast.x.toFixed(1)} ${topLast.y.toFixed(1)}`
 
-			// Slight downward seepage lip: right -> left
+			// Progressive downward seepage lip: right -> left
 			for (let k = bottomPts.length - 1; k >= 1; k--) {
 				const curr = bottomPts[k]
 				const prev = bottomPts[k - 1]
@@ -119,6 +132,106 @@ function buildSnowMoundPaths(bins: number[]): {
 	const shadowPath = buildPathForRuns(0.6)
 	return { fillPath, shadowPath }
 }
+
+const LandingMeltPuff = memo(function LandingMeltPuff({
+	event,
+	isDark,
+	onDone,
+}: {
+	event: SnowImpactEvent
+	isDark: boolean
+	onDone: (id: number) => void
+}) {
+	const progress = useSharedValue(0)
+	const puffSize = Math.max(
+		4,
+		Math.min(11, event.isCrystal ? event.size * 0.72 : event.size * 1.1),
+	)
+
+	useEffect(() => {
+		const id = event.id
+		progress.set(0)
+		progress.set(
+			withTiming(
+				1,
+				{ duration: 340, easing: Easing.out(Easing.cubic) },
+				(finished) => {
+					'worklet'
+					if (finished) {
+						scheduleOnRN(onDone, id)
+					}
+				},
+			),
+		)
+		return () => cancelAnimation(progress)
+	}, [event.id, onDone, progress])
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const t = progress.value
+		return {
+			opacity: (1 - t) * 0.82,
+			transform: [
+				{ translateY: t * 2.5 },
+				{ scaleX: 0.9 + t * 0.75 },
+				{ scaleY: Math.max(0.2, 0.9 - t * 0.62) },
+			],
+		}
+	})
+
+	return (
+		<Animated.View
+			style={[
+				styles.meltPuff,
+				{
+					left: `${event.u * 100}%`,
+					top: BASELINE_Y - event.surfaceYOffset - puffSize * 0.35,
+					width: puffSize,
+					height: puffSize * 0.7,
+					borderRadius: puffSize * 0.5,
+					marginLeft: -puffSize * 0.5,
+					backgroundColor: isDark ? '#FFFFFF' : '#CBE6FD',
+				},
+				animatedStyle,
+			]}
+		/>
+	)
+})
+
+const LandingMeltLayer = memo(function LandingMeltLayer({
+	isDark,
+}: {
+	isDark: boolean
+}) {
+	const [puffs, setPuffs] = useState<SnowImpactEvent[]>([])
+
+	const removePuff = useCallback((id: number) => {
+		setPuffs((prev) => prev.filter((item) => item.id !== id))
+	}, [])
+
+	useEffect(() => {
+		return subscribeSnowImpact((event) => {
+			setPuffs((prev) => [...prev.slice(-7), event])
+		})
+	}, [])
+
+	if (puffs.length === 0) return null
+
+	return (
+		<View
+			pointerEvents='none'
+			style={StyleSheet.absoluteFill}
+		>
+			{puffs.map((event) => (
+				<LandingMeltPuff
+					key={event.id}
+					event={event}
+					isDark={isDark}
+					onDone={removePuff}
+				/>
+			))}
+		</View>
+	)
+})
 
 interface EdgeSpillCrumbSpec {
 	id: number
@@ -233,22 +346,91 @@ const EdgeSpillLayer = memo(function EdgeSpillLayer({
 })
 
 /**
- * 底部播放器栏顶缘真实物理积雪层：
- * - 初始完全干净无雪，仅在雪花落点位置逐点堆起圆润小雪堆并限定合理高度
- * - 允许底部略微下渗到播放器栏上沿，边缘堆满时会轻柔向外洒落
+ * 底部播放器栏顶缘 64-bin 细腻物理积雪层：
+ * - 初始无雪，通过指数阻尼 rAF 平滑鼓起融合（静止时 0 CPU）
+ * - 配合落地融化光晕，以及渐进式下渗与两侧边缘洒落
  */
 export const NowPlayingBarSnowCap = memo(function NowPlayingBarSnowCap({
 	isDark,
 }: NowPlayingBarSnowCapProps) {
-	const [bins, setBins] = useState<number[]>(() => getSnowBins())
+	const targetBinsRef = useRef<number[]>(getSnowBins())
+	const renderedBinsRef = useRef<number[]>(getSnowBins())
+	const rafIdRef = useRef<number | null>(null)
+	const lastFrameMsRef = useRef<number>(0)
+	const lastCommitMsRef = useRef<number>(0)
+	const [displayBins, setDisplayBins] = useState<number[]>(() => getSnowBins())
 
 	useEffect(() => {
-		return subscribeSnowBins((next) => {
-			setBins(next)
+		const stopLoop = () => {
+			if (rafIdRef.current !== null) {
+				cancelAnimationFrame(rafIdRef.current)
+				rafIdRef.current = null
+			}
+		}
+
+		const tick = (nowMs: number) => {
+			const dt =
+				lastFrameMsRef.current > 0
+					? Math.min(50, Math.max(0, nowMs - lastFrameMsRef.current))
+					: 16
+			lastFrameMsRef.current = nowMs
+
+			const alpha = 1 - Math.exp(-dt / 185)
+			const target = targetBinsRef.current
+			const rendered = renderedBinsRef.current
+			let maxDiff = 0
+
+			for (let i = 0; i < SNOW_BIN_COUNT; i++) {
+				const tgt = target[i] ?? 0
+				const cur = rendered[i] ?? 0
+				const diff = tgt - cur
+				const absDiff = Math.abs(diff)
+				if (absDiff > maxDiff) maxDiff = absDiff
+				rendered[i] = cur + diff * alpha
+			}
+
+			if (maxDiff <= 0.0018) {
+				for (let i = 0; i < SNOW_BIN_COUNT; i++) {
+					rendered[i] = target[i] ?? 0
+				}
+				setDisplayBins([...rendered])
+				rafIdRef.current = null
+				return
+			}
+
+			if (nowMs - lastCommitMsRef.current >= 30) {
+				lastCommitMsRef.current = nowMs
+				setDisplayBins([...rendered])
+			}
+
+			rafIdRef.current = requestAnimationFrame(tick)
+		}
+
+		const startLoop = () => {
+			if (rafIdRef.current !== null) return
+			lastFrameMsRef.current = 0
+			lastCommitMsRef.current = 0
+			rafIdRef.current = requestAnimationFrame(tick)
+		}
+
+		const unsubscribe = subscribeSnowBins((nextBins, immediate) => {
+			targetBinsRef.current = nextBins
+			if (immediate) {
+				stopLoop()
+				renderedBinsRef.current = [...nextBins]
+				setDisplayBins([...nextBins])
+				return
+			}
+			startLoop()
 		})
+
+		return () => {
+			unsubscribe()
+			stopLoop()
+		}
 	}, [])
 
-	const paths = useMemo(() => buildSnowMoundPaths(bins), [bins])
+	const paths = useMemo(() => buildSnowMoundPaths(displayBins), [displayBins])
 
 	const topColor = '#FFFFFF'
 	const midColor = isDark ? '#EBF5FF' : '#E2F1FF'
@@ -307,6 +489,7 @@ export const NowPlayingBarSnowCap = memo(function NowPlayingBarSnowCap({
 					/>
 				</Svg>
 			)}
+			<LandingMeltLayer isDark={isDark} />
 			<EdgeSpillLayer isDark={isDark} />
 		</View>
 	)
@@ -331,7 +514,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 						height={48}
 						viewBox='0 0 54 54'
 					>
-						{/* 树干 */}
 						<Rect
 							x='16.5'
 							y='43'
@@ -340,22 +522,18 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							rx='1.2'
 							fill='#7A4E2D'
 						/>
-						{/* 树冠底层 */}
 						<Path
 							d='M19 25 L4 44 L34 44 Z'
 							fill='#165B3A'
 						/>
-						{/* 树冠中层 */}
 						<Path
 							d='M19 16 L6.8 33.5 L31.2 33.5 Z'
 							fill='#1E744B'
 						/>
-						{/* 树冠顶层 */}
 						<Path
 							d='M19 8.5 L10 23 L28 23 Z'
 							fill='#288E5B'
 						/>
-						{/* 枝叶轻雪高光 */}
 						<Path
 							d='M12 22.8 Q15.5 21.5 19 22.8 Q22.5 21.4 26 22.8'
 							stroke='#FFFFFF'
@@ -380,7 +558,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							fill='none'
 							opacity={0.78}
 						/>
-						{/* 金色灯串弧线 */}
 						<Path
 							d='M12 26 Q19 29.5 26 25.5 M9 36.5 Q19 41 29.5 35.8'
 							stroke='#FFD54F'
@@ -389,7 +566,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							fill='none'
 							opacity={0.92}
 						/>
-						{/* 装饰彩球 */}
 						<Circle
 							cx='16'
 							cy='21'
@@ -426,14 +602,12 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							r='1.45'
 							fill='#64C5FF'
 						/>
-						{/* 顶星 */}
 						<Path
 							d='M19 3.6 L20.5 7.2 L24.4 7.5 L21.4 10 L22.3 13.8 L19 11.7 L15.7 13.8 L16.6 10 L13.6 7.5 L17.5 7.2 Z'
 							fill='#FFD54F'
 							stroke='#FFF4B8'
 							strokeWidth='0.6'
 						/>
-						{/* 糖果拐杖 */}
 						<Path
 							d='M35 49 L40 27 C41.2 21.4 48.8 21.2 48.6 27.2 C48.5 29.2 47.4 30.2 46.8 30.8'
 							stroke='#FFFFFF'
@@ -456,7 +630,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							strokeLinecap='round'
 							fill='none'
 						/>
-						{/* 糖果拐杖迷你绿蝴蝶结 */}
 						<Path
 							d='M38.2 35.5 L34.2 33.4 L34.8 37.8 Z M38.6 35.5 L42.5 33.4 L42 37.8 Z'
 							fill='#2E9B5B'
@@ -480,7 +653,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 						height={34}
 						viewBox='0 0 58 38'
 					>
-						{/* 后左：高绿色礼物盒 */}
 						<Rect
 							x='8'
 							y='8'
@@ -516,7 +688,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							opacity={0.72}
 						/>
 
-						{/* 远右：金色小礼物盒 */}
 						<Rect
 							x='41'
 							y='21'
@@ -545,7 +716,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							fill='#E03E46'
 						/>
 
-						{/* 前中右：绯红主礼物盒 */}
 						<Rect
 							x='23'
 							y='15.5'
@@ -595,7 +765,6 @@ export const NowPlayingBarChristmasOrnaments = memo(
 							opacity={0.75}
 						/>
 
-						{/* 前左：天蓝小礼物盒 */}
 						<Rect
 							x='3'
 							y='22'
@@ -665,13 +834,13 @@ function buildShedClumpsFromBins(
 	const count = Math.min(bins.length, SNOW_BIN_COUNT)
 	const activeIndices: number[] = []
 	for (let i = 0; i < count; i++) {
-		if (bins[i] > 0.03) {
+		if (bins[i] > 0.025) {
 			activeIndices.push(i)
 		}
 	}
 	if (activeIndices.length === 0) return []
 
-	const maxClumps = 22
+	const maxClumps = 24
 	const result: ShedClumpSpec[] = []
 	const stride =
 		activeIndices.length > maxClumps ? activeIndices.length / maxClumps : 1
@@ -872,6 +1041,10 @@ const styles = StyleSheet.create({
 		right: 20,
 		height: CAP_HEIGHT,
 		zIndex: 10,
+	},
+	meltPuff: {
+		position: 'absolute',
+		zIndex: 12,
 	},
 	spillLayer: {
 		position: 'absolute',
