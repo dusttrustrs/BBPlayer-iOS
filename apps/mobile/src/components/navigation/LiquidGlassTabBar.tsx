@@ -24,7 +24,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { TabBarChristmasCap } from '@/components/christmas/ChristmasDecorations'
+import { LiquidGlassChristmasLights } from '@/components/christmas/ChristmasDecorations'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
@@ -530,10 +530,10 @@ export function LiquidGlassTabBar({
 				>
 					{pillInnerContent}
 				</NativeLiquidGlassView>
-				<TabBarChristmasCap
+				<LiquidGlassChristmasLights
 					width={pillWidth}
+					height={PILL_HEIGHT}
 					isDark={isDark}
-					variant='glass'
 				/>
 			</View>
 		</View>
