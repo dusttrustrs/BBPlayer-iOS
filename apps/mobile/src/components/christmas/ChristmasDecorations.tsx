@@ -1,7 +1,8 @@
 import { useValue } from '@legendapp/state/react'
 import { useSegments } from 'expo-router'
-import { memo, useEffect } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
+	AppState,
 	Platform,
 	StyleSheet,
 	useColorScheme,
@@ -18,20 +19,265 @@ import Animated, {
 	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
+import Svg, {
+	Circle,
+	Defs,
+	LinearGradient,
+	Path,
+	Rect,
+	Stop,
+} from 'react-native-svg'
 
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 
-const FAIRY_LIGHTS = [
-	{ id: 'b0', color: '#FFE082' },
-	{ id: 'b1', color: '#F26D6D' },
-	{ id: 'b2', color: '#E3F2FD' },
-	{ id: 'b3', color: '#FFE082' },
-	{ id: 'b4', color: '#66BB8A' },
-	{ id: 'b5', color: '#F26D6D' },
-	{ id: 'b6', color: '#FFE082' },
-] as const
+const LIGHT_STRIP_PAD = 7
+const LIGHT_BULB_COUNT = 28
+const DARK_BULB_COLORS = ['#FF4D5A', '#FFD54F', '#36D67E', '#5CC8FF'] as const
+const LIGHT_BULB_COLORS = ['#E83546', '#F5B400', '#1DB964', '#269CE8'] as const
+
+interface StadiumBulb {
+	id: string
+	x: number
+	y: number
+	colorIndex: number
+	group: 'A' | 'B'
+}
+
+function buildStadiumBulbs(width: number, height: number): StadiumBulb[] {
+	const r = height / 2 + 0.5
+	const straightLen = Math.max(0, width - height)
+	const arcLen = Math.PI * r
+	const perimeter = straightLen * 2 + arcLen * 2
+	const cxLeft = LIGHT_STRIP_PAD + height / 2
+	const cxRight = LIGHT_STRIP_PAD + width - height / 2
+	const cy = LIGHT_STRIP_PAD + height / 2
+
+	const bulbs: StadiumBulb[] = []
+	for (let i = 0; i < LIGHT_BULB_COUNT; i++) {
+		let d = (i / LIGHT_BULB_COUNT) * perimeter
+		let x = 0
+		let y = 0
+
+		if (d <= straightLen) {
+			// Top edge left -> right
+			x = cxLeft + d
+			y = cy - r
+		} else if ((d -= straightLen) <= arcLen) {
+			// Right semicircle top -> bottom
+			const theta = -Math.PI / 2 + (d / arcLen) * Math.PI
+			x = cxRight + r * Math.cos(theta)
+			y = cy + r * Math.sin(theta)
+		} else if ((d -= arcLen) <= straightLen) {
+			// Bottom edge right -> left
+			x = cxRight - d
+			y = cy + r
+		} else {
+			// Left semicircle bottom -> top
+			d -= straightLen
+			const theta = Math.PI / 2 + (d / arcLen) * Math.PI
+			x = cxLeft + r * Math.cos(theta)
+			y = cy + r * Math.sin(theta)
+		}
+
+		bulbs.push({
+			id: `led-${i}`,
+			x,
+			y,
+			colorIndex: i % 4,
+			group: i % 2 === 0 ? 'A' : 'B',
+		})
+	}
+	return bulbs
+}
+
+interface LiquidGlassChristmasLightsProps {
+	width: number
+	height: number
+	isDark: boolean
+}
+
+/**
+ * 环绕整个液态玻璃底栏一周的圣诞彩色 LED 灯带（两组红绿 / 黄蓝交替闪烁）
+ */
+export const LiquidGlassChristmasLights = memo(
+	function LiquidGlassChristmasLights({
+		width,
+		height,
+		isDark,
+	}: LiquidGlassChristmasLightsProps) {
+		const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
+		const reduceMotion = useReducedMotion()
+		const [isForeground, setIsForeground] = useState(
+			AppState.currentState === 'active',
+		)
+		const phaseSv = useSharedValue(0)
+
+		useEffect(() => {
+			const sub = AppState.addEventListener('change', (state) => {
+				setIsForeground(state === 'active')
+			})
+			return () => sub.remove()
+		}, [])
+
+		useEffect(() => {
+			if (!enabled || reduceMotion || !isForeground) {
+				cancelAnimation(phaseSv)
+				return
+			}
+			phaseSv.set(0)
+			phaseSv.set(
+				withRepeat(
+					withTiming(1, {
+						duration: 1500,
+						easing: Easing.linear,
+					}),
+					-1,
+					false,
+				),
+			)
+			return () => {
+				cancelAnimation(phaseSv)
+			}
+		}, [enabled, isForeground, phaseSv, reduceMotion])
+
+		const groupAStyle = useAnimatedStyle(() => {
+			if (reduceMotion) return { opacity: 0.85 }
+			const wave = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+			return { opacity: 0.22 + 0.78 * wave }
+		})
+
+		const groupBStyle = useAnimatedStyle(() => {
+			if (reduceMotion) return { opacity: 0.85 }
+			const wave = 0.5 - 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+			return { opacity: 0.22 + 0.78 * wave }
+		})
+
+		const { bulbsA, bulbsB } = useMemo(() => {
+			const all = buildStadiumBulbs(width, height)
+			return {
+				bulbsA: all.filter((b) => b.group === 'A'),
+				bulbsB: all.filter((b) => b.group === 'B'),
+			}
+		}, [width, height])
+
+		if (!enabled || width <= height) return null
+
+		const totalW = width + LIGHT_STRIP_PAD * 2
+		const totalH = height + LIGHT_STRIP_PAD * 2
+		const palette = isDark ? DARK_BULB_COLORS : LIGHT_BULB_COLORS
+		const cordColor = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(60,82,70,0.3)'
+
+		return (
+			<View
+				pointerEvents='none'
+				style={[
+					styles.ledStripWrap,
+					{
+						width: totalW,
+						height: totalH,
+					},
+				]}
+			>
+				<Svg
+					width={totalW}
+					height={totalH}
+					style={StyleSheet.absoluteFill}
+				>
+					<Rect
+						x={LIGHT_STRIP_PAD - 0.5}
+						y={LIGHT_STRIP_PAD - 0.5}
+						width={width + 1}
+						height={height + 1}
+						rx={height / 2 + 0.5}
+						ry={height / 2 + 0.5}
+						fill='none'
+						stroke={cordColor}
+						strokeWidth={1.35}
+					/>
+				</Svg>
+				<Animated.View style={[StyleSheet.absoluteFill, groupAStyle]}>
+					<Svg
+						width={totalW}
+						height={totalH}
+					>
+						{bulbsA.map((b) => {
+							const c = palette[b.colorIndex]
+							return (
+								<Circle
+									key={`${b.id}-halo`}
+									cx={b.x}
+									cy={b.y}
+									r={5.4}
+									fill={c}
+									opacity={isDark ? 0.34 : 0.24}
+								/>
+							)
+						})}
+						{bulbsA.map((b) => (
+							<Circle
+								key={`${b.id}-core`}
+								cx={b.x}
+								cy={b.y}
+								r={2.35}
+								fill={palette[b.colorIndex]}
+							/>
+						))}
+						{bulbsA.map((b) => (
+							<Circle
+								key={`${b.id}-spec`}
+								cx={b.x - 0.55}
+								cy={b.y - 0.55}
+								r={0.75}
+								fill='#FFFFFF'
+								opacity={0.92}
+							/>
+						))}
+					</Svg>
+				</Animated.View>
+				<Animated.View style={[StyleSheet.absoluteFill, groupBStyle]}>
+					<Svg
+						width={totalW}
+						height={totalH}
+					>
+						{bulbsB.map((b) => {
+							const c = palette[b.colorIndex]
+							return (
+								<Circle
+									key={`${b.id}-halo`}
+									cx={b.x}
+									cy={b.y}
+									r={5.4}
+									fill={c}
+									opacity={isDark ? 0.34 : 0.24}
+								/>
+							)
+						})}
+						{bulbsB.map((b) => (
+							<Circle
+								key={`${b.id}-core`}
+								cx={b.x}
+								cy={b.y}
+								r={2.35}
+								fill={palette[b.colorIndex]}
+							/>
+						))}
+						{bulbsB.map((b) => (
+							<Circle
+								key={`${b.id}-spec`}
+								cx={b.x - 0.55}
+								cy={b.y - 0.55}
+								r={0.75}
+								fill='#FFFFFF'
+								opacity={0.92}
+							/>
+						))}
+					</Svg>
+				</Animated.View>
+			</View>
+		)
+	},
+)
 
 interface TabBarChristmasCapProps {
 	width: number
@@ -40,12 +286,12 @@ interface TabBarChristmasCapProps {
 }
 
 /**
- * 悬浮底栏（液态玻璃 / MD3）顶缘圣诞雪霜装饰帽与迷你冬青红果
+ * MD3 悬浮底栏顶缘圣诞雪霜装饰帽与迷你冬青红果
  */
 export const TabBarChristmasCap = memo(function TabBarChristmasCap({
 	width,
 	isDark,
-	variant = 'glass',
+	variant = 'md3',
 }: TabBarChristmasCapProps) {
 	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
 	if (!enabled) return null
@@ -162,57 +408,8 @@ export const TabBarChristmasCap = memo(function TabBarChristmasCap({
 	)
 })
 
-const TwinkleBulb = memo(function TwinkleBulb({
-	color,
-	index,
-	active,
-}: {
-	color: string
-	index: number
-	active: boolean
-}) {
-	const pulse = useSharedValue((index % 3) * 0.33)
-
-	useEffect(() => {
-		if (!active) {
-			cancelAnimation(pulse)
-			pulse.set(0.85)
-			return
-		}
-		pulse.set(
-			withRepeat(
-				withTiming(1, {
-					duration: 1300 + (index % 3) * 420,
-					easing: Easing.inOut(Easing.sin),
-				}),
-				-1,
-				true,
-			),
-		)
-		return () => cancelAnimation(pulse)
-	}, [active, index, pulse])
-
-	const bulbStyle = useAnimatedStyle(() => ({
-		opacity: 0.48 + pulse.value * 0.52,
-		transform: [{ scale: 0.86 + pulse.value * 0.24 }],
-	}))
-
-	return (
-		<Animated.View
-			style={[
-				styles.fairyBulb,
-				{
-					backgroundColor: color,
-					shadowColor: color,
-				},
-				bulbStyle,
-			]}
-		/>
-	)
-})
-
 /**
- * iOS 26 原生液态玻璃底栏顶缘微光圣诞灯串与雪霜挂饰
+ * iOS 26 原生液态玻璃底栏 360° 环绕圣诞彩色 LED 灯带
  */
 export const NativeTabBarChristmasOverlay = memo(
 	function NativeTabBarChristmasOverlay() {
@@ -226,7 +423,6 @@ export const NativeTabBarChristmasOverlay = memo(
 		const { width: windowWidth } = useWindowDimensions()
 		const colorScheme = useColorScheme()
 		const isDark = colorScheme === 'dark'
-		const reduceMotion = useReducedMotion()
 
 		if (
 			Platform.OS !== 'ios' ||
@@ -237,30 +433,26 @@ export const NativeTabBarChristmasOverlay = memo(
 			return null
 		}
 
-		const garlandWidth = Math.min(Math.max(220, windowWidth - 96), 290)
-		const bottomOffset = Math.max(tabBarHeight - 8, insets.bottom + 54)
+		const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
+		const pillHeight = 62
+		const pillWidth =
+			availWidth >= 500
+				? Math.min(availWidth - 64, 348)
+				: Math.min(Math.max(availWidth - 42, 260), 356)
+		const effectiveTop = tabBarHeight > 0 ? tabBarHeight : insets.bottom + 54
+		const pillBottom = Math.max(8, effectiveTop - pillHeight)
 
 		return (
 			<View
 				pointerEvents='none'
-				style={[styles.nativeGarlandWrap, { bottom: bottomOffset }]}
+				style={[styles.nativeGarlandWrap, { bottom: pillBottom }]}
 			>
-				<View style={{ width: garlandWidth, alignItems: 'center' }}>
-					<TabBarChristmasCap
-						width={garlandWidth}
+				<View style={{ width: pillWidth, height: pillHeight }}>
+					<LiquidGlassChristmasLights
+						width={pillWidth}
+						height={pillHeight}
 						isDark={isDark}
-						variant='glass'
 					/>
-					<View style={styles.fairyRow}>
-						{FAIRY_LIGHTS.map((light, idx) => (
-							<TwinkleBulb
-								key={light.id}
-								color={light.color}
-								index={idx}
-								active={!reduceMotion}
-							/>
-						))}
-					</View>
 				</View>
 			</View>
 		)
@@ -584,22 +776,11 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		zIndex: 997,
 	},
-	fairyRow: {
+	ledStripWrap: {
 		position: 'absolute',
-		top: 0,
-		left: 24,
-		right: 24,
-		flexDirection: 'row',
-		justifyContent: 'space-between',
-		alignItems: 'center',
-	},
-	fairyBulb: {
-		width: 4,
-		height: 4,
-		borderRadius: 2,
-		shadowOffset: { width: 0, height: 0 },
-		shadowOpacity: 0.9,
-		shadowRadius: 3,
+		left: -LIGHT_STRIP_PAD,
+		top: -LIGHT_STRIP_PAD,
+		zIndex: 12,
 	},
 	searchDecorWrap: {
 		position: 'absolute',

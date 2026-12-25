@@ -418,22 +418,6 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	setDownloadAudioOnly?(audioOnly: boolean): void
 	/** 设置 Media3 下载任务的最大并行数量。 */
 	setDownloadMaxParallelTasks(maxParallelTasks: number): Promise<void>
-	/** 查询 iOS 已记住的歌曲导出目录信息。 */
-	getExportDirectoryInfo?(): Promise<ExportDirectoryInfo>
-	/** 打开 iOS 系统目录选择器并记住歌曲导出目录。 */
-	pickExportDirectory?(): Promise<PickExportDirectoryResult>
-	/** 清除 iOS 已记住的歌曲导出目录。 */
-	clearExportDirectory?(): Promise<void>
-	/** 将已下载曲目批量拷贝到 iOS 已记住的导出目录。 */
-	exportDownloadedTracksToSavedDirectory?(
-		trackIds: string[],
-		customNames: Record<string, string>,
-	): Promise<ExportSongsResult>
-	/** 使用系统文件导出器导出已下载曲目（自签等无法授权目录时的兜底方案）。 */
-	exportDownloadedTracksViaPicker?(
-		trackIds: string[],
-		customNames: Record<string, string>,
-	): Promise<ExportSongsResult>
 	/** 设置是否允许与其他软件同时播放（Android）。默认关闭，打开后音频不会因其他应用而暂停。 */
 	setAllowSimultaneousPlayback(enabled: boolean): Promise<void>
 	/** 移除所有下载任务以及全部本地缓存封面。 */
@@ -656,23 +640,4 @@ export interface DownloadTask {
 	bytesDownloaded: number
 	contentLength: number
 	track?: Track
-}
-
-export interface ExportDirectoryInfo {
-	configured: boolean
-	directoryName?: string | null
-	folderPickerBlockedReason?: string | null
-}
-
-export interface PickExportDirectoryResult {
-	selected: boolean
-	directoryName?: string | null
-}
-
-export interface ExportSongsResult {
-	exportedCount: number
-	failedCount: number
-	directoryName: string
-	needsPick: boolean
-	usedFallbackPicker: boolean
 }

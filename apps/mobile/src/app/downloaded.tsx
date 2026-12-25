@@ -3,9 +3,10 @@ import { Icon } from '@expo/ui'
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native'
 import type { TrueSheet as TrueSheetType } from '@lodev09/react-native-true-sheet'
 import Color from 'color'
-import * as FileSystem from 'expo-file-system/legacy'
+import { Directory, File, Paths } from 'expo-file-system'
 import { useRouter } from 'expo-router'
 import * as Sharing from 'expo-sharing'
+import JSZip from 'jszip'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	StyleSheet,
@@ -91,6 +92,24 @@ const PUBLIC_MUSIC_EXPORT_URI = 'orpheus://public-music'
 const DOWNLOADED_ROW_HEIGHT = 70
 const SWIPE_TRIGGER_THRESHOLD = 68
 const LEFT_EDGE_BACK_EXCLUSION = 40
+
+function pad2(n: number): string {
+	return String(n).padStart(2, '0')
+}
+
+function sanitizeExportFileName(raw: string, fallbackId: string): string {
+	let withoutControl = ''
+	for (let i = 0; i < raw.length; i++) {
+		const code = raw.charCodeAt(i)
+		withoutControl += code < 32 ? '_' : raw[i]
+	}
+	const cleaned = withoutControl
+		.replace(/[\\/:*?"<>|]/g, '_')
+		.replace(/\s+/g, ' ')
+		.replace(/^[.\s]+|[.\s]+$/g, '')
+		.slice(0, 120)
+	return cleaned.length > 0 ? cleaned : fallbackId
+}
 
 interface DownloadedItemExtraData {
 	selectMode: boolean
@@ -600,6 +619,7 @@ export default function DownloadedPage() {
 
 	const [searchQuery, setSearchQuery] = useState('')
 	const [isSearching, setIsSearching] = useState(false)
+	const [isExporting, setIsExporting] = useState(false)
 
 	const filteredTasks = (() => {
 		if (!searchQuery.trim()) return orderedTasks
@@ -725,114 +745,119 @@ export default function DownloadedPage() {
 
 	const exportTracksOnIOS = useCallback(
 		async (ids: string[]) => {
+			if (isExporting) return
 			if (ids.length === 0) {
 				toast.info('没有可导出的歌曲')
 				return
 			}
 
-			const customNames: Record<string, string> = {}
-			for (const id of ids) {
-				const task = completedTasks.find((t) => t.id === id)
-				const title = task?.track?.title ?? id
-				const artist = task?.track?.artist ?? ''
-				customNames[id] = artist ? `${artist} - ${title}` : title
-			}
-
-			const fallbackViaPickerOrShare = async () => {
-				if (Orpheus.exportDownloadedTracksViaPicker) {
-					const pickerResult = await Orpheus.exportDownloadedTracksViaPicker(
-						ids,
-						customNames,
-					)
-					if (pickerResult.exportedCount > 0) {
-						if (selectMode) exitSelectMode()
-						toast.success(
-							pickerResult.failedCount > 0
-								? `已导出 ${pickerResult.exportedCount} 首歌曲（${pickerResult.failedCount} 首失败）`
-								: `已导出 ${pickerResult.exportedCount} 首歌曲`,
-						)
-					}
-					return
-				}
-
-				const targetId = ids[0]
-				if (!targetId) return
-				const exportDir = `${FileSystem.documentDirectory}Music/`
-				const safeTitle = (customNames[targetId] ?? targetId)
-					.replace(/[\\/:*?"<>|]/g, '_')
-					.trim()
-				const sourceUri = `${FileSystem.documentDirectory}downloads/${targetId}.mp4`
-				const exportUri = `${exportDir}${safeTitle}.m4a`
-				await FileSystem.makeDirectoryAsync(exportDir, { intermediates: true })
-				await FileSystem.copyAsync({ from: sourceUri, to: exportUri })
-				if (await Sharing.isAvailableAsync()) {
-					await Sharing.shareAsync(exportUri, {
-						mimeType: 'audio/mp4',
-						UTI: 'public.audio',
-					})
-				} else {
-					toast.success('歌曲已导出至「文件 - BBPlayer - Music」')
-				}
-				if (selectMode) exitSelectMode()
-			}
-
+			setIsExporting(true)
 			try {
-				if (!Orpheus.exportDownloadedTracksToSavedDirectory) {
-					await fallbackViaPickerOrShare()
+				if (!(await Sharing.isAvailableAsync())) {
+					toast.error('当前环境不支持系统分享')
 					return
 				}
 
-				const info = await Orpheus.getExportDirectoryInfo?.()
-				if (!info?.configured) {
-					try {
-						const picked = await Orpheus.pickExportDirectory?.()
-						if (!picked?.selected) {
-							return
-						}
-					} catch {
-						await fallbackViaPickerOrShare()
-						return
+				const downloadsDir = new Directory(Paths.document, 'downloads')
+				const exportDir = new Directory(Paths.cache, 'song-export')
+				if (exportDir.exists) {
+					exportDir.delete()
+				}
+				exportDir.create({ intermediates: true })
+
+				const validEntries: {
+					id: string
+					baseName: string
+					sourceFile: File
+				}[] = []
+				let missingCount = 0
+
+				for (const id of ids) {
+					const sourceFile = new File(downloadsDir, `${id}.mp4`)
+					if (!sourceFile.exists) {
+						missingCount += 1
+						continue
 					}
+					const task = completedTasks.find((t) => t.id === id)
+					const title = task?.track?.title ?? id
+					const artist = task?.track?.artist ?? ''
+					const rawName = artist ? `${artist} - ${title}` : title
+					validEntries.push({
+						id,
+						baseName: sanitizeExportFileName(rawName, id),
+						sourceFile,
+					})
 				}
 
-				let res = await Orpheus.exportDownloadedTracksToSavedDirectory(
-					ids,
-					customNames,
-				)
-				if (res.needsPick) {
-					toast.info('已记住的导出目录已失效，请重新选择')
-					try {
-						const repicked = await Orpheus.pickExportDirectory?.()
-						if (!repicked?.selected) {
-							return
-						}
-						res = await Orpheus.exportDownloadedTracksToSavedDirectory(
-							ids,
-							customNames,
-						)
-					} catch {
-						await fallbackViaPickerOrShare()
-						return
-					}
-				}
-
-				if (res.exportedCount > 0) {
-					if (selectMode) {
-						exitSelectMode()
-					}
-					toast.success(
-						res.failedCount > 0
-							? `已导出 ${res.exportedCount} 首歌曲至「${res.directoryName}」（${res.failedCount} 首失败）`
-							: `已导出 ${res.exportedCount} 首歌曲至「${res.directoryName}」`,
-					)
-				} else if (res.failedCount > 0) {
+				if (validEntries.length === 0) {
 					toast.error('未找到可导出的本地音频文件')
+					return
 				}
+
+				if (validEntries.length === 1) {
+					const entry = validEntries[0]
+					const targetFile = new File(exportDir, `${entry.baseName}.m4a`)
+					await entry.sourceFile.copy(targetFile)
+					await Sharing.shareAsync(targetFile.uri, {
+						mimeType: 'audio/mp4',
+						UTI: 'public.mpeg-4-audio',
+						dialogTitle: `${entry.baseName}.m4a`,
+					})
+					if (selectMode) exitSelectMode()
+					return
+				}
+
+				toast.info(`正在打包 ${validEntries.length} 首歌曲，请稍候...`)
+				const zip = new JSZip()
+				const usedNames = new Set<string>()
+
+				for (const entry of validEntries) {
+					let fileName = `${entry.baseName}.m4a`
+					let suffix = 2
+					while (usedNames.has(fileName.toLowerCase())) {
+						fileName = `${entry.baseName} (${suffix}).m4a`
+						suffix += 1
+					}
+					usedNames.add(fileName.toLowerCase())
+
+					const bytes = await entry.sourceFile.bytes()
+					zip.file(fileName, bytes, {
+						binary: true,
+						compression: 'STORE',
+					})
+				}
+
+				const zipData = await zip.generateAsync({
+					type: 'uint8array',
+					compression: 'STORE',
+				})
+				const now = new Date()
+				const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`
+				const zipFile = new File(
+					exportDir,
+					`BBPlayer_${validEntries.length}首歌曲_${stamp}.zip`,
+				)
+				zipFile.write(zipData)
+
+				if (missingCount > 0) {
+					toast.info(
+						`已打包 ${validEntries.length} 首（${missingCount} 首本地文件缺失已跳过）`,
+					)
+				}
+
+				await Sharing.shareAsync(zipFile.uri, {
+					mimeType: 'application/zip',
+					UTI: 'public.zip-archive',
+					dialogTitle: zipFile.name,
+				})
+				if (selectMode) exitSelectMode()
 			} catch (error) {
 				toastAndLogError('导出音频失败', error, 'Downloaded.Export')
+			} finally {
+				setIsExporting(false)
 			}
 		},
-		[completedTasks, exitSelectMode, selectMode],
+		[completedTasks, exitSelectMode, isExporting, selectMode],
 	)
 
 	const handleExportSingleTrack = useCallback(
@@ -1058,7 +1083,7 @@ export default function DownloadedPage() {
 						<Appbar.Action
 							icon='export-variant'
 							onPress={handleExportTracks}
-							disabled={selected.size === 0}
+							disabled={selected.size === 0 || isExporting}
 						/>
 					</>
 				) : (
@@ -1074,7 +1099,7 @@ export default function DownloadedPage() {
 						<Appbar.Action
 							icon='export-variant'
 							onPress={handleExportTracks}
-							disabled={completedTasks.length === 0}
+							disabled={completedTasks.length === 0 || isExporting}
 						/>
 					</>
 				)}
