@@ -292,9 +292,8 @@ function MyPageContent() {
 									contentFit='contain'
 									cachePolicy='memory-disk'
 								/>
-							) : (
-								!hideBilibiliCard && <SantaHatBadge />
-							)}
+							) : null}
+							{!hideBilibiliCard && <SantaHatBadge variant='red' />}
 						</View>
 						<View
 							style={[
@@ -412,6 +411,15 @@ function MyPageContent() {
 									/>
 								</View>
 							)}
+							{avatarFrame ? (
+								<Image
+									source={avatarFrame}
+									style={styles.avatarFrame}
+									contentFit='contain'
+									cachePolicy='memory-disk'
+								/>
+							) : null}
+							<SantaHatBadge variant='green' />
 						</View>
 						<View style={styles.cardTextColumn}>
 							<Text
@@ -599,7 +607,7 @@ const styles = StyleSheet.create({
 	},
 	profileBarContainer: {
 		paddingHorizontal: 16,
-		paddingBottom: 12,
+		paddingBottom: 6,
 	},
 	accountCard: {
 		width: '100%',
@@ -675,6 +683,7 @@ const styles = StyleSheet.create({
 	},
 	content: {
 		paddingHorizontal: 16,
+		paddingTop: 6,
 	},
 	bold: {
 		fontWeight: 'bold',

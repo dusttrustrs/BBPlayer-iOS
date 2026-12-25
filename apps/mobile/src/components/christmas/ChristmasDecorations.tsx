@@ -320,135 +320,6 @@ export const LiquidGlassChristmasLights = memo(
 	},
 )
 
-interface TabBarChristmasCapProps {
-	width: number
-	isDark: boolean
-	variant?: 'glass' | 'md3'
-}
-
-/**
- * MD3 悬浮底栏顶缘圣诞雪霜装饰帽与迷你冬青红果
- */
-export const TabBarChristmasCap = memo(function TabBarChristmasCap({
-	width,
-	isDark,
-	variant = 'md3',
-}: TabBarChristmasCapProps) {
-	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
-	if (!enabled) return null
-
-	const capWidth = Math.max(120, width - 36)
-	const strokeColor = isDark
-		? variant === 'glass'
-			? 'rgba(255,255,255,0.45)'
-			: 'rgba(255,255,255,0.28)'
-		: '#8BBBE6'
-	const endColor = isDark ? '#E8F4FF' : '#D4EBFF'
-
-	return (
-		<View
-			pointerEvents='none'
-			style={[styles.tabCapWrap, { width: capWidth }]}
-		>
-			<Svg
-				width={capWidth}
-				height={14}
-				viewBox='0 0 280 16'
-				preserveAspectRatio='none'
-			>
-				<Defs>
-					<LinearGradient
-						id={`tabSnow-${variant}`}
-						x1='0'
-						y1='0'
-						x2='0'
-						y2='1'
-					>
-						<Stop
-							offset='0'
-							stopColor='#FFFFFF'
-							stopOpacity='0.96'
-						/>
-						<Stop
-							offset='1'
-							stopColor={endColor}
-							stopOpacity='0.88'
-						/>
-					</LinearGradient>
-				</Defs>
-				<Path
-					d='M2 12 C18 4, 40 9, 64 7 C88 2, 114 9, 140 5 C166 2, 192 9, 218 6 C242 3, 262 6, 278 12 C258 14, 232 11, 204 13 C172 15, 142 11, 108 13 C74 15, 42 11, 2 14 Z'
-					fill={`url(#tabSnow-${variant})`}
-					stroke={strokeColor}
-					strokeWidth={0.65}
-				/>
-				<Circle
-					cx='42'
-					cy='8'
-					r='1.1'
-					fill='#FFFFFF'
-					opacity={0.95}
-				/>
-				<Circle
-					cx='142'
-					cy='7'
-					r='1.2'
-					fill='#FFFFFF'
-					opacity={0.9}
-				/>
-				<Circle
-					cx='226'
-					cy='8'
-					r='1'
-					fill='#FFE8A3'
-					opacity={0.9}
-				/>
-			</Svg>
-			<View style={styles.tabHolly}>
-				<Svg
-					width={20}
-					height={14}
-					viewBox='0 0 24 16'
-				>
-					<Path
-						d='M12 10 C9 6, 4 5, 2 7 C4 9, 5 11, 3 13 C6 13, 9 12, 12 10 Z'
-						fill='#2E8B57'
-					/>
-					<Path
-						d='M12 10 C15 6, 20 5, 22 7 C20 9, 19 11, 21 13 C18 13, 15 12, 12 10 Z'
-						fill='#237445'
-					/>
-					<Circle
-						cx='10.2'
-						cy='10.8'
-						r='2.1'
-						fill='#E03E3E'
-					/>
-					<Circle
-						cx='13.8'
-						cy='10.8'
-						r='2.1'
-						fill='#CE2C2C'
-					/>
-					<Circle
-						cx='12'
-						cy='8.4'
-						r='2.1'
-						fill='#EC4C4C'
-					/>
-					<Circle
-						cx='11.3'
-						cy='7.7'
-						r='0.55'
-						fill='#FFFFFF'
-						opacity={0.85}
-					/>
-				</Svg>
-			</View>
-		</View>
-	)
-})
-
 /**
  * iOS 26 原生液态玻璃底栏 360° 贴边环绕圣诞彩色 LED 灯带（动态测量原生胶囊尺寸）
  */
@@ -829,44 +700,61 @@ export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 	)
 })
 
+interface SantaHatBadgeProps {
+	variant?: 'red' | 'green'
+	size?: 'small' | 'large'
+}
+
 /**
- * 「我的」页 Bilibili 头像左上角的迷你圣诞帽挂件
+ * 头像左上角的迷你圣诞帽挂件（支持红 / 绿配色与小 / 大尺寸）
  */
-export const SantaHatBadge = memo(function SantaHatBadge() {
+export const SantaHatBadge = memo(function SantaHatBadge({
+	variant = 'red',
+	size = 'small',
+}: SantaHatBadgeProps) {
 	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
 	if (!enabled) return null
+
+	const bodyFill = variant === 'green' ? '#248F52' : '#D9383A'
+	const highlightStroke = variant === 'green' ? '#55D98B' : '#F26D6D'
+	const svgWidth = size === 'large' ? 42 : 28
+	const svgHeight = size === 'large' ? 36 : 24
 
 	return (
 		<View
 			pointerEvents='none'
-			style={styles.santaHatWrap}
+			style={size === 'large' ? styles.santaHatWrapLarge : styles.santaHatWrap}
 		>
 			<Svg
-				width={28}
-				height={24}
+				width={svgWidth}
+				height={svgHeight}
 				viewBox='0 0 32 28'
 			>
 				<Path
 					d='M6 20 C8 9, 17 4, 27 8 C23 9, 21 12, 23 19 Z'
-					fill='#D9383A'
+					fill={bodyFill}
 				/>
 				<Path
 					d='M10 17 C12 10, 17 7, 23 9'
-					stroke='#F26D6D'
+					stroke={highlightStroke}
 					strokeWidth={1.5}
 					strokeLinecap='round'
 					fill='none'
-					opacity={0.7}
+					opacity={0.75}
 				/>
 				<Circle
 					cx='27.5'
 					cy='10.5'
 					r='3.6'
 					fill='#FFFFFF'
+					stroke='#DCE6F0'
+					strokeWidth={0.45}
 				/>
 				<Path
 					d='M3.5 21 C3.5 18.6, 5.5 17.5, 8 17.8 L22 17.8 C24.5 17.5, 26.2 19, 25.8 21.4 C25.4 23.2, 23.8 24, 21.6 24 L7.6 24 C5.2 24, 3.5 22.8, 3.5 21 Z'
 					fill='#FFFFFF'
+					stroke='#DCE6F0'
+					strokeWidth={0.45}
 				/>
 			</Svg>
 		</View>
@@ -874,18 +762,6 @@ export const SantaHatBadge = memo(function SantaHatBadge() {
 })
 
 const styles = StyleSheet.create({
-	tabCapWrap: {
-		position: 'absolute',
-		top: -7,
-		alignSelf: 'center',
-		height: 14,
-		zIndex: 12,
-	},
-	tabHolly: {
-		position: 'absolute',
-		right: 10,
-		top: -4,
-	},
 	nativePillOverlay: {
 		position: 'absolute',
 		zIndex: 997,
@@ -986,6 +862,13 @@ const styles = StyleSheet.create({
 		top: -11,
 		left: -9,
 		transform: [{ rotate: '-18deg' }],
-		zIndex: 5,
+		zIndex: 8,
+	},
+	santaHatWrapLarge: {
+		position: 'absolute',
+		top: -16,
+		left: -12,
+		transform: [{ rotate: '-18deg' }],
+		zIndex: 8,
 	},
 })

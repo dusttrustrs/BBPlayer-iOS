@@ -77,14 +77,14 @@ function buildSnowflakes(): SnowflakeSpec[] {
 			id: i,
 			xRatio: 0.03 + rand() * 0.94,
 			size: isCrystal ? 10.5 + rand() * 4.5 : 2.6 + rand() * 2.8,
-			durationMs: isCrystal ? 9500 + rand() * 6200 : 7200 + rand() * 7800,
+			durationMs: isCrystal ? 12200 + rand() * 7800 : 9400 + rand() * 9800,
 			swayAmp: isCrystal ? 16 + rand() * 14 : 10 + rand() * 14,
 			swayFreq: 1.5 + rand() * 2.1,
 			phase: rand(),
 			opacity: isCrystal ? 0.56 + rand() * 0.34 : 0.28 + rand() * 0.44,
 			isCrystal,
 			rotDir: rand() > 0.5 ? 1 : -1,
-			rotSpeed: 0.8 + rand() * 1.4,
+			rotSpeed: 0.65 + rand() * 1.15,
 		})
 	}
 	return list
