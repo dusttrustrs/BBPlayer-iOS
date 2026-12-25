@@ -16,6 +16,7 @@ import * as Haptics from '@/utils/haptics'
 const ACTION_WIDTH = 82
 const TRIGGER_THRESHOLD = 60
 const MAX_PULL = 84
+const LEFT_EDGE_BACK_EXCLUSION = 40
 
 interface SwipeableTrackRowProps {
 	children: React.ReactNode
@@ -77,6 +78,7 @@ export const SwipeableTrackRow = memo(function SwipeableTrackRow({
 	const panConfig = useMemo(
 		() => ({
 			enabled: showLeft || showRight,
+			hitSlop: { left: -LEFT_EDGE_BACK_EXCLUSION },
 			activeOffsetX,
 			failOffsetY: [-18, 18] as [number, number],
 			onActivate: () => {

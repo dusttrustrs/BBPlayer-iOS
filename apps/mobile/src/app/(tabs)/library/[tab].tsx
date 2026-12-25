@@ -9,6 +9,7 @@ import { Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SceneMap, TabBar, TabView } from 'react-native-tab-view'
 
+import { ChristmasTitleOrnament } from '@/components/christmas/ChristmasDecorations'
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
 import TabCustomBackground from '@/components/navigation/TabCustomBackground'
 import TabThemeProvider from '@/components/navigation/TabThemeProvider'
@@ -167,12 +168,18 @@ function LibraryContent() {
 				}}
 			>
 				<View style={[styles.header]}>
-					<Text
-						variant='headlineSmall'
-						style={[styles.title, { color: headerForegroundColor }]}
-					>
-						音乐库
-					</Text>
+					<View style={styles.titleRow}>
+						<Text
+							variant='headlineSmall'
+							style={[styles.title, { color: headerForegroundColor }]}
+						>
+							音乐库
+						</Text>
+						<ChristmasTitleOrnament
+							kind='holly'
+							size={21}
+						/>
+					</View>
 				</View>
 				<View style={{ marginHorizontal: 16 }}>
 					<YearInReviewBanner screen='library' />
@@ -245,6 +252,11 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		marginHorizontal: 16,
 		justifyContent: 'space-between',
+	},
+	titleRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 8,
 	},
 	title: {
 		fontWeight: 'bold',

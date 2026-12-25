@@ -615,6 +615,7 @@ export default function BackupSettingsPage() {
 	const iCloudSwipeGesture = useMemo(
 		() =>
 			Gesture.Pan()
+				.hitSlop({ left: -40 })
 				.activeOffsetX([-24, 24])
 				.failOffsetY([-16, 16])
 				.onEnd((event) => {

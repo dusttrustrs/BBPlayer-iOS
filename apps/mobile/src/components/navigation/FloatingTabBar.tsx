@@ -23,6 +23,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { TabBarChristmasCap } from '@/components/christmas/ChristmasDecorations'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
@@ -392,6 +393,11 @@ export function FloatingTabBar({
 				accessibilityRole='tablist'
 				testID='floating-tab-bar'
 			>
+				<TabBarChristmasCap
+					width={pillWidth}
+					isDark={isDark}
+					variant='md3'
+				/>
 				<GestureDetector gesture={scrubPan}>
 					<View style={styles.pillInnerRow}>
 						{/* 弹性滑块激活指示胶囊（支持点击弹簧切换与手指无级滑动调节） */}
