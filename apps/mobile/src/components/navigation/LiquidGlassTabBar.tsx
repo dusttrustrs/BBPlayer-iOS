@@ -24,6 +24,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { TabBarChristmasCap } from '@/components/christmas/ChristmasDecorations'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinStore from '@/hooks/stores/useSkinStore'
@@ -513,21 +514,28 @@ export function LiquidGlassTabBar({
 				},
 			]}
 		>
-			<NativeLiquidGlassView
-				glassStyle='clear'
-				cornerRadius={-1}
-				isDark={isDark}
-				blurRadius={2.2}
-				tintColor={capsuleTint}
-				refractionEnabled
-				shadowEnabled
-				isInteractive={false}
-				style={[styles.capsule, { width: pillWidth }]}
-				accessibilityRole='tablist'
-				testID='liquid-glass-tab-bar'
-			>
-				{pillInnerContent}
-			</NativeLiquidGlassView>
+			<View style={styles.capsuleWrapper}>
+				<NativeLiquidGlassView
+					glassStyle='clear'
+					cornerRadius={-1}
+					isDark={isDark}
+					blurRadius={2.2}
+					tintColor={capsuleTint}
+					refractionEnabled
+					shadowEnabled
+					isInteractive={false}
+					style={[styles.capsule, { width: pillWidth }]}
+					accessibilityRole='tablist'
+					testID='liquid-glass-tab-bar'
+				>
+					{pillInnerContent}
+				</NativeLiquidGlassView>
+				<TabBarChristmasCap
+					width={pillWidth}
+					isDark={isDark}
+					variant='glass'
+				/>
+			</View>
 		</View>
 	)
 }
@@ -536,6 +544,10 @@ const styles = StyleSheet.create({
 	outerWrapper: {
 		alignItems: 'center',
 		justifyContent: 'flex-end',
+	},
+	capsuleWrapper: {
+		position: 'relative',
+		alignItems: 'center',
 	},
 	capsule: {
 		height: PILL_HEIGHT,
