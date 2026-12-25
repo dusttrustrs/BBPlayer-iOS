@@ -956,6 +956,12 @@ public class ExpoOrpheusModule: Module {
         throw NSError(domain: "Orpheus", code: 1, userInfo: [NSLocalizedDescriptionKey: "Platform not supported"])
     }
 
+    AsyncFunction("getNativeTabBarPillFrame") { (promise: Promise) in
+        Task { @MainActor in
+            promise.resolve(Self.resolveNativeTabBarPillFrame())
+        }
+    }
+
     Function("updateSpectrumData") { (destination: TypedArray) in
         let count = destination.length
         // Get the unsafe pointer to valid memory
@@ -966,5 +972,97 @@ public class ExpoOrpheusModule: Module {
         }
     }
 
+  }
+
+  @MainActor
+  private static func findVisibleTabBar(in root: UIView) -> UITabBar? {
+      if let tabBar = root as? UITabBar, !tabBar.isHidden, tabBar.alpha > 0.01, tabBar.bounds.width > 100 {
+          return tabBar
+      }
+      for subview in root.subviews {
+          if let found = findVisibleTabBar(in: subview) {
+              return found
+          }
+      }
+      return nil
+  }
+
+  @MainActor
+  private static func findLiquidGlassPillFrame(
+      in root: UIView,
+      window: UIWindow,
+      depth: Int,
+      best: inout (rect: CGRect, width: CGFloat)?
+  ) {
+      if depth > 6 { return }
+      let winWidth = window.bounds.width
+
+      for subview in root.subviews {
+          if subview.isHidden || subview.alpha <= 0.01 { continue }
+          let rect = subview.convert(subview.bounds, to: window)
+          let cr = subview.layer.cornerRadius
+          if rect.width >= 180,
+             rect.width <= winWidth - 28,
+             rect.height >= 50,
+             rect.height <= 76,
+             cr >= 24 {
+              if best == nil || rect.width > best!.width {
+                  best = (rect: rect, width: rect.width)
+              }
+          }
+          findLiquidGlassPillFrame(in: subview, window: window, depth: depth + 1, best: &best)
+      }
+  }
+
+  @MainActor
+  private static func collectTabBarButtonUnion(in root: UIView, window: UIWindow, depth: Int, unionRect: inout CGRect?) {
+      if depth > 6 { return }
+      for subview in root.subviews {
+          if subview.isHidden || subview.alpha <= 0.01 { continue }
+          let className = NSStringFromClass(type(of: subview))
+          let isButtonLike = (subview is UIControl) || className.contains("TabBarButton")
+          let rect = subview.convert(subview.bounds, to: window)
+          if isButtonLike && rect.width >= 36 && rect.height >= 36 && rect.height <= 72 {
+              unionRect = unionRect.map { $0.union(rect) } ?? rect
+          } else {
+              collectTabBarButtonUnion(in: subview, window: window, depth: depth + 1, unionRect: &unionRect)
+          }
+      }
+  }
+
+  @MainActor
+  private static func resolveNativeTabBarPillFrame() -> [String: Double]? {
+      let window = UIApplication.shared.connectedScenes
+          .compactMap { $0 as? UIWindowScene }
+          .flatMap { $0.windows }
+          .first { $0.isKeyWindow }
+          ?? UIApplication.shared.connectedScenes
+              .compactMap { $0 as? UIWindowScene }
+              .flatMap { $0.windows }
+              .first
+      guard let window else { return nil }
+      guard let tabBar = findVisibleTabBar(in: window) else { return nil }
+
+      var best: (rect: CGRect, width: CGFloat)?
+      findLiquidGlassPillFrame(in: tabBar, window: window, depth: 0, best: &best)
+
+      let pillRect: CGRect
+      if let found = best?.rect {
+          pillRect = found
+      } else {
+          var buttonUnion: CGRect?
+          collectTabBarButtonUnion(in: tabBar, window: window, depth: 0, unionRect: &buttonUnion)
+          guard let union = buttonUnion else { return nil }
+          pillRect = union.insetBy(dx: -4, dy: -4)
+      }
+
+      let winHeight = window.bounds.height
+      return [
+          "x": Double(pillRect.origin.x),
+          "y": Double(pillRect.origin.y),
+          "width": Double(pillRect.size.width),
+          "height": Double(pillRect.size.height),
+          "bottom": Double(max(0, winHeight - pillRect.maxY)),
+      ]
   }
 }

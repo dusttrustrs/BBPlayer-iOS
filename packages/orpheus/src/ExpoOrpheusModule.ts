@@ -420,6 +420,8 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	setDownloadMaxParallelTasks(maxParallelTasks: number): Promise<void>
 	/** 设置是否允许与其他软件同时播放（Android）。默认关闭，打开后音频不会因其他应用而暂停。 */
 	setAllowSimultaneousPlayback(enabled: boolean): Promise<void>
+	/** 获取 iOS 26 原生液态玻璃底栏胶囊在窗口中的精确位置与尺寸。 */
+	getNativeTabBarPillFrame?(): Promise<NativeTabBarPillFrame | null>
 	/** 移除所有下载任务以及全部本地缓存封面。 */
 	removeAllDownloads(): Promise<void>
 	/** 清空 Media3 在线播放 LRU 缓存。其他缓存由 `@bbplayer/native` 负责清理。 */
@@ -640,4 +642,12 @@ export interface DownloadTask {
 	bytesDownloaded: number
 	contentLength: number
 	track?: Track
+}
+
+export interface NativeTabBarPillFrame {
+	x: number
+	y: number
+	width: number
+	height: number
+	bottom: number
 }

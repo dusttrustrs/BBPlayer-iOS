@@ -165,7 +165,7 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 				if (flakeCenterX >= rect.left && flakeCenterX <= rect.right) {
 					const u = (flakeCenterX - rect.left) / (rect.right - rect.left)
 					landedSv.set(true)
-					scheduleOnRN(depositSnowAt, u, spec.isCrystal ? 0.22 : 0.13)
+					scheduleOnRN(depositSnowAt, u, spec.isCrystal ? 0.15 : 0.09)
 				}
 			}
 		},
