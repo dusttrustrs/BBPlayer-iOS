@@ -305,6 +305,13 @@ async function restoreOrpheusSettings(
 	}
 }
 
+function toTightUint8Array(bytes: Uint8Array): Uint8Array {
+	if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+		return bytes
+	}
+	return bytes.slice()
+}
+
 /**
  * 从备份文件恢复数据。
  *
@@ -363,7 +370,7 @@ export async function restoreBackup(
 	try {
 		const rawDbBytes = await dbEntry.async('uint8array')
 		// 复制为独立的零偏移 Uint8Array，避免某些解压视图存在非零 byteOffset
-		const dbBytes = Uint8Array.from(rawDbBytes)
+		const dbBytes = toTightUint8Array(rawDbBytes)
 		tempDbFile.write(dbBytes)
 
 		// 必须使用文件名 + directory 参数 + useNewConnection，避免路径解析错误或命中缓存连接
@@ -475,7 +482,7 @@ export async function restoreBackup(
 			if (!mediaEntry) continue
 			try {
 				const rawBytes = await mediaEntry.async('uint8array')
-				writeCustomBackgroundBytes(fileName, Uint8Array.from(rawBytes))
+				writeCustomBackgroundBytes(fileName, toTightUint8Array(rawBytes))
 			} catch (e) {
 				logger.warning('恢复自定义背景图片失败', { fileName, error: e })
 			}
@@ -576,7 +583,7 @@ export async function restoreBackup(
 				if (!headerEntry) continue
 				try {
 					const rawBytes = await headerEntry.async('uint8array')
-					writeCustomHeaderBytes(fileName, Uint8Array.from(rawBytes))
+					writeCustomHeaderBytes(fileName, toTightUint8Array(rawBytes))
 				} catch (e) {
 					logger.warning('恢复自定义头图失败', { fileName, error: e })
 				}

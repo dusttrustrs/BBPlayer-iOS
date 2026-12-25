@@ -14,7 +14,10 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
-import { checkForAppUpdate } from '@/lib/services/updateService'
+import {
+	checkForAppUpdate,
+	isUpdateCheckForbiddenError,
+} from '@/lib/services/updateService'
 import { toastAndLogError } from '@/utils/error-handling'
 import {
 	getStartupScreen,
@@ -59,7 +62,11 @@ export default function GeneralSettingsPage() {
 		try {
 			const result = await checkForAppUpdate()
 			if (result.isErr()) {
-				toast.error('检查更新失败', { description: result.error.message })
+				toast.error('检查更新失败', {
+					description: isUpdateCheckForbiddenError(result.error)
+						? '服务器拒绝访问（403 Forbidden），请关闭 VPN 或切换干净 IP 后重试'
+						: result.error.message,
+				})
 				setIsCheckingForUpdate(false)
 				return
 			}
@@ -75,7 +82,14 @@ export default function GeneralSettingsPage() {
 				toast.success('已是最新版本')
 			}
 		} catch (e) {
-			toast.error('检查更新时发生未知错误', { description: String(e) })
+			if (isUpdateCheckForbiddenError(e)) {
+				toast.error('检查更新失败', {
+					description:
+						'服务器拒绝访问（403 Forbidden），请关闭 VPN 或切换干净 IP 后重试',
+				})
+			} else {
+				toast.error('检查更新时发生未知错误', { description: String(e) })
+			}
 		}
 		setIsCheckingForUpdate(false)
 	}

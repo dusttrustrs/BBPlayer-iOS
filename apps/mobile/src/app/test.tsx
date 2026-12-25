@@ -21,6 +21,7 @@ import db, { expoDb } from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { sharedPlaylistFacade } from '@/lib/facades/sharedPlaylist'
 import lyricService from '@/lib/services/lyricService'
+import { isUpdateCheckForbiddenError } from '@/lib/services/updateService'
 import { setUpdateChannelOverride } from '@/lib/services/updateTelemetry'
 import { toastAndLogError } from '@/utils/error-handling'
 import log from '@/utils/log'
@@ -86,7 +87,11 @@ export default function TestPage() {
 				duration: Number.POSITIVE_INFINITY,
 			})
 		} catch (error) {
-			toast.error('检查更新失败', { description: String(error) })
+			toast.error('检查更新失败', {
+				description: isUpdateCheckForbiddenError(error)
+					? '服务器拒绝访问（403 Forbidden），请关闭 VPN 或切换干净 IP 后重试'
+					: String(error),
+			})
 		} finally {
 			setLoading(false)
 		}
