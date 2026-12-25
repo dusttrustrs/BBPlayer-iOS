@@ -59,6 +59,7 @@ interface Settings {
 	enableImmersivePlayback?: boolean
 	immersivePlaybackMode?: ImmersivePlaybackMode
 	listPlayOrderMode?: ListPlayOrderMode
+	enableChristmasTheme?: boolean
 }
 
 type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'

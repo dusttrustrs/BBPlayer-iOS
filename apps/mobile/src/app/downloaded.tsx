@@ -90,6 +90,7 @@ const PLAY_NEXT_ICON = Icon.select({
 const PUBLIC_MUSIC_EXPORT_URI = 'orpheus://public-music'
 const DOWNLOADED_ROW_HEIGHT = 70
 const SWIPE_TRIGGER_THRESHOLD = 68
+const LEFT_EDGE_BACK_EXCLUSION = 40
 
 interface DownloadedItemExtraData {
 	selectMode: boolean
@@ -201,6 +202,7 @@ function DownloadedItem({
 	const swipeConfig = useMemo(
 		() => ({
 			enabled: !selectMode,
+			hitSlop: { left: -LEFT_EDGE_BACK_EXCLUSION },
 			activeOffsetX: [-10, 10] as [number, number],
 			failOffsetY: [-20, 20] as [number, number],
 			onActivate: () => {

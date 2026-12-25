@@ -43,6 +43,9 @@ export default function AppearanceSettingsPage() {
 	const enableFloatingTabBar = useAppStore(
 		(state) => state.settings.enableFloatingTabBar ?? false,
 	)
+	const enableChristmasTheme = useAppStore(
+		(state) => state.settings.enableChristmasTheme ?? true,
+	)
 	const adaptiveBackground = useAppStore(
 		(state) => state.settings.adaptiveBackground ?? false,
 	)
@@ -292,6 +295,24 @@ export default function AppearanceSettingsPage() {
 							setSettings({ enableFloatingTabBar: value })
 						}
 						testID='floating-tab-bar-switch'
+					/>
+				</View>
+				<View style={styles.settingRow}>
+					<View style={styles.settingTextContainer}>
+						<Text>圣诞节落雪与装饰</Text>
+						<Text
+							variant='bodySmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							开启全局落雪特效、底部播放栏积雪与圣诞节界面装饰
+						</Text>
+					</View>
+					<UniversalSwitch
+						value={enableChristmasTheme}
+						onValueChange={(value) =>
+							setSettings({ enableChristmasTheme: value })
+						}
+						testID='christmas-theme-switch'
 					/>
 				</View>
 

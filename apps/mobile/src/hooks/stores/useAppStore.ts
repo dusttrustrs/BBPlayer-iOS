@@ -150,6 +150,7 @@ export const useAppStore = create<AppState>()(
 					transparentBBPlayerCard: false,
 					enableSplitPlayerLayout: false,
 					enableFloatingTabBar: false,
+					enableChristmasTheme: true,
 					collapseListeningHeatmap: false,
 					themeColor: undefined,
 					adaptiveBackground: false,

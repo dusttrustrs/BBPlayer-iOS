@@ -238,6 +238,7 @@ const TrackItem = memo(
 		const swipeConfig = useMemo(
 			() => ({
 				enabled: !selectMode,
+				hitSlop: { left: -32 },
 				activeOffsetX: [-10, 10] as [number, number],
 				failOffsetY: [-20, 20] as [number, number],
 				onActivate: () => {

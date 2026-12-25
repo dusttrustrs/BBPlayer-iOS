@@ -8,8 +8,17 @@ import {
 import { useValue } from '@legendapp/state/react'
 import { Image } from 'expo-image'
 import { useRouter, useSegments } from 'expo-router'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
+	memo,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
+import {
+	AppState,
 	Platform,
 	StyleSheet,
 	useColorScheme,
@@ -27,14 +36,22 @@ import {
 } from 'react-native-gesture-handler'
 import { Icon, Text, ThemeProvider, useTheme } from 'react-native-paper'
 import Animated, {
+	cancelAnimation,
+	Easing,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
 	withSpring,
+	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import {
+	NowPlayingBarSnowCap,
+	NowPlayingBarSnowShedOverlay,
+	type SnowShedBurstTrigger,
+} from '@/components/christmas/NowPlayingBarSnow'
 import { SPRING_SMOOTH, SPRING_SNAPPY } from '@/constants/motion'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
@@ -164,6 +181,68 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
+	const enableChristmasTheme = useAppStore(
+		(s) => s.settings.enableChristmasTheme ?? true,
+	)
+	const snowAccumulationSv = useSharedValue(0)
+	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
+	const burstIdRef = useRef(0)
+	const prevActiveVisibleRef = useRef(false)
+	const [isAppActive, setIsAppActive] = useState(
+		AppState.currentState === 'active',
+	)
+
+	useEffect(() => {
+		const subscription = AppState.addEventListener('change', (status) => {
+			setIsAppActive(status === 'active')
+		})
+		return () => subscription.remove()
+	}, [])
+
+	const handleShedFinished = useCallback((id: number) => {
+		setShedBurst((prev) => (prev?.id === id ? null : prev))
+	}, [])
+
+	const barGeometryRef = useRef({
+		bottomOffset: 0,
+		horizontalMargin: 12,
+		maxWidth: undefined as number | undefined,
+	})
+
+	const startSnowAccumulation = useCallback(
+		(fromValue?: number) => {
+			cancelAnimation(snowAccumulationSv)
+			const current =
+				fromValue !== undefined ? fromValue : snowAccumulationSv.get()
+			if (fromValue !== undefined) {
+				snowAccumulationSv.set(fromValue)
+			}
+			const clamped = Math.max(0, Math.min(1, current))
+			const remaining = Math.max(0.08, 1 - clamped)
+			snowAccumulationSv.set(
+				withTiming(1, {
+					duration: 24000 * remaining,
+					easing: Easing.out(Easing.quad),
+				}),
+			)
+		},
+		[snowAccumulationSv],
+	)
+
+	const triggerSwipeSnowShake = useCallback(() => {
+		if (!enableChristmasTheme) return
+		const currentAcc = snowAccumulationSv.get()
+		if (currentAcc <= 0.2) return
+		const geom = barGeometryRef.current
+		setShedBurst({
+			id: ++burstIdRef.current,
+			intensity: currentAcc * 0.55,
+			bottomOffset: geom.bottomOffset,
+			horizontalMargin: geom.horizontalMargin,
+			maxWidth: geom.maxWidth,
+		})
+		startSnowAccumulation(currentAcc * 0.65)
+	}, [enableChristmasTheme, snowAccumulationSv, startSnowAccumulation])
 
 	const secondSegment = (segments as readonly string[])[1]
 	const currentHomeTab = isOnTabsRoute
@@ -286,8 +365,10 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		onDeactivate: () => {
 			'worklet'
 			if (dragOffset.value > SWIPE_THRESHOLD && hasPrevSv.value) {
+				scheduleOnRN(triggerSwipeSnowShake)
 				scheduleOnRN(() => void Orpheus.skipToPrevious())
 			} else if (dragOffset.value < -SWIPE_THRESHOLD && hasNextSv.value) {
+				scheduleOnRN(triggerSwipeSnowShake)
 				scheduleOnRN(() => void Orpheus.skipToNext())
 			}
 			dragOffset.set(withSpring(0, SPRING_SNAPPY))
@@ -357,6 +438,77 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		}
 	}, [shouldShow, visibilitySv, disableTransition])
 
+	const activeVisible = shouldShow && isVisible
+	const snowBarHeight =
+		nowPlayingBarStyle === 'bottom' ? 70 + bottomPadding : 48
+	const snowHorizontalMargin =
+		nowPlayingBarStyle === 'bottom'
+			? 8
+			: isFloatingWide
+				? 0
+				: Math.max(insets.left, insets.right) + 34
+	const snowMaxWidth =
+		isFloatingWide && floatingWideWidth ? floatingWideWidth - 28 : undefined
+	const snowBottomOffset = bottomMargin + snowBarHeight - 10
+
+	useEffect(() => {
+		barGeometryRef.current = {
+			bottomOffset: snowBottomOffset,
+			horizontalMargin: snowHorizontalMargin,
+			maxWidth: snowMaxWidth,
+		}
+	}, [snowBottomOffset, snowHorizontalMargin, snowMaxWidth])
+
+	useEffect(() => {
+		const wasVisible = prevActiveVisibleRef.current
+		prevActiveVisibleRef.current = activeVisible
+
+		if (!enableChristmasTheme) {
+			cancelAnimation(snowAccumulationSv)
+			snowAccumulationSv.set(0)
+			return
+		}
+
+		if (wasVisible && !activeVisible) {
+			const currentAcc = snowAccumulationSv.get()
+			if (currentAcc > 0.06) {
+				setShedBurst({
+					id: ++burstIdRef.current,
+					intensity: currentAcc,
+					bottomOffset: barGeometryRef.current.bottomOffset,
+					horizontalMargin: barGeometryRef.current.horizontalMargin,
+					maxWidth: barGeometryRef.current.maxWidth,
+				})
+			}
+			cancelAnimation(snowAccumulationSv)
+			snowAccumulationSv.set(withTiming(0, { duration: 120 }))
+			return
+		}
+
+		if (!isAppActive) {
+			cancelAnimation(snowAccumulationSv)
+			return
+		}
+
+		if (activeVisible) {
+			if (disableTransition) {
+				cancelAnimation(snowAccumulationSv)
+				snowAccumulationSv.set(0.85)
+			} else if (!wasVisible) {
+				startSnowAccumulation(0)
+			} else {
+				startSnowAccumulation()
+			}
+		}
+	}, [
+		activeVisible,
+		disableTransition,
+		enableChristmasTheme,
+		isAppActive,
+		snowAccumulationSv,
+		startSnowAccumulation,
+	])
+
 	const containerAnimatedStyle = useAnimatedStyle(() => ({
 		opacity: Math.max(0, Math.min(1, visibilitySv.value * 1.25)),
 		transform: [
@@ -369,192 +521,206 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	}))
 
 	return (
-		<Animated.View
-			pointerEvents={shouldShow ? 'box-none' : 'none'}
-			style={[styles.nowPlayingBarContainer, containerAnimatedStyle]}
-		>
-			{isVisible && (
-				<ThemeProvider theme={effectiveTheme}>
-					<GestureDetector gesture={combinedGesture}>
-						<View
-							style={[
-								playerStyle,
-								nowPlayingBarStyle !== 'bottom' &&
-									(isFloatingWide
-										? {
-												width: floatingWideWidth,
-												flex: 0,
-												alignSelf: 'center',
-												marginHorizontal: 0,
-											}
-										: {
-												marginLeft: insets.left + 20,
-												marginRight: insets.right + 20,
-											}),
-								nowPlayingBarStyle === 'bottom' && {
-									paddingLeft: insets.left + 20,
-									paddingRight: insets.right + 20,
-								},
-								{
-									backgroundColor: backgroundColor ?? colors.elevation.level2,
-									borderColor: colors.outlineVariant,
-									borderWidth: 0,
-									paddingBottom: bottomPadding,
-									height:
-										nowPlayingBarStyle === 'bottom'
-											? 70 + bottomPadding
-											: undefined,
-								},
-							]}
-							testID='now-playing-bar'
-						>
-							<View style={styles.nowPlayingBarContent}>
-								<Image
-									source={{
-										uri:
-											resolveTrackCover(
-												currentTrack.uniqueKey,
-												currentTrack.coverUrl,
-											) ?? undefined,
-									}}
-									style={[
-										styles.nowPlayingBarImage,
-										{
-											borderColor: colors.primary,
-											borderRadius: nowPlayingBarStyle === 'bottom' ? 12 : 24,
-										},
-									]}
-									recyclingKey={currentTrack.uniqueKey}
-									cachePolicy={'disk'}
-								/>
-
-								<View
-									style={[
-										styles.nowPlayingBarTextContainer,
-										{ position: 'relative' },
-									]}
-								>
-									{/* Normal state: displayed inline so the parent has height */}
-									<Animated.View
-										style={[
-											normalOpacity,
-											{ flex: 1, justifyContent: 'center' },
-										]}
-										pointerEvents='none'
-									>
-										<Text
-											variant='titleSmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurface }}
-										>
-											{currentTrack.title ?? '未知曲目'}
-										</Text>
-										<Text
-											variant='bodySmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurfaceVariant }}
-										>
-											{currentTrack.artist?.name ?? '未知'}
-										</Text>
-									</Animated.View>
-
-									{/* Prev/next indicators: absolutely positioned on top */}
-									<Animated.View
-										style={[
-											prevIndicatorOpacity,
-											StyleSheet.absoluteFill,
-											{ justifyContent: 'center' },
-										]}
-										pointerEvents='none'
-									>
-										<Text
-											variant='titleSmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurface, fontWeight: 'bold' }}
-										>
-											上一首
-										</Text>
-										<Text
-											variant='bodySmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurfaceVariant }}
-										>
-											{prevTrack?.title ?? ''}
-										</Text>
-									</Animated.View>
-
-									<Animated.View
-										style={[
-											nextIndicatorOpacity,
-											StyleSheet.absoluteFill,
-											{ justifyContent: 'center' },
-										]}
-										pointerEvents='none'
-									>
-										<Text
-											variant='titleSmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurface, fontWeight: 'bold' }}
-										>
-											下一首
-										</Text>
-										<Text
-											variant='bodySmall'
-											numberOfLines={1}
-											style={{ color: colors.onSurfaceVariant }}
-										>
-											{nextTrack?.title ?? ''}
-										</Text>
-									</Animated.View>
-								</View>
-
-								<View style={styles.nowPlayingBarControls}>
-									<Touchable
-										style={styles.nowPlayingBarControlButton}
-										onPress={() => playPause()}
-									>
-										{state === PlaybackState.BUFFERING ? (
-											<ActivityIndicator size='small' />
-										) : (
-											<Icon
-												source={finalPlayingIndicator}
-												size={24}
-												color={colors.onSurface}
-											/>
-										)}
-									</Touchable>
-
-									<Touchable
-										style={styles.nowPlayingBarControlButton}
-										onPress={() =>
-											void usePlayerQueueSheetStore.getState().open({
-												overridePrimaryColor: activeTabPrimary,
-											})
-										}
-									>
-										<Icon
-											source='format-list-bulleted'
-											size={20}
-											color={colors.onSurface}
-										/>
-									</Touchable>
-								</View>
-							</View>
+		<>
+			<Animated.View
+				pointerEvents={shouldShow ? 'box-none' : 'none'}
+				style={[styles.nowPlayingBarContainer, containerAnimatedStyle]}
+			>
+				{isVisible && (
+					<ThemeProvider theme={effectiveTheme}>
+						<GestureDetector gesture={combinedGesture}>
 							<View
 								style={[
-									styles.nowPlayingBarProgressContainer,
-									nowPlayingBarStyle === 'bottom'
-										? { left: 0, right: 0, bottom: bottomPadding }
-										: { width: '88%', left: 26, right: 0 },
+									playerStyle,
+									nowPlayingBarStyle !== 'bottom' &&
+										(isFloatingWide
+											? {
+													width: floatingWideWidth,
+													flex: 0,
+													alignSelf: 'center',
+													marginHorizontal: 0,
+												}
+											: {
+													marginLeft: insets.left + 20,
+													marginRight: insets.right + 20,
+												}),
+									nowPlayingBarStyle === 'bottom' && {
+										paddingLeft: insets.left + 20,
+										paddingRight: insets.right + 20,
+									},
+									{
+										backgroundColor: backgroundColor ?? colors.elevation.level2,
+										borderColor: colors.outlineVariant,
+										borderWidth: 0,
+										paddingBottom: bottomPadding,
+										height:
+											nowPlayingBarStyle === 'bottom'
+												? 70 + bottomPadding
+												: undefined,
+									},
 								]}
+								testID='now-playing-bar'
 							>
-								<ProgressBar />
+								{enableChristmasTheme && (
+									<NowPlayingBarSnowCap
+										accumulationSv={snowAccumulationSv}
+										isDark={effectiveTheme.dark}
+										isBottomStyle={nowPlayingBarStyle === 'bottom'}
+									/>
+								)}
+								<View style={styles.nowPlayingBarContent}>
+									<Image
+										source={{
+											uri:
+												resolveTrackCover(
+													currentTrack.uniqueKey,
+													currentTrack.coverUrl,
+												) ?? undefined,
+										}}
+										style={[
+											styles.nowPlayingBarImage,
+											{
+												borderColor: colors.primary,
+												borderRadius: nowPlayingBarStyle === 'bottom' ? 12 : 24,
+											},
+										]}
+										recyclingKey={currentTrack.uniqueKey}
+										cachePolicy={'disk'}
+									/>
+
+									<View
+										style={[
+											styles.nowPlayingBarTextContainer,
+											{ position: 'relative' },
+										]}
+									>
+										{/* Normal state: displayed inline so the parent has height */}
+										<Animated.View
+											style={[
+												normalOpacity,
+												{ flex: 1, justifyContent: 'center' },
+											]}
+											pointerEvents='none'
+										>
+											<Text
+												variant='titleSmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurface }}
+											>
+												{currentTrack.title ?? '未知曲目'}
+											</Text>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurfaceVariant }}
+											>
+												{currentTrack.artist?.name ?? '未知'}
+											</Text>
+										</Animated.View>
+
+										{/* Prev/next indicators: absolutely positioned on top */}
+										<Animated.View
+											style={[
+												prevIndicatorOpacity,
+												StyleSheet.absoluteFill,
+												{ justifyContent: 'center' },
+											]}
+											pointerEvents='none'
+										>
+											<Text
+												variant='titleSmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurface, fontWeight: 'bold' }}
+											>
+												上一首
+											</Text>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurfaceVariant }}
+											>
+												{prevTrack?.title ?? ''}
+											</Text>
+										</Animated.View>
+
+										<Animated.View
+											style={[
+												nextIndicatorOpacity,
+												StyleSheet.absoluteFill,
+												{ justifyContent: 'center' },
+											]}
+											pointerEvents='none'
+										>
+											<Text
+												variant='titleSmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurface, fontWeight: 'bold' }}
+											>
+												下一首
+											</Text>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={{ color: colors.onSurfaceVariant }}
+											>
+												{nextTrack?.title ?? ''}
+											</Text>
+										</Animated.View>
+									</View>
+
+									<View style={styles.nowPlayingBarControls}>
+										<Touchable
+											style={styles.nowPlayingBarControlButton}
+											onPress={() => playPause()}
+										>
+											{state === PlaybackState.BUFFERING ? (
+												<ActivityIndicator size='small' />
+											) : (
+												<Icon
+													source={finalPlayingIndicator}
+													size={24}
+													color={colors.onSurface}
+												/>
+											)}
+										</Touchable>
+
+										<Touchable
+											style={styles.nowPlayingBarControlButton}
+											onPress={() =>
+												void usePlayerQueueSheetStore.getState().open({
+													overridePrimaryColor: activeTabPrimary,
+												})
+											}
+										>
+											<Icon
+												source='format-list-bulleted'
+												size={20}
+												color={colors.onSurface}
+											/>
+										</Touchable>
+									</View>
+								</View>
+								<View
+									style={[
+										styles.nowPlayingBarProgressContainer,
+										nowPlayingBarStyle === 'bottom'
+											? { left: 0, right: 0, bottom: bottomPadding }
+											: { width: '88%', left: 26, right: 0 },
+									]}
+								>
+									<ProgressBar />
+								</View>
 							</View>
-						</View>
-					</GestureDetector>
-				</ThemeProvider>
-			)}
-		</Animated.View>
+						</GestureDetector>
+					</ThemeProvider>
+				)}
+			</Animated.View>
+			<NowPlayingBarSnowShedOverlay
+				burstTrigger={shedBurst}
+				isDark={effectiveTheme.dark}
+				onFinished={handleShedFinished}
+			/>
+		</>
 	)
 })
 

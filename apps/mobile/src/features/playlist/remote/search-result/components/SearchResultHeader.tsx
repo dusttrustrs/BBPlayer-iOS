@@ -32,7 +32,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { SearchBarChristmasDecor } from '@/components/christmas/ChristmasDecorations'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import useAppStore from '@/hooks/stores/useAppStore'
 import * as Haptics from '@/utils/haptics'
 
 const COLLAPSED_PILL_WIDTH = 40
@@ -88,7 +90,10 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 	placeholder = '关键词 / b23.tv / 视频链接 / av / BV',
 	isSubmitting = false,
 }: SearchResultHeaderProps) {
-	const { colors } = useTheme()
+	const { colors, dark: isDark } = useTheme()
+	const enableChristmasTheme = useAppStore(
+		(s) => s.settings.enableChristmasTheme ?? true,
+	)
 	const insets = useSafeAreaInsets()
 	const inputRef = useRef<TextInput>(null)
 	const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -556,6 +561,27 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 								</Pressable>
 							</Animated.View>
 						</Animated.View>
+						{enableChristmasTheme && isSearchOpen && (
+							<Animated.View
+								pointerEvents='none'
+								style={[
+									{
+										position: 'absolute',
+										right: 0,
+										top: 6,
+										bottom: 4,
+										zIndex: 3,
+									},
+									stageWidth > 0 ? searchPillStyle : styles.searchPillCollapsed,
+									searchBgStyle,
+								]}
+							>
+								<SearchBarChristmasDecor
+									isDark={isDark}
+									compact
+								/>
+							</Animated.View>
+						)}
 					</View>
 				)}
 			</View>

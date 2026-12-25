@@ -20,6 +20,10 @@ import {
 import { Icon, List, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import {
+	ChristmasTitleOrnament,
+	SantaHatBadge,
+} from '@/components/christmas/ChristmasDecorations'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
@@ -213,12 +217,18 @@ function MyPageContent() {
 					},
 				]}
 			>
-				<Text
-					variant='headlineSmall'
-					style={[styles.bold, { color: headerForegroundColor }]}
-				>
-					我的
-				</Text>
+				<View style={styles.titleRow}>
+					<Text
+						variant='headlineSmall'
+						style={[styles.bold, { color: headerForegroundColor }]}
+					>
+						我的
+					</Text>
+					<ChristmasTitleOrnament
+						kind='snowflake'
+						size={20}
+					/>
+				</View>
 				<View style={styles.headerActions}>
 					{!hideStarPrompt && (
 						<IconButton
@@ -275,13 +285,15 @@ function MyPageContent() {
 								cachePolicy='memory-disk'
 								onError={bilibiliAvatar.onError}
 							/>
-							{avatarFrame && (
+							{avatarFrame ? (
 								<Image
 									source={avatarFrame}
 									style={styles.avatarFrame}
 									contentFit='contain'
 									cachePolicy='memory-disk'
 								/>
+							) : (
+								!hideBilibiliCard && <SantaHatBadge />
 							)}
 						</View>
 						<View
@@ -573,6 +585,11 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
+	},
+	titleRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
 	},
 	headerActions: {
 		flexDirection: 'row',

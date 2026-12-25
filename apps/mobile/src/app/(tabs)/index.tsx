@@ -17,12 +17,17 @@ import {
 	Pressable,
 	StyleSheet,
 	ToastAndroid,
+	useColorScheme,
 	View,
 } from 'react-native'
 import { useMMKVObject } from 'react-native-mmkv'
 import { Searchbar, Text, useTheme } from 'react-native-paper'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import {
+	ChristmasTitleOrnament,
+	SearchBarChristmasDecor,
+} from '@/components/christmas/ChristmasDecorations'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { alert } from '@/components/modals/AlertModal'
 import SkinAppbarBackground from '@/components/navigation/SkinAppbarBackground'
@@ -61,6 +66,11 @@ export default function SearchPage() {
 function SearchPageContent() {
 	useNowPlayingBar()
 	const { colors } = useTheme()
+	const colorScheme = useColorScheme()
+	const isDark = colorScheme === 'dark'
+	const enableChristmasTheme = useAppStore(
+		(state) => state.settings.enableChristmasTheme ?? true,
+	)
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
 	const haveTrack = useCurrentTrack()
@@ -282,12 +292,18 @@ function SearchPageContent() {
 					pointerEvents='none'
 					style={[styles.header, { paddingTop: insets.top + 8 }]}
 				>
-					<Text
-						variant='headlineSmall'
-						style={[styles.title, { color: headerForegroundColor }]}
-					>
-						搜索
-					</Text>
+					<View style={styles.titleRow}>
+						<Text
+							variant='headlineSmall'
+							style={[styles.title, { color: headerForegroundColor }]}
+						>
+							搜索
+						</Text>
+						<ChristmasTitleOrnament
+							kind='tree'
+							size={22}
+						/>
+					</View>
 				</View>
 				<View
 					pointerEvents='box-none'
@@ -311,9 +327,16 @@ function SearchPageContent() {
 						style={[
 							styles.searchbar,
 							{ backgroundColor: colors.surfaceVariant },
+							enableChristmasTheme && {
+								borderWidth: StyleSheet.hairlineWidth,
+								borderColor: isDark
+									? 'rgba(216, 236, 255, 0.35)'
+									: 'rgba(130, 178, 222, 0.55)',
+							},
 						]}
 						testID='search-bar'
 					/>
+					<SearchBarChristmasDecor isDark={isDark} />
 				</View>
 				<View
 					pointerEvents='box-none'
@@ -357,8 +380,13 @@ function SearchPageContent() {
 const styles = StyleSheet.create({
 	container: { flex: 1 },
 	header: { paddingHorizontal: 16, paddingBottom: 16, minHeight: 56 },
+	titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 	title: { fontWeight: 'bold' },
-	searchbarContainer: { paddingHorizontal: 16, paddingBottom: 16 },
+	searchbarContainer: {
+		paddingHorizontal: 16,
+		paddingBottom: 16,
+		position: 'relative',
+	},
 	searchbar: { borderRadius: 9999 },
 	content: { flex: 1, paddingHorizontal: 16 },
 	suggestions: { position: 'absolute', top: 0, left: 16, right: 16, zIndex: 1 },
