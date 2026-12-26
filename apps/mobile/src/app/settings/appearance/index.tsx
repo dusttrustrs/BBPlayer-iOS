@@ -41,17 +41,17 @@ const IDLE_LIGHT_OPTIONS: ReadonlyArray<{
 	key: ChristmasLightsIdleMode
 	label: string
 }> = [
-	{ key: 'rhythm', label: '固定节奏闪灭' },
 	{ key: 'steady', label: '保持常亮' },
+	{ key: 'rhythm', label: '固定节奏闪灭' },
 ]
 
 const PLAYING_LIGHT_OPTIONS: ReadonlyArray<{
 	key: ChristmasLightsPlayingMode
 	label: string
 }> = [
-	{ key: 'music', label: '音乐律动花样' },
-	{ key: 'rhythm', label: '固定节奏闪灭' },
 	{ key: 'steady', label: '保持常亮' },
+	{ key: 'rhythm', label: '固定节奏闪灭' },
+	{ key: 'music', label: '音乐律动花样' },
 ]
 
 function formatSnowSpeedLabel(speed: number): string {
@@ -100,10 +100,10 @@ export default function AppearanceSettingsPage() {
 		(state) => state.settings.christmasSnowSpeed ?? 1,
 	)
 	const christmasLightsIdleMode = useAppStore(
-		(state) => state.settings.christmasLightsIdleMode ?? 'rhythm',
+		(state) => state.settings.christmasLightsIdleMode ?? 'steady',
 	)
 	const christmasLightsPlayingMode = useAppStore(
-		(state) => state.settings.christmasLightsPlayingMode ?? 'music',
+		(state) => state.settings.christmasLightsPlayingMode ?? 'steady',
 	)
 	const [christmasExpanded, setChristmasExpanded] = useState(false)
 	const [displaySnowSpeed, setDisplaySnowSpeed] = useState(christmasSnowSpeed)

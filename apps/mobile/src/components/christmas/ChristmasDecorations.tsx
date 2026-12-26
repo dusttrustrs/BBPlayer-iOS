@@ -203,10 +203,10 @@ export const LiquidGlassChristmasLights = memo(
 	}: LiquidGlassChristmasLightsProps) {
 		const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
 		const idleMode = useAppStore(
-			(s) => s.settings.christmasLightsIdleMode ?? 'rhythm',
+			(s) => s.settings.christmasLightsIdleMode ?? 'steady',
 		)
 		const playingMode = useAppStore(
-			(s) => s.settings.christmasLightsPlayingMode ?? 'music',
+			(s) => s.settings.christmasLightsPlayingMode ?? 'steady',
 		)
 		const isPlaying = useIsPlaying()
 		const reduceMotion = useReducedMotion()
