@@ -12,6 +12,7 @@ import {
 	frame,
 	shapes,
 } from '@expo/ui/swift-ui/modifiers'
+import Color from 'color'
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -30,6 +31,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
+import SlidingSegmentedControl, {
+	type SegmentedOption,
+} from '@/components/common/SlidingSegmentedControl'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
 import { alert } from '@/components/modals/AlertModal'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -38,6 +42,22 @@ import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import lyricService from '@/lib/services/lyricService'
 import { toastAndLogError } from '@/utils/error-handling'
 import toast from '@/utils/toast'
+
+const LYRICS_ALIGN_OPTIONS: ReadonlyArray<
+	SegmentedOption<'left' | 'center' | 'right'>
+> = [
+	{ value: 'left', label: '左对齐', icon: 'format-align-left' },
+	{ value: 'center', label: '居中', icon: 'format-align-center' },
+	{ value: 'right', label: '右对齐', icon: 'format-align-right' },
+]
+
+const LYRICS_SPACING_OPTIONS: ReadonlyArray<
+	SegmentedOption<'compact' | 'normal' | 'relaxed'>
+> = [
+	{ value: 'compact', label: '紧凑', icon: 'arrow-collapse-vertical' },
+	{ value: 'normal', label: '适中', icon: 'reorder-horizontal' },
+	{ value: 'relaxed', label: '宽松', icon: 'arrow-expand-vertical' },
+]
 
 const LYRIC_CONTROL_MODE_OPTIONS = [
 	{ value: 'always', label: '保持显示' },
@@ -603,114 +623,64 @@ export default function LyricsSettingsPage() {
 						</MenuView>
 					)}
 				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>歌词排版</Text>
-							<View style={styles.chipGroup}>
-								{(
-									[
-										{ key: 'left', label: '左对齐' },
-										{ key: 'center', label: '居中' },
-										{ key: 'right', label: '右对齐' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = lyricsTextAlign === key
-									return (
-										<Pressable
-											key={key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() => setSettings({ lyricsTextAlign: key })}
-											style={[
-												styles.chip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
-							</View>
+				<View
+					style={[
+						styles.segmentedCard,
+						{
+							backgroundColor: colors.elevation.level1,
+							borderColor: Color(colors.outlineVariant)
+								.alpha(0.45)
+								.rgb()
+								.string(),
+						},
+					]}
+				>
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedHeader}>
+							<Text variant='titleSmall'>歌词排版</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								控制歌词文本与间奏点的水平对齐方式
+							</Text>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							控制歌词文本与间奏点的水平对齐方式
-						</Text>
+						<SlidingSegmentedControl
+							options={LYRICS_ALIGN_OPTIONS}
+							value={lyricsTextAlign}
+							onChange={(value) => setSettings({ lyricsTextAlign: value })}
+							testID='lyrics-align-segmented'
+						/>
 					</View>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>歌词疏密</Text>
-							<View style={styles.chipGroup}>
-								{(
-									[
-										{ key: 'compact', label: '紧凑' },
-										{ key: 'normal', label: '适中' },
-										{ key: 'relaxed', label: '宽松' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = lyricsLineSpacing === key
-									return (
-										<Pressable
-											key={key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() => setSettings({ lyricsLineSpacing: key })}
-											style={[
-												styles.chip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
-							</View>
+
+					<View
+						style={[
+							styles.cardDivider,
+							{
+								backgroundColor: Color(colors.outlineVariant)
+									.alpha(0.45)
+									.rgb()
+									.string(),
+							},
+						]}
+					/>
+
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedHeader}>
+							<Text variant='titleSmall'>歌词疏密</Text>
+							<Text
+								variant='bodySmall'
+								style={{ color: colors.onSurfaceVariant }}
+							>
+								控制歌词行距与译文间距的疏密程度
+							</Text>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							控制歌词行距与译文间距的疏密程度
-						</Text>
+						<SlidingSegmentedControl
+							options={LYRICS_SPACING_OPTIONS}
+							value={lyricsLineSpacing}
+							onChange={(value) => setSettings({ lyricsLineSpacing: value })}
+							testID='lyrics-spacing-segmented'
+						/>
 					</View>
 				</View>
 			</ScrollView>
@@ -734,26 +704,22 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 		marginTop: 16,
 	},
-	settingTextContainer: {
-		flex: 1,
+	segmentedCard: {
+		marginTop: 14,
+		padding: 14,
+		borderRadius: 16,
+		borderWidth: StyleSheet.hairlineWidth,
+		gap: 14,
 	},
-	settingTitleWithChips: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		flexWrap: 'wrap',
-		gap: 8,
-		marginBottom: 4,
+	segmentedItem: {
+		gap: 10,
 	},
-	chipGroup: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 6,
+	segmentedHeader: {
+		gap: 3,
 	},
-	chip: {
-		paddingHorizontal: 9,
-		paddingVertical: 3,
-		borderRadius: 999,
-		borderWidth: 1,
+	cardDivider: {
+		height: StyleSheet.hairlineWidth,
+		width: '100%',
 	},
 	lyricControlPopoverContent: {
 		width: 224,

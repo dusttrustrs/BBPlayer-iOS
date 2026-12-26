@@ -3,12 +3,12 @@ import {
 	useEqualizerEnabled,
 	useSpectrumVisualizerEnabled,
 } from '@bbplayer/orpheus'
+import Color from 'color'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import {
 	PermissionsAndroid,
 	Platform,
-	Pressable,
 	ScrollView,
 	StyleSheet,
 	View,
@@ -25,6 +25,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MenuView } from '@/components/common/FunctionalMenu'
 import IconButton from '@/components/common/IconButton'
 import SettingsSectionTitle from '@/components/common/SettingsSectionTitle'
+import SlidingSegmentedControl, {
+	type SegmentedOption,
+} from '@/components/common/SlidingSegmentedControl'
 import UniversalSwitch from '@/components/common/UniversalSwitch'
 import { alert } from '@/components/modals/AlertModal'
 import { formatAudioQualityLabel } from '@/constants/audioQuality'
@@ -34,6 +37,33 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { toastAndLogError } from '@/utils/error-handling'
+
+const SPECTRUM_STYLE_OPTIONS: ReadonlyArray<
+	SegmentedOption<'native' | 'wave'>
+> = [
+	{ value: 'native', label: '原生', icon: 'equalizer' },
+	{ value: 'wave', label: '波浪', icon: 'sine-wave' },
+]
+
+const COVER_ROTATE_DIRECTION_OPTIONS: ReadonlyArray<
+	SegmentedOption<'cw' | 'ccw'>
+> = [
+	{ value: 'cw', label: '顺时针', icon: 'rotate-right' },
+	{ value: 'ccw', label: '逆时针', icon: 'rotate-left' },
+]
+
+const PLAYER_LAYOUT_OPTIONS: ReadonlyArray<SegmentedOption<boolean>> = [
+	{ value: false, label: '原生', icon: 'card-outline' },
+	{ value: true, label: '分栏', icon: 'view-split-vertical' },
+]
+
+const IMMERSIVE_MODE_OPTIONS: ReadonlyArray<
+	SegmentedOption<'manual' | 'auto' | 'always'>
+> = [
+	{ value: 'manual', label: '按需', icon: 'gesture-tap' },
+	{ value: 'auto', label: '自动', icon: 'timer-outline' },
+	{ value: 'always', label: '常开', icon: 'fullscreen' },
+]
 
 export default function PlaybackSettingsPage() {
 	const router = useRouter()
@@ -346,260 +376,174 @@ export default function PlaybackSettingsPage() {
 				</View>
 
 				<SettingsSectionTitle title='播放器' />
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>显示音频频谱</Text>
-							<View style={styles.spectrumStyleChipGroup}>
-								{(
-									[
-										{ key: 'native', label: '原生' },
-										{ key: 'wave', label: '波浪' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = spectrumVisualizerStyle === key
-									return (
-										<Pressable
-											key={key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() =>
-												setSettings({ spectrumVisualizerStyle: key })
-											}
-											style={[
-												styles.spectrumStyleChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
+				<View
+					style={[
+						styles.segmentedCard,
+						{
+							backgroundColor: colors.elevation.level1,
+							borderColor: Color(colors.outlineVariant)
+								.alpha(0.45)
+								.rgb()
+								.string(),
+						},
+					]}
+				>
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedTopRow}>
+							<View style={styles.segmentedTextContainer}>
+								<Text variant='titleSmall'>显示音频频谱</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									播放器封面周围显示实时音频频谱
+								</Text>
 							</View>
+							<UniversalSwitch
+								value={enableSpectrumVisualizer}
+								onValueChange={handleSpectrumToggle}
+							/>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							播放器封面周围显示实时音频频谱
-						</Text>
+						<SlidingSegmentedControl
+							options={SPECTRUM_STYLE_OPTIONS}
+							value={spectrumVisualizerStyle}
+							dimmed={!enableSpectrumVisualizer}
+							onChange={(value) =>
+								setSettings({ spectrumVisualizerStyle: value })
+							}
+							testID='spectrum-style-segmented'
+						/>
 					</View>
-					<UniversalSwitch
-						value={enableSpectrumVisualizer}
-						onValueChange={handleSpectrumToggle}
+
+					<View
+						style={[
+							styles.cardDivider,
+							{
+								backgroundColor: Color(colors.outlineVariant)
+									.alpha(0.45)
+									.rgb()
+									.string(),
+							},
+						]}
 					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>旋转歌曲封面</Text>
-							<View style={styles.spectrumStyleChipGroup}>
-								{(
-									[
-										{ key: 'cw', label: '顺时针' },
-										{ key: 'ccw', label: '逆时针' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = rotatePlayerCoverDirection === key
-									return (
-										<Pressable
-											key={key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() =>
-												setSettings({ rotatePlayerCoverDirection: key })
-											}
-											style={[
-												styles.spectrumStyleChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
+
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedTopRow}>
+							<View style={styles.segmentedTextContainer}>
+								<Text variant='titleSmall'>旋转歌曲封面</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									{rotatePlayerCoverDirection === 'ccw'
+										? '开启后播放时逆时针匀速旋转圆形封面'
+										: '开启后播放时顺时针匀速旋转圆形封面'}
+								</Text>
 							</View>
+							<UniversalSwitch
+								value={rotatePlayerCover}
+								onValueChange={(value) => {
+									setSettings({ rotatePlayerCover: value })
+								}}
+							/>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							{rotatePlayerCoverDirection === 'ccw'
-								? '开启后播放时逆时针匀速旋转圆形封面'
-								: '开启后播放时顺时针匀速旋转圆形封面'}
-						</Text>
+						<SlidingSegmentedControl
+							options={COVER_ROTATE_DIRECTION_OPTIONS}
+							value={rotatePlayerCoverDirection}
+							dimmed={!rotatePlayerCover}
+							onChange={(value) =>
+								setSettings({ rotatePlayerCoverDirection: value })
+							}
+							testID='cover-rotate-direction-segmented'
+						/>
 					</View>
-					<UniversalSwitch
-						value={rotatePlayerCover}
-						onValueChange={(value) => {
-							setSettings({ rotatePlayerCover: value })
-						}}
+
+					<View
+						style={[
+							styles.cardDivider,
+							{
+								backgroundColor: Color(colors.outlineVariant)
+									.alpha(0.45)
+									.rgb()
+									.string(),
+							},
+						]}
 					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>播放器布局控制</Text>
-							<View style={styles.spectrumStyleChipGroup}>
-								{(
-									[
-										{ key: false, label: '原生' },
-										{ key: true, label: '分栏' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = enableSplitPlayerLayout === key
-									return (
-										<Pressable
-											key={label}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() =>
-												setSettings({ enableSplitPlayerLayout: key })
-											}
-											style={[
-												styles.spectrumStyleChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
+
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedTopRow}>
+							<View style={styles.segmentedTextContainer}>
+								<Text variant='titleSmall'>播放器布局控制</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									开启后长按歌曲封面可切换原生与分栏布局
+								</Text>
 							</View>
+							<UniversalSwitch
+								value={enableLongPressCoverSwitchLayout}
+								onValueChange={(value) =>
+									setSettings({ enableLongPressCoverSwitchLayout: value })
+								}
+								testID='split-player-layout-switch'
+							/>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							开启后长按歌曲封面可切换原生与分栏布局
-						</Text>
+						<SlidingSegmentedControl
+							options={PLAYER_LAYOUT_OPTIONS}
+							value={enableSplitPlayerLayout}
+							onChange={(value) =>
+								setSettings({ enableSplitPlayerLayout: value })
+							}
+							testID='player-layout-segmented'
+						/>
 					</View>
-					<UniversalSwitch
-						value={enableLongPressCoverSwitchLayout}
-						onValueChange={(value) =>
-							setSettings({ enableLongPressCoverSwitchLayout: value })
-						}
-						testID='split-player-layout-switch'
+
+					<View
+						style={[
+							styles.cardDivider,
+							{
+								backgroundColor: Color(colors.outlineVariant)
+									.alpha(0.45)
+									.rgb()
+									.string(),
+							},
+						]}
 					/>
-				</View>
-				<View style={styles.settingRow}>
-					<View style={styles.settingTextContainer}>
-						<View style={styles.settingTitleWithChips}>
-							<Text>沉浸式播放</Text>
-							<View style={styles.spectrumStyleChipGroup}>
-								{(
-									[
-										{ key: 'manual', label: '按需' },
-										{ key: 'auto', label: '自动' },
-										{ key: 'always', label: '常开' },
-									] as const
-								).map(({ key, label }) => {
-									const selected = immersivePlaybackMode === key
-									return (
-										<Pressable
-											key={key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() =>
-												setSettings({ immersivePlaybackMode: key })
-											}
-											style={[
-												styles.spectrumStyleChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelSmall'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{label}
-											</Text>
-										</Pressable>
-									)
-								})}
+
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedTopRow}>
+							<View style={styles.segmentedTextContainer}>
+								<Text variant='titleSmall'>沉浸式播放</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									{immersivePlaybackMode === 'auto'
+										? '进入歌词界面 3 秒后自动进入沉浸模式，可随时手动开关'
+										: immersivePlaybackMode === 'always'
+											? '每次进入歌词界面默认开启沉浸模式，可随时手动退出'
+											: '默认非沉浸模式，可在歌词与分栏页手动点击按钮开关'}
+								</Text>
 							</View>
+							<UniversalSwitch
+								value={enableImmersivePlayback}
+								onValueChange={(value) =>
+									setSettings({ enableImmersivePlayback: value })
+								}
+								testID='immersive-playback-switch'
+							/>
 						</View>
-						<Text
-							variant='bodySmall'
-							style={{ color: colors.onSurfaceVariant }}
-						>
-							{immersivePlaybackMode === 'auto'
-								? '进入歌词界面 3 秒后自动进入沉浸模式，可随时手动开关'
-								: immersivePlaybackMode === 'always'
-									? '每次进入歌词界面默认开启沉浸模式，可随时手动退出'
-									: '默认非沉浸模式，可在歌词与分栏页手动点击按钮开关'}
-						</Text>
+						<SlidingSegmentedControl
+							options={IMMERSIVE_MODE_OPTIONS}
+							value={immersivePlaybackMode}
+							dimmed={!enableImmersivePlayback}
+							onChange={(value) =>
+								setSettings({ immersivePlaybackMode: value })
+							}
+							testID='immersive-mode-segmented'
+						/>
 					</View>
-					<UniversalSwitch
-						value={enableImmersivePlayback}
-						onValueChange={(value) =>
-							setSettings({ enableImmersivePlayback: value })
-						}
-						testID='immersive-playback-switch'
-					/>
 				</View>
 				{Platform.OS === 'android' && (
 					<View style={styles.settingRow}>
@@ -766,27 +710,29 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 		marginTop: 16,
 	},
-	settingTextContainer: {
+	segmentedCard: {
+		marginTop: 14,
+		padding: 14,
+		borderRadius: 16,
+		borderWidth: StyleSheet.hairlineWidth,
+		gap: 14,
+	},
+	segmentedItem: {
+		gap: 10,
+	},
+	segmentedTopRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 12,
+	},
+	segmentedTextContainer: {
 		flex: 1,
-		marginRight: 16,
+		gap: 3,
 	},
-	settingTitleWithChips: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		flexWrap: 'wrap',
-		gap: 8,
-		marginBottom: 2,
-	},
-	spectrumStyleChipGroup: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 6,
-	},
-	spectrumStyleChip: {
-		paddingHorizontal: 9,
-		paddingVertical: 3,
-		borderRadius: 999,
-		borderWidth: 1,
+	cardDivider: {
+		height: StyleSheet.hairlineWidth,
+		width: '100%',
 	},
 	touchableRow: {
 		marginTop: 12,
