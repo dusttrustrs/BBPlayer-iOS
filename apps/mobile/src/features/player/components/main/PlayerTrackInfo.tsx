@@ -1,5 +1,5 @@
 import { useIsPlaying, useSpectrumVisualizerEnabled } from '@bbplayer/orpheus'
-import { Computed, useValue } from '@legendapp/state/react'
+import { useValue } from '@legendapp/state/react'
 import type { ImageRef } from 'expo-image'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -8,6 +8,7 @@ import {
 	type RefObject,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useState,
 } from 'react'
 import type { ColorSchemeName } from 'react-native'
@@ -41,6 +42,7 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import {
 	SQUIRCLE_CORNER_SMOOTHING,
@@ -98,10 +100,15 @@ export function TrackInfo({
 	const isDark: boolean = colorScheme === 'dark'
 
 	const currentTrack = useCurrentTrack()
+	const orpheusTrack = usePlayerStore((state) => state.orpheusTrack)
 	const isPlaying = useIsPlaying()
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const [isTitleExpanded, setIsTitleExpanded] = useState(false)
 	const [thumbUpBurstSignal, setThumbUpBurstSignal] = useState(0)
+	const [failedCoverStage, setFailedCoverStage] = useState<{
+		uri: string
+		stage: 1 | 2
+	} | null>(null)
 	const activeSkin = useActiveSkin()
 	const effectiveThumbUpBurstSignal =
 		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
@@ -173,11 +180,37 @@ export function TrackInfo({
 			? currentTrack?.title.charAt(0).toUpperCase()
 			: undefined)
 
-	const coverUri = resolveBilibiliImageUrl(
-		currentTrack
-			? resolveTrackCover(currentTrack.uniqueKey, currentTrack.coverUrl)
-			: null,
+	const rawCoverCandidate = currentTrack
+		? (resolveTrackCover(
+				currentTrack.uniqueKey,
+				currentTrack.coverUrl ??
+					(orpheusTrack?.id === currentTrack.uniqueKey
+						? orpheusTrack.artwork
+						: null),
+			) ?? null)
+		: null
+	const resizedCoverUri = resolveBilibiliImageUrl(rawCoverCandidate) ?? null
+	const fallbackRawCoverUri =
+		rawCoverCandidate && rawCoverCandidate.startsWith('http:')
+			? rawCoverCandidate.replace('http:', 'https:')
+			: rawCoverCandidate
+	const currentFailedStage =
+		resizedCoverUri && failedCoverStage?.uri === resizedCoverUri
+			? failedCoverStage.stage
+			: 0
+	const effectiveCoverUri =
+		currentFailedStage === 0
+			? resizedCoverUri
+			: currentFailedStage === 1 &&
+				  fallbackRawCoverUri &&
+				  fallbackRawCoverUri !== resizedCoverUri
+				? fallbackRawCoverUri
+				: null
+	const coverImageSource = useMemo(
+		() => (effectiveCoverUri ? { uri: effectiveCoverUri } : null),
+		[effectiveCoverUri],
 	)
+	const coverRenderKey = `${currentTrack?.uniqueKey ?? 'none'}::${effectiveCoverUri ?? 'fallback'}`
 
 	const onThumbUpPress = () => {
 		if (isThumbUpPending || !isBilibiliVideo || !currentTrack) return
@@ -242,6 +275,27 @@ export function TrackInfo({
 				)
 			: Math.floor(Math.min(screenWidth - 120, portraitAvailCoverHeight - 24))
 
+	const podcast = isPodcast
+	const baseSize = podcast ? coverSizeRect : coverSizeCircle
+	const coverSize = coverMaxSize ? coverMaxSize : baseSize
+	const coverBorderRadius =
+		podcast && !forceCircle ? coverSize * SQUIRCLE_RADIUS_RATIO : coverSize / 2
+	const showSpectrum =
+		!hideSpectrum && (!podcast || forceCircle) && enableSpectrumVisualizer
+	const showChristmasCoverHalo =
+		!hideSpectrum &&
+		(!podcast || forceCircle) &&
+		!enableSpectrumVisualizer &&
+		isPlayerChristmasTheme
+	const hasCoverHalo = showSpectrum || showChristmasCoverHalo
+	const portraitSlotHeight = isLargeTabletPortrait
+		? hasCoverHalo
+			? Math.max(coverSize + 104, coverSizeRect + 44)
+			: coverSizeRect + 36
+		: hasCoverHalo
+			? Math.max(coverSize + 96, coverSizeRect + 48)
+			: coverSizeRect + 48
+
 	return (
 		<View
 			style={[
@@ -254,177 +308,161 @@ export function TrackInfo({
 			]}
 		>
 			{part !== 'info' && (
-				<Computed>
-					{() => {
-						const podcast =
-							playbackContextStore$.context.mode.get() === 'podcast'
-						const baseSize = podcast ? coverSizeRect : coverSizeCircle
-						const coverSize = coverMaxSize ? coverMaxSize : baseSize
-						const coverBorderRadius =
-							podcast && !forceCircle
-								? coverSize * SQUIRCLE_RADIUS_RATIO
-								: coverSize / 2
-						const showSpectrum =
-							!hideSpectrum &&
-							(!podcast || forceCircle) &&
-							enableSpectrumVisualizer
-						const showChristmasCoverHalo =
-							!hideSpectrum &&
-							(!podcast || forceCircle) &&
-							!enableSpectrumVisualizer &&
-							isPlayerChristmasTheme
-						const hasCoverHalo = showSpectrum || showChristmasCoverHalo
-						const portraitSlotHeight = isLargeTabletPortrait
-							? hasCoverHalo
-								? Math.max(coverSize + 104, coverSizeRect + 44)
-								: coverSizeRect + 36
-							: hasCoverHalo
-								? Math.max(coverSize + 96, coverSizeRect + 48)
-								: coverSizeRect + 48
-						return (
-							<Pressable
-								style={[
-									styles.coverContainer,
-									{ height: portraitSlotHeight, overflow: 'visible' },
-									coverMaxSize
-										? {
-												width: coverMaxSize,
-												height: coverMaxSize,
-												paddingHorizontal: 0,
-												justifyContent: 'center',
-												alignItems: 'center',
-												overflow: 'visible',
-											}
-										: null,
-								]}
+				<Pressable
+					style={[
+						styles.coverContainer,
+						{ height: portraitSlotHeight, overflow: 'visible' },
+						coverMaxSize
+							? {
+									width: coverMaxSize,
+									height: coverMaxSize,
+									paddingHorizontal: 0,
+									justifyContent: 'center',
+									alignItems: 'center',
+									overflow: 'visible',
+								}
+							: null,
+					]}
+					onPress={onPressCover}
+				>
+					{hasCoverHalo && (
+						<View
+							pointerEvents='none'
+							style={[
+								StyleSheet.absoluteFill,
+								{
+									alignItems: 'center',
+									justifyContent: 'center',
+									overflow: 'visible',
+									zIndex: 0,
+									opacity: coverHidden ? 0 : 1,
+								},
+							]}
+						>
+							{showSpectrum ? (
+								spectrumStyle === 'wave' ? (
+									<HarmonicWaveVisualizer
+										isPlaying={isPlaying && !suspendVisuals}
+										size={coverSize}
+										color={colors.primary}
+										secondaryColor={colors.tertiary}
+										verticalVisibleSpan={spectrumVisibleHeight}
+										maxBarHeight={spectrumMaxBarHeight}
+										christmasTheme={isPlayerChristmasTheme}
+									/>
+								) : (
+									<SpectrumVisualizer
+										isPlaying={isPlaying && !suspendVisuals}
+										size={coverSize}
+										color={colors.primary}
+										verticalVisibleSpan={spectrumVisibleHeight}
+										maxBarHeight={spectrumMaxBarHeight}
+										christmasTheme={isPlayerChristmasTheme}
+									/>
+								)
+							) : (
+								<ChristmasCoverHalo
+									isPlaying={isPlaying && !suspendVisuals}
+									size={coverSize}
+									verticalVisibleSpan={spectrumVisibleHeight}
+									maxBarHeight={spectrumMaxBarHeight}
+								/>
+							)}
+						</View>
+					)}
+					<Animated.View
+						style={[
+							{ width: coverSize, height: coverSize, zIndex: 1 },
+							coverAnimatedStyle,
+						]}
+					>
+						<View
+							ref={coverAnchorRef}
+							collapsable={false}
+							style={{
+								width: coverSize,
+								height: coverSize,
+								opacity: coverHidden ? 0 : 1,
+							}}
+						>
+							<TouchableOpacity
+								activeOpacity={0.8}
 								onPress={onPressCover}
+								onLongPress={onLongPressCover}
+								delayLongPress={360}
+								accessibilityRole='button'
+								accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
+								style={{ width: coverSize, height: coverSize }}
+								testID='player-cover'
 							>
-								{hasCoverHalo && (
-									<View
-										pointerEvents='none'
-										style={[
-											StyleSheet.absoluteFill,
-											{
-												alignItems: 'center',
-												justifyContent: 'center',
-												overflow: 'visible',
-												zIndex: 0,
-												opacity: coverHidden ? 0 : 1,
-											},
-										]}
-									>
-										{showSpectrum ? (
-											spectrumStyle === 'wave' ? (
-												<HarmonicWaveVisualizer
-													isPlaying={isPlaying && !suspendVisuals}
-													size={coverSize}
-													color={colors.primary}
-													secondaryColor={colors.tertiary}
-													verticalVisibleSpan={spectrumVisibleHeight}
-													maxBarHeight={spectrumMaxBarHeight}
-													christmasTheme={isPlayerChristmasTheme}
-												/>
-											) : (
-												<SpectrumVisualizer
-													isPlaying={isPlaying && !suspendVisuals}
-													size={coverSize}
-													color={colors.primary}
-													verticalVisibleSpan={spectrumVisibleHeight}
-													maxBarHeight={spectrumMaxBarHeight}
-													christmasTheme={isPlayerChristmasTheme}
-												/>
-											)
-										) : (
-											<ChristmasCoverHalo
-												isPlaying={isPlaying && !suspendVisuals}
-												size={coverSize}
-												verticalVisibleSpan={spectrumVisibleHeight}
-												maxBarHeight={spectrumMaxBarHeight}
-											/>
-										)}
-									</View>
-								)}
 								<Animated.View
 									style={[
-										{ width: coverSize, height: coverSize, zIndex: 1 },
-										coverAnimatedStyle,
+										{ width: coverSize, height: coverSize },
+										animatedRotateStyle,
 									]}
 								>
-									<View
-										ref={coverAnchorRef}
-										collapsable={false}
+									<SquircleView
 										style={{
 											width: coverSize,
 											height: coverSize,
-											opacity: coverHidden ? 0 : 1,
+											borderRadius: coverBorderRadius,
+											overflow: 'hidden',
 										}}
+										cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
 									>
-										<TouchableOpacity
-											activeOpacity={0.8}
-											onPress={onPressCover}
-											onLongPress={onLongPressCover}
-											delayLongPress={360}
-											accessibilityRole='button'
-											accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
-											style={{ width: coverSize, height: coverSize }}
-											testID='player-cover'
-										>
-											<Animated.View
+										{!coverImageSource && !coverRef ? (
+											<LinearGradient
+												colors={[color1, color2]}
 												style={[
-													{ width: coverSize, height: coverSize },
-													animatedRotateStyle,
+													styles.coverGradient,
+													{ borderRadius: coverBorderRadius },
 												]}
+												start={{ x: 0, y: 0 }}
+												end={{ x: 1, y: 1 }}
 											>
-												<SquircleView
-													style={{
-														width: coverSize,
-														height: coverSize,
-														borderRadius: coverBorderRadius,
-														overflow: 'hidden',
-													}}
-													cornerSmoothing={SQUIRCLE_CORNER_SMOOTHING}
+												<Text
+													style={[
+														styles.coverPlaceholderText,
+														{ fontSize: coverSize * 0.45 },
+													]}
 												>
-													{!coverUri && !coverRef ? (
-														<LinearGradient
-															colors={[color1, color2]}
-															style={[
-																styles.coverGradient,
-																{ borderRadius: coverBorderRadius },
-															]}
-															start={{ x: 0, y: 0 }}
-															end={{ x: 1, y: 1 }}
-														>
-															<Text
-																style={[
-																	styles.coverPlaceholderText,
-																	{ fontSize: coverSize * 0.45 },
-																]}
-															>
-																{firstChar}
-															</Text>
-														</LinearGradient>
-													) : (
-														<Image
-															source={coverUri ? { uri: coverUri } : coverRef}
-															style={{
-																width: coverSize,
-																height: coverSize,
-																borderRadius: coverBorderRadius,
-															}}
-															contentFit='cover'
-															cachePolicy='memory-disk'
-															transition={0}
-														/>
-													)}
-												</SquircleView>
-											</Animated.View>
-										</TouchableOpacity>
-									</View>
+													{firstChar}
+												</Text>
+											</LinearGradient>
+										) : (
+											<Image
+												key={coverRenderKey}
+												recyclingKey={coverRenderKey}
+												source={coverRef ?? coverImageSource ?? undefined}
+												style={{
+													width: coverSize,
+													height: coverSize,
+													borderRadius: coverBorderRadius,
+												}}
+												contentFit='cover'
+												cachePolicy='memory-disk'
+												priority='high'
+												transition={0}
+												onError={() => {
+													if (!resizedCoverUri) return
+													setFailedCoverStage((prev) => {
+														if (
+															prev?.uri === resizedCoverUri &&
+															prev.stage === 1
+														) {
+															return { uri: resizedCoverUri, stage: 2 }
+														}
+														return { uri: resizedCoverUri, stage: 1 }
+													})
+												}}
+											/>
+										)}
+									</SquircleView>
 								</Animated.View>
-							</Pressable>
-						)
-					}}
-				</Computed>
+							</TouchableOpacity>
+						</View>
+					</Animated.View>
+				</Pressable>
 			)}
 
 			{part !== 'cover' && (

@@ -27,7 +27,6 @@ import Svg, {
 	Circle,
 	Defs,
 	LinearGradient as SvgLinearGradient,
-	Path,
 	RadialGradient,
 	Stop,
 } from 'react-native-svg'
@@ -559,13 +558,6 @@ export function MainPlaybackControls({
 							fill='none'
 							stroke='url(#playGoldRing)'
 							strokeWidth={1.6}
-						/>
-						<Path
-							d='M 10.2 9.9 A 8.6 8.6 0 0 1 21.8 9.9'
-							fill='none'
-							stroke='rgba(255, 252, 244, 0.48)'
-							strokeWidth={0.75}
-							strokeLinecap='round'
 						/>
 					</Svg>
 				)}

@@ -23,7 +23,7 @@ interface PlayerState {
 	playbackState: PlaybackState
 
 	initialize: () => void
-	sync: () => Promise<void>
+	sync: (expectedTrackId?: string) => Promise<void>
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -37,8 +37,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 		initialized = true
 		void get().sync()
 
-		Orpheus.addListener('onTrackStarted', async () => {
-			await get().sync()
+		Orpheus.addListener('onTrackStarted', async (event) => {
+			await get().sync(event?.trackId)
 		})
 		Orpheus.addListener('onQueueChanged', async () => {
 			await get().sync()
@@ -48,7 +48,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 		})
 	},
 
-	sync: async () => {
+	sync: async (expectedTrackId?: string) => {
 		const revision = ++syncRevision
 		try {
 			const [currentTrack, currentIndex] = await Promise.all([
@@ -57,6 +57,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 			])
 
 			if (revision !== syncRevision) return
+			if (
+				expectedTrackId &&
+				currentTrack?.id !== expectedTrackId &&
+				revision === syncRevision
+			) {
+				setTimeout(() => {
+					if (revision === syncRevision) {
+						void get().sync()
+					}
+				}, 60)
+			}
 			const currentInternalTrackId = get().internalTrack?.uniqueKey
 			const newTrackId = currentTrack?.id
 

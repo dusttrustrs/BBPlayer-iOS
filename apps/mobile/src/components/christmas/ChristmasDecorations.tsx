@@ -280,7 +280,7 @@ export const LiquidGlassChristmasLights = memo(
 				}
 			}
 
-			// Music-reactive mode with 4 fancy auto-cycling light patterns
+			// Beat-driven rhythmic lighting engine (no marquee chase)
 			let rafId = 0
 			let lastTickMs = 0
 			let prevMs = 0
@@ -290,14 +290,16 @@ export const LiquidGlassChristmasLights = memo(
 			let pattern = 0
 			let patternElapsedMs = 0
 			let beatCount = 0
-			let beatParity = 0
-			let lastBeatMs = 0
+			let lastKickMs = 0
+			let lastSnareMs = 0
+			let prevBass = 0
+			let prevMid = 0
 			let bassAvg = 0.2
-			let beatPulse = 0
-			let chasePos = 0
-			let wavePhase = 0
+			let midAvg = 0.2
+			let kickPulse = 0
+			let snarePulse = 0
 			const smoothed: [number, number, number, number] = [0, 0, 0, 0]
-			const out: [number, number, number, number] = [0.35, 0.35, 0.35, 0.35]
+			const out: [number, number, number, number] = [0.24, 0.24, 0.24, 0.24]
 
 			const tick = (nowMs: number) => {
 				if (lastTickMs > 0 && nowMs - lastTickMs < 36) {
@@ -318,7 +320,7 @@ export const LiquidGlassChristmasLights = memo(
 					Orpheus.updateSpectrumData(raw)
 					liveBands = extractFourBands(raw)
 				} catch {
-					// Fallback smoothly to synthetic envelope below
+					// Fallback smoothly to synthetic beat envelope below
 				}
 
 				const liveEnergy =
@@ -333,22 +335,31 @@ export const LiquidGlassChristmasLights = memo(
 					synthRatio = 0
 				}
 
-				// Gentle synthetic envelope when AVPlayer stream has no active audio tap
-				const sBeat = Math.pow(
-					0.5 + 0.5 * Math.sin(synthClock * Math.PI * 2 * 2),
-					3,
-				)
+				// Sharp drum-beat synthetic envelope when AVPlayer stream has no active audio tap
+				const bpm = 120
+				const beatPeriod = 60 / bpm
+				const beatPos = (synthClock / beatPeriod) % 4
+				const beatFrac = beatPos - Math.floor(beatPos)
+				const beatSlot = Math.floor(beatPos)
+				const isKickSlot = beatSlot === 0 || beatSlot === 2
+				const sKick = isKickSlot
+					? Math.exp(-beatFrac * 9.5)
+					: Math.exp(-beatFrac * 12) * 0.35
+				const sSnare = !isKickSlot
+					? Math.exp(-beatFrac * 8.5)
+					: 0.08 * Math.exp(-((beatFrac + 0.5) % 1) * 10)
+				const sHat = Math.exp(-(((beatPos * 2) % 1) * 12)) * 0.55
 				const sBands: [number, number, number, number] = [
-					0.28 + 0.58 * sBeat,
-					0.24 + 0.48 * (0.5 + 0.5 * Math.sin(synthClock * 4.2 + 0.8)),
-					0.22 + 0.44 * (0.5 + 0.5 * Math.sin(synthClock * 6.5 + 2.1)),
-					0.2 + 0.4 * (0.5 + 0.5 * Math.sin(synthClock * 9.1 + 3.4)),
+					0.16 + 0.82 * sKick,
+					0.16 + 0.62 * sKick + 0.2 * sSnare,
+					0.16 + 0.72 * sSnare + 0.14 * sHat,
+					0.16 + 0.6 * sSnare + 0.26 * sHat,
 				]
 
 				for (let i = 0; i < 4; i++) {
 					const target =
 						liveBands[i] * (1 - synthRatio) + sBands[i] * synthRatio
-					const coeff = target > smoothed[i] ? 0.55 : 0.22
+					const coeff = target > smoothed[i] ? 0.68 : 0.24
 					smoothed[i] = smoothed[i] + (target - smoothed[i]) * coeff
 				}
 
@@ -357,74 +368,84 @@ export const LiquidGlassChristmasLights = memo(
 				const highMid = smoothed[2]
 				const treble = smoothed[3]
 				const energy = (bass + lowMid + highMid + treble) * 0.25
+
+				const bassFlux = Math.max(0, bass - prevBass)
+				const midFlux = Math.max(0, highMid - prevMid)
+				prevBass = bass
+				prevMid = highMid
 				bassAvg = bassAvg * 0.94 + bass * 0.06
+				midAvg = midAvg * 0.93 + highMid * 0.07
 
-				const hitLiveBeat =
+				const hitLiveKick =
 					synthRatio < 0.5 &&
-					bass > Math.max(0.24, bassAvg * 1.26 + 0.05) &&
-					nowMs - lastBeatMs >= 240
-				const hitSynthBeat = synthRatio >= 0.5 && nowMs - lastBeatMs >= 500
+					(bassFlux > 0.07 || bass > Math.max(0.24, bassAvg * 1.24 + 0.05)) &&
+					nowMs - lastKickMs >= 170
+				const hitSynthKick =
+					synthRatio >= 0.5 &&
+					isKickSlot &&
+					beatFrac < 0.14 &&
+					nowMs - lastKickMs >= 260
 
-				if (hitLiveBeat || hitSynthBeat) {
-					lastBeatMs = nowMs
-					beatPulse = 1
+				if (hitLiveKick || hitSynthKick) {
+					lastKickMs = nowMs
+					kickPulse =
+						Math.max(kickPulse, 0.84) + (1 - Math.max(kickPulse, 0.84)) * 0.9
 					beatCount += 1
-					beatParity = beatCount % 2
 					if (beatCount % 8 === 0) {
-						pattern = (pattern + 1) % 4
+						pattern = (pattern + 1) % 3
 						patternElapsedMs = 0
 					}
 				} else {
-					beatPulse *= Math.exp(-dtSec * 6.5)
+					kickPulse *= Math.exp(-dtSec * 9.6)
 				}
 
-				if (patternElapsedMs >= 5500) {
-					pattern = (pattern + 1) % 4
+				const hitLiveSnare =
+					synthRatio < 0.5 &&
+					(midFlux > 0.06 || highMid > Math.max(0.22, midAvg * 1.22 + 0.04)) &&
+					nowMs - lastSnareMs >= 150
+				const hitSynthSnare =
+					synthRatio >= 0.5 &&
+					!isKickSlot &&
+					beatFrac < 0.14 &&
+					nowMs - lastSnareMs >= 260
+
+				if (hitLiveSnare || hitSynthSnare) {
+					lastSnareMs = nowMs
+					snarePulse = 1
+				} else {
+					snarePulse *= Math.exp(-dtSec * 7.8)
+				}
+
+				if (patternElapsedMs >= 6500) {
+					pattern = (pattern + 1) % 3
 					patternElapsedMs = 0
 				}
 
-				chasePos =
-					(chasePos + dtSec * (3.6 + energy * 4.2 + beatPulse * 3.5)) % 4
-				wavePhase += dtSec * (2.6 + energy * 2.4)
-
 				if (pattern === 0) {
-					// 追光跑马 (Marquee Chase)
-					for (let g = 0; g < 4; g++) {
-						const rawDist = Math.abs(g - chasePos)
-						const dist = Math.min(rawDist, 4 - rawDist)
-						const comet = Math.exp(-dist * dist * 1.6)
-						out[g] = clamp01(
-							0.18 + comet * (0.62 + 0.25 * energy) + beatPulse * 0.18,
-						)
-					}
+					// 重拍全域冲击脉冲（全灯同步快起快落）
+					const mainFlash = 0.22 + kickPulse * 0.78 + bass * 0.14
+					const offSpark = snarePulse * 0.28 + treble * 0.12
+					out[0] = clamp01(mainFlash + offSpark * 0.35)
+					out[1] = clamp01(mainFlash + offSpark * 0.9)
+					out[2] = clamp01(mainFlash + offSpark * 0.35)
+					out[3] = clamp01(mainFlash + offSpark * 0.9)
 				} else if (pattern === 1) {
-					// 四频段律动 (4-Band EQ Dance)
-					out[0] = clamp01(0.18 + bass * 0.78 + beatPulse * 0.16)
-					out[1] = clamp01(0.18 + lowMid * 0.78 + beatPulse * 0.12)
-					out[2] = clamp01(0.18 + highMid * 0.78 + beatPulse * 0.12)
-					out[3] = clamp01(0.18 + treble * 0.8 + beatPulse * 0.16)
-				} else if (pattern === 2) {
-					// 节拍交替爆闪 (Beat Alternate Flash)
-					const useWarmCool = Math.floor(beatCount / 2) % 2 === 1
-					for (let g = 0; g < 4; g++) {
-						const isLit = useWarmCool
-							? beatParity === 0
-								? g < 2
-								: g >= 2
-							: beatParity === 0
-								? g % 2 === 0
-								: g % 2 === 1
-						out[g] = isLit
-							? clamp01(0.58 + beatPulse * 0.42)
-							: clamp01(0.12 + energy * 0.18)
-					}
+					// 高低频对撞分组脉冲（红金响应底鼓低频，绿蓝响应军鼓与人声高频）
+					const warm = clamp01(0.16 + kickPulse * 0.8 + bass * 0.22)
+					const cool = clamp01(
+						0.16 + snarePulse * 0.76 + highMid * 0.18 + treble * 0.14,
+					)
+					out[0] = warm
+					out[1] = warm
+					out[2] = cool
+					out[3] = cool
 				} else {
-					// 双色呼吸波浪 (Dual-Wave Cascade)
-					for (let g = 0; g < 4; g++) {
-						const w = 0.5 + 0.5 * Math.sin(wavePhase - g * (Math.PI * 0.5))
-						const sparkle = g % 2 === 1 ? treble * 0.2 : bass * 0.18
-						out[g] = clamp01(0.18 + w * (0.58 + energy * 0.26) + sparkle)
-					}
+					// 四频段瞬态电平脉动（各颜色独立跟随频段并叠加鼓点冲击）
+					const kickAccent = kickPulse * 0.24
+					out[0] = clamp01(0.16 + bass * 0.82 + kickAccent)
+					out[1] = clamp01(0.16 + lowMid * 0.8 + kickAccent * 0.85)
+					out[2] = clamp01(0.16 + highMid * 0.82 + snarePulse * 0.22)
+					out[3] = clamp01(0.16 + treble * 0.84 + snarePulse * 0.26)
 				}
 
 				g0Sv.set(out[0])
@@ -432,10 +453,15 @@ export const LiquidGlassChristmasLights = memo(
 				g2Sv.set(out[2])
 				g3Sv.set(out[3])
 				beatBloomSv.set(
-					clamp01(Math.min(0.65, beatPulse * (0.42 + bass * 0.35))),
+					clamp01(
+						Math.min(
+							0.75,
+							kickPulse * (0.48 + bass * 0.36) + snarePulse * 0.18,
+						),
+					),
 				)
-				neonGlowSv.set(clamp01(0.5 + energy * 0.28 + beatPulse * 0.32))
-				neonCoreSv.set(clamp01(0.84 + energy * 0.1 + beatPulse * 0.12))
+				neonGlowSv.set(clamp01(0.46 + energy * 0.26 + kickPulse * 0.42))
+				neonCoreSv.set(clamp01(0.82 + energy * 0.1 + kickPulse * 0.16))
 
 				rafId = requestAnimationFrame(tick)
 			}

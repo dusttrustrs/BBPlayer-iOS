@@ -431,6 +431,9 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
+	const enableChristmasSnow = useAppStore(
+		(state) => state.settings.enableChristmasSnow ?? true,
+	)
 	const rawSpeed = useAppStore(
 		(state) => state.settings.christmasSnowSpeed ?? 1,
 	)
@@ -464,7 +467,12 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 		})
 	}, [surfaceProfileSv])
 
-	if (!enableChristmasTheme || reduceMotion || isOnPlayerRoute) {
+	if (
+		!enableChristmasTheme ||
+		!enableChristmasSnow ||
+		reduceMotion ||
+		isOnPlayerRoute
+	) {
 		return null
 	}
 

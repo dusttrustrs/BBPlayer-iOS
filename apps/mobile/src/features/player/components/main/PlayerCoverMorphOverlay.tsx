@@ -136,6 +136,8 @@ export function PlayerCoverMorphOverlay({
 					</LinearGradient>
 				) : (
 					<Image
+						key={coverUri ?? fallbackTitle}
+						recyclingKey={coverUri ?? fallbackTitle}
 						source={coverRef ?? (coverUri ? { uri: coverUri } : undefined)}
 						style={styles.image}
 						contentFit='cover'
