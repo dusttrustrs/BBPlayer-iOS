@@ -1,4 +1,9 @@
-import { Orpheus, type NativeTabBarPillFrame } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	SPECTRUM_SIZE,
+	useIsPlaying,
+	type NativeTabBarPillFrame,
+} from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { useSegments } from 'expo-router'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -42,7 +47,42 @@ interface StadiumBulb {
 	x: number
 	y: number
 	colorIndex: number
-	group: 'A' | 'B'
+	groupIndex: 0 | 1 | 2 | 3
+}
+
+function clamp01(v: number): number {
+	return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function computeBandEnergy(
+	raw: Float32Array,
+	startBin: number,
+	endBin: number,
+	tiltDb: number,
+): number {
+	let sum = 0
+	let peak = 0
+	let count = 0
+	const upper = Math.min(raw.length - 1, endBin)
+	for (let i = startBin; i <= upper; i++) {
+		const sample = raw[i] ?? 0
+		sum += sample
+		if (sample > peak) peak = sample
+		count++
+	}
+	if (count === 0) return 0
+	const magnitude = peak * 0.7 + (sum / count) * 0.3
+	const db = 20 * Math.log10(magnitude + 0.0001) + tiltDb
+	return clamp01((db + 62) / 52)
+}
+
+function extractFourBands(raw: Float32Array): [number, number, number, number] {
+	return [
+		computeBandEnergy(raw, 1, 6, 0),
+		computeBandEnergy(raw, 7, 18, 0),
+		computeBandEnergy(raw, 19, 56, 4),
+		computeBandEnergy(raw, 57, 140, 9),
+	]
 }
 
 function buildStadiumBulbs(width: number, height: number): StadiumBulb[] {
@@ -86,11 +126,64 @@ function buildStadiumBulbs(width: number, height: number): StadiumBulb[] {
 			x,
 			y,
 			colorIndex: i % 4,
-			group: i % 2 === 0 ? 'A' : 'B',
+			groupIndex: (i % 4) as 0 | 1 | 2 | 3,
 		})
 	}
 	return bulbs
 }
+
+interface BulbGroupSvgProps {
+	bulbs: StadiumBulb[]
+	totalW: number
+	totalH: number
+	palette: readonly string[]
+	isDark: boolean
+}
+
+const BulbGroupSvg = memo(function BulbGroupSvg({
+	bulbs,
+	totalW,
+	totalH,
+	palette,
+	isDark,
+}: BulbGroupSvgProps) {
+	return (
+		<Svg
+			width={totalW}
+			height={totalH}
+		>
+			{bulbs.map((b) => (
+				<Circle
+					key={`${b.id}-halo`}
+					cx={b.x}
+					cy={b.y}
+					r={5.2}
+					fill={palette[b.colorIndex]}
+					opacity={isDark ? 0.34 : 0.24}
+				/>
+			))}
+			{bulbs.map((b) => (
+				<Circle
+					key={`${b.id}-core`}
+					cx={b.x}
+					cy={b.y}
+					r={2.25}
+					fill={palette[b.colorIndex]}
+				/>
+			))}
+			{bulbs.map((b) => (
+				<Circle
+					key={`${b.id}-spec`}
+					cx={b.x - 0.5}
+					cy={b.y - 0.5}
+					r={0.72}
+					fill='#FFFFFF'
+					opacity={0.92}
+				/>
+			))}
+		</Svg>
+	)
+})
 
 interface LiquidGlassChristmasLightsProps {
 	width: number
@@ -99,7 +192,8 @@ interface LiquidGlassChristmasLightsProps {
 }
 
 /**
- * 环绕整个液态玻璃底栏一周的圣诞彩色 LED 灯带 + 左上角花体发光 "Merry Christmas" 字样灯带
+ * 环绕底栏一周的圣诞彩色 LED 灯带 + 左上角花体发光 "Merry Christmas" 字样灯带
+ * 支持未播放（常亮 / 固定节奏闪灭）与播放中（音乐律动花样 / 固定节奏闪灭 / 常亮）独立控制
  */
 export const LiquidGlassChristmasLights = memo(
 	function LiquidGlassChristmasLights({
@@ -108,11 +202,36 @@ export const LiquidGlassChristmasLights = memo(
 		isDark,
 	}: LiquidGlassChristmasLightsProps) {
 		const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
+		const idleMode = useAppStore(
+			(s) => s.settings.christmasLightsIdleMode ?? 'rhythm',
+		)
+		const playingMode = useAppStore(
+			(s) => s.settings.christmasLightsPlayingMode ?? 'music',
+		)
+		const isPlaying = useIsPlaying()
 		const reduceMotion = useReducedMotion()
 		const [isForeground, setIsForeground] = useState(
 			AppState.currentState === 'active',
 		)
+
+		const activeMode = reduceMotion
+			? 'steady'
+			: isPlaying
+				? playingMode
+				: idleMode
+
+		const modeSv = useSharedValue(
+			activeMode === 'steady' ? 0 : activeMode === 'rhythm' ? 1 : 2,
+		)
 		const phaseSv = useSharedValue(0)
+		const g0Sv = useSharedValue(0.94)
+		const g1Sv = useSharedValue(0.94)
+		const g2Sv = useSharedValue(0.94)
+		const g3Sv = useSharedValue(0.94)
+		const beatBloomSv = useSharedValue(0)
+		const neonGlowSv = useSharedValue(0.85)
+		const neonCoreSv = useSharedValue(1)
+		const spectrumBufRef = useRef(new Float32Array(SPECTRUM_SIZE))
 
 		useEffect(() => {
 			const sub = AppState.addEventListener('change', (state) => {
@@ -122,55 +241,284 @@ export const LiquidGlassChristmasLights = memo(
 		}, [])
 
 		useEffect(() => {
-			if (!enabled || reduceMotion || !isForeground) {
-				cancelAnimation(phaseSv)
+			const nextModeCode =
+				activeMode === 'steady' ? 0 : activeMode === 'rhythm' ? 1 : 2
+			modeSv.set(nextModeCode)
+			cancelAnimation(phaseSv)
+
+			if (!enabled || !isForeground) {
+				beatBloomSv.set(0)
 				return
 			}
-			phaseSv.set(0)
-			phaseSv.set(
-				withRepeat(
-					withTiming(1, {
-						duration: 1500,
-						easing: Easing.linear,
-					}),
-					-1,
-					false,
-				),
-			)
-			return () => {
-				cancelAnimation(phaseSv)
+
+			if (activeMode === 'steady') {
+				g0Sv.set(withTiming(0.94, { duration: 240 }))
+				g1Sv.set(withTiming(0.94, { duration: 240 }))
+				g2Sv.set(withTiming(0.94, { duration: 240 }))
+				g3Sv.set(withTiming(0.94, { duration: 240 }))
+				beatBloomSv.set(withTiming(0, { duration: 220 }))
+				neonGlowSv.set(withTiming(0.85, { duration: 240 }))
+				neonCoreSv.set(withTiming(1, { duration: 240 }))
+				return
 			}
-		}, [enabled, isForeground, phaseSv, reduceMotion])
 
-		const groupAStyle = useAnimatedStyle(() => {
-			if (reduceMotion) return { opacity: 0.85 }
-			const wave = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
-			return { opacity: 0.22 + 0.78 * wave }
+			if (activeMode === 'rhythm') {
+				beatBloomSv.set(withTiming(0, { duration: 200 }))
+				phaseSv.set(0)
+				phaseSv.set(
+					withRepeat(
+						withTiming(1, {
+							duration: 1500,
+							easing: Easing.linear,
+						}),
+						-1,
+						false,
+					),
+				)
+				return () => {
+					cancelAnimation(phaseSv)
+				}
+			}
+
+			// Music-reactive mode with 4 fancy auto-cycling light patterns
+			let rafId = 0
+			let lastTickMs = 0
+			let prevMs = 0
+			let silentMs = 0
+			let synthRatio = 0
+			let synthClock = 0
+			let pattern = 0
+			let patternElapsedMs = 0
+			let beatCount = 0
+			let beatParity = 0
+			let lastBeatMs = 0
+			let bassAvg = 0.2
+			let beatPulse = 0
+			let chasePos = 0
+			let wavePhase = 0
+			const smoothed: [number, number, number, number] = [0, 0, 0, 0]
+			const out: [number, number, number, number] = [0.35, 0.35, 0.35, 0.35]
+
+			const tick = (nowMs: number) => {
+				if (lastTickMs > 0 && nowMs - lastTickMs < 36) {
+					rafId = requestAnimationFrame(tick)
+					return
+				}
+				const dtMs =
+					prevMs > 0 ? Math.min(100, Math.max(16, nowMs - prevMs)) : 36
+				const dtSec = dtMs / 1000
+				prevMs = nowMs
+				lastTickMs = nowMs
+				synthClock += dtSec
+				patternElapsedMs += dtMs
+
+				const raw = spectrumBufRef.current
+				let liveBands: [number, number, number, number] = [0, 0, 0, 0]
+				try {
+					Orpheus.updateSpectrumData(raw)
+					liveBands = extractFourBands(raw)
+				} catch {
+					// Fallback smoothly to synthetic envelope below
+				}
+
+				const liveEnergy =
+					(liveBands[0] + liveBands[1] + liveBands[2] + liveBands[3]) * 0.25
+				if (liveEnergy < 0.04) {
+					silentMs += dtMs
+					if (silentMs > 450) {
+						synthRatio = Math.min(1, synthRatio + dtMs / 400)
+					}
+				} else {
+					silentMs = 0
+					synthRatio = 0
+				}
+
+				// Gentle synthetic envelope when AVPlayer stream has no active audio tap
+				const sBeat = Math.pow(
+					0.5 + 0.5 * Math.sin(synthClock * Math.PI * 2 * 2),
+					3,
+				)
+				const sBands: [number, number, number, number] = [
+					0.28 + 0.58 * sBeat,
+					0.24 + 0.48 * (0.5 + 0.5 * Math.sin(synthClock * 4.2 + 0.8)),
+					0.22 + 0.44 * (0.5 + 0.5 * Math.sin(synthClock * 6.5 + 2.1)),
+					0.2 + 0.4 * (0.5 + 0.5 * Math.sin(synthClock * 9.1 + 3.4)),
+				]
+
+				for (let i = 0; i < 4; i++) {
+					const target =
+						liveBands[i] * (1 - synthRatio) + sBands[i] * synthRatio
+					const coeff = target > smoothed[i] ? 0.55 : 0.22
+					smoothed[i] = smoothed[i] + (target - smoothed[i]) * coeff
+				}
+
+				const bass = smoothed[0]
+				const lowMid = smoothed[1]
+				const highMid = smoothed[2]
+				const treble = smoothed[3]
+				const energy = (bass + lowMid + highMid + treble) * 0.25
+				bassAvg = bassAvg * 0.94 + bass * 0.06
+
+				const hitLiveBeat =
+					synthRatio < 0.5 &&
+					bass > Math.max(0.24, bassAvg * 1.26 + 0.05) &&
+					nowMs - lastBeatMs >= 240
+				const hitSynthBeat = synthRatio >= 0.5 && nowMs - lastBeatMs >= 500
+
+				if (hitLiveBeat || hitSynthBeat) {
+					lastBeatMs = nowMs
+					beatPulse = 1
+					beatCount += 1
+					beatParity = beatCount % 2
+					if (beatCount % 8 === 0) {
+						pattern = (pattern + 1) % 4
+						patternElapsedMs = 0
+					}
+				} else {
+					beatPulse *= Math.exp(-dtSec * 6.5)
+				}
+
+				if (patternElapsedMs >= 5500) {
+					pattern = (pattern + 1) % 4
+					patternElapsedMs = 0
+				}
+
+				chasePos =
+					(chasePos + dtSec * (3.6 + energy * 4.2 + beatPulse * 3.5)) % 4
+				wavePhase += dtSec * (2.6 + energy * 2.4)
+
+				if (pattern === 0) {
+					// 追光跑马 (Marquee Chase)
+					for (let g = 0; g < 4; g++) {
+						const rawDist = Math.abs(g - chasePos)
+						const dist = Math.min(rawDist, 4 - rawDist)
+						const comet = Math.exp(-dist * dist * 1.6)
+						out[g] = clamp01(
+							0.18 + comet * (0.62 + 0.25 * energy) + beatPulse * 0.18,
+						)
+					}
+				} else if (pattern === 1) {
+					// 四频段律动 (4-Band EQ Dance)
+					out[0] = clamp01(0.18 + bass * 0.78 + beatPulse * 0.16)
+					out[1] = clamp01(0.18 + lowMid * 0.78 + beatPulse * 0.12)
+					out[2] = clamp01(0.18 + highMid * 0.78 + beatPulse * 0.12)
+					out[3] = clamp01(0.18 + treble * 0.8 + beatPulse * 0.16)
+				} else if (pattern === 2) {
+					// 节拍交替爆闪 (Beat Alternate Flash)
+					const useWarmCool = Math.floor(beatCount / 2) % 2 === 1
+					for (let g = 0; g < 4; g++) {
+						const isLit = useWarmCool
+							? beatParity === 0
+								? g < 2
+								: g >= 2
+							: beatParity === 0
+								? g % 2 === 0
+								: g % 2 === 1
+						out[g] = isLit
+							? clamp01(0.58 + beatPulse * 0.42)
+							: clamp01(0.12 + energy * 0.18)
+					}
+				} else {
+					// 双色呼吸波浪 (Dual-Wave Cascade)
+					for (let g = 0; g < 4; g++) {
+						const w = 0.5 + 0.5 * Math.sin(wavePhase - g * (Math.PI * 0.5))
+						const sparkle = g % 2 === 1 ? treble * 0.2 : bass * 0.18
+						out[g] = clamp01(0.18 + w * (0.58 + energy * 0.26) + sparkle)
+					}
+				}
+
+				g0Sv.set(out[0])
+				g1Sv.set(out[1])
+				g2Sv.set(out[2])
+				g3Sv.set(out[3])
+				beatBloomSv.set(
+					clamp01(Math.min(0.65, beatPulse * (0.42 + bass * 0.35))),
+				)
+				neonGlowSv.set(clamp01(0.5 + energy * 0.28 + beatPulse * 0.32))
+				neonCoreSv.set(clamp01(0.84 + energy * 0.1 + beatPulse * 0.12))
+
+				rafId = requestAnimationFrame(tick)
+			}
+
+			rafId = requestAnimationFrame(tick)
+			return () => {
+				cancelAnimationFrame(rafId)
+			}
+		}, [
+			activeMode,
+			beatBloomSv,
+			enabled,
+			g0Sv,
+			g1Sv,
+			g2Sv,
+			g3Sv,
+			isForeground,
+			modeSv,
+			neonCoreSv,
+			neonGlowSv,
+			phaseSv,
+		])
+
+		const group0Style = useAnimatedStyle(() => {
+			if (modeSv.value === 1) {
+				const wave = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.22 + 0.78 * wave }
+			}
+			return { opacity: g0Sv.value }
 		})
 
-		const groupBStyle = useAnimatedStyle(() => {
-			if (reduceMotion) return { opacity: 0.85 }
-			const wave = 0.5 - 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
-			return { opacity: 0.22 + 0.78 * wave }
+		const group1Style = useAnimatedStyle(() => {
+			if (modeSv.value === 1) {
+				const wave = 0.5 - 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.22 + 0.78 * wave }
+			}
+			return { opacity: g1Sv.value }
 		})
+
+		const group2Style = useAnimatedStyle(() => {
+			if (modeSv.value === 1) {
+				const wave = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.22 + 0.78 * wave }
+			}
+			return { opacity: g2Sv.value }
+		})
+
+		const group3Style = useAnimatedStyle(() => {
+			if (modeSv.value === 1) {
+				const wave = 0.5 - 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.22 + 0.78 * wave }
+			}
+			return { opacity: g3Sv.value }
+		})
+
+		const beatBloomStyle = useAnimatedStyle(() => ({
+			opacity: modeSv.value === 2 ? beatBloomSv.value : 0,
+		}))
 
 		const neonGlowStyle = useAnimatedStyle(() => {
-			if (reduceMotion) return { opacity: 0.9 }
-			const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
-			return { opacity: 0.62 + 0.38 * pulse }
+			if (modeSv.value === 1) {
+				const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.62 + 0.38 * pulse }
+			}
+			return { opacity: neonGlowSv.value }
 		})
 
 		const neonCoreStyle = useAnimatedStyle(() => {
-			if (reduceMotion) return { opacity: 1 }
-			const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
-			return { opacity: 0.86 + 0.14 * pulse }
+			if (modeSv.value === 1) {
+				const pulse = 0.5 + 0.5 * Math.sin(phaseSv.value * Math.PI * 2)
+				return { opacity: 0.86 + 0.14 * pulse }
+			}
+			return { opacity: neonCoreSv.value }
 		})
 
-		const { bulbsA, bulbsB } = useMemo(() => {
+		const { allBulbs, g0, g1, g2, g3 } = useMemo(() => {
 			const all = buildStadiumBulbs(width, height)
 			return {
-				bulbsA: all.filter((b) => b.group === 'A'),
-				bulbsB: all.filter((b) => b.group === 'B'),
+				allBulbs: all,
+				g0: all.filter((b) => b.groupIndex === 0),
+				g1: all.filter((b) => b.groupIndex === 1),
+				g2: all.filter((b) => b.groupIndex === 2),
+				g3: all.filter((b) => b.groupIndex === 3),
 			}
 		}, [width, height])
 
@@ -210,77 +558,58 @@ export const LiquidGlassChristmasLights = memo(
 						strokeWidth={1.35}
 					/>
 				</Svg>
-				<Animated.View style={[StyleSheet.absoluteFill, groupAStyle]}>
+				<Animated.View style={[StyleSheet.absoluteFill, beatBloomStyle]}>
 					<Svg
 						width={totalW}
 						height={totalH}
 					>
-						{bulbsA.map((b) => (
+						{allBulbs.map((b) => (
 							<Circle
-								key={`${b.id}-halo`}
+								key={`${b.id}-bloom`}
 								cx={b.x}
 								cy={b.y}
-								r={5.2}
+								r={7.6}
 								fill={palette[b.colorIndex]}
-								opacity={isDark ? 0.34 : 0.24}
-							/>
-						))}
-						{bulbsA.map((b) => (
-							<Circle
-								key={`${b.id}-core`}
-								cx={b.x}
-								cy={b.y}
-								r={2.25}
-								fill={palette[b.colorIndex]}
-							/>
-						))}
-						{bulbsA.map((b) => (
-							<Circle
-								key={`${b.id}-spec`}
-								cx={b.x - 0.5}
-								cy={b.y - 0.5}
-								r={0.72}
-								fill='#FFFFFF'
-								opacity={0.92}
+								opacity={isDark ? 0.42 : 0.3}
 							/>
 						))}
 					</Svg>
 				</Animated.View>
-				<Animated.View style={[StyleSheet.absoluteFill, groupBStyle]}>
-					<Svg
-						width={totalW}
-						height={totalH}
-					>
-						{bulbsB.map((b) => (
-							<Circle
-								key={`${b.id}-halo`}
-								cx={b.x}
-								cy={b.y}
-								r={5.2}
-								fill={palette[b.colorIndex]}
-								opacity={isDark ? 0.34 : 0.24}
-							/>
-						))}
-						{bulbsB.map((b) => (
-							<Circle
-								key={`${b.id}-core`}
-								cx={b.x}
-								cy={b.y}
-								r={2.25}
-								fill={palette[b.colorIndex]}
-							/>
-						))}
-						{bulbsB.map((b) => (
-							<Circle
-								key={`${b.id}-spec`}
-								cx={b.x - 0.5}
-								cy={b.y - 0.5}
-								r={0.72}
-								fill='#FFFFFF'
-								opacity={0.92}
-							/>
-						))}
-					</Svg>
+				<Animated.View style={[StyleSheet.absoluteFill, group0Style]}>
+					<BulbGroupSvg
+						bulbs={g0}
+						totalW={totalW}
+						totalH={totalH}
+						palette={palette}
+						isDark={isDark}
+					/>
+				</Animated.View>
+				<Animated.View style={[StyleSheet.absoluteFill, group1Style]}>
+					<BulbGroupSvg
+						bulbs={g1}
+						totalW={totalW}
+						totalH={totalH}
+						palette={palette}
+						isDark={isDark}
+					/>
+				</Animated.View>
+				<Animated.View style={[StyleSheet.absoluteFill, group2Style]}>
+					<BulbGroupSvg
+						bulbs={g2}
+						totalW={totalW}
+						totalH={totalH}
+						palette={palette}
+						isDark={isDark}
+					/>
+				</Animated.View>
+				<Animated.View style={[StyleSheet.absoluteFill, group3Style]}>
+					<BulbGroupSvg
+						bulbs={g3}
+						totalW={totalW}
+						totalH={totalH}
+						palette={palette}
+						isDark={isDark}
+					/>
 				</Animated.View>
 
 				{/* 蓝圈处：花体英文 "Merry Christmas" 发光字样灯带 */}

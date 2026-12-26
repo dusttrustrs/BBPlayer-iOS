@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import {
 	AppState,
 	StyleSheet,
@@ -38,6 +38,7 @@ interface SnowflakeSpec {
 	durationMs: number
 	swayAmp: number
 	swayFreq: number
+	swayPhase: number
 	phase: number
 	opacity: number
 	isCrystal: boolean
@@ -45,8 +46,8 @@ interface SnowflakeSpec {
 	rotSpeed: number
 }
 
-const FLAKE_COUNT = 34
-const CRYSTAL_COUNT = 10
+const FLAKE_COUNT = 44
+const CRYSTAL_COUNT = 12
 
 function sampleSurfaceHeight(profile: number[], u: number): number {
 	'worklet'
@@ -60,6 +61,25 @@ function sampleSurfaceHeight(profile: number[], u: number): number {
 	return (profile[i0] ?? 0) * (1 - frac) + (profile[i1] ?? 0) * frac
 }
 
+function computeFlakeCenterX(
+	xRatio: number,
+	cycleCount: number,
+	t: number,
+	swayFreq: number,
+	swayPhase: number,
+	swayAmp: number,
+	screenWidth: number,
+): number {
+	'worklet'
+	const uBase = (xRatio - 0.02) / 0.96
+	const shifted = uBase + cycleCount * 0.6180339887
+	const xRatioCycle = 0.02 + (shifted - Math.floor(shifted)) * 0.96
+	const sway =
+		Math.sin((t * swayFreq + swayPhase + cycleCount * 0.37) * Math.PI * 2) *
+		swayAmp
+	return xRatioCycle * screenWidth + sway
+}
+
 function seededRand(seed: number): () => number {
 	let s = seed >>> 0
 	return () => {
@@ -70,16 +90,28 @@ function seededRand(seed: number): () => number {
 
 function buildSnowflakes(): SnowflakeSpec[] {
 	const rand = seededRand(20261225)
+	const xPositions = Array.from(
+		{ length: FLAKE_COUNT },
+		(_, i) => 0.02 + ((i + 0.15 + rand() * 0.7) / FLAKE_COUNT) * 0.96,
+	)
+	for (let i = xPositions.length - 1; i > 0; i--) {
+		const j = Math.floor(rand() * (i + 1))
+		const temp = xPositions[i]
+		xPositions[i] = xPositions[j]
+		xPositions[j] = temp
+	}
+
 	const list: SnowflakeSpec[] = []
 	for (let i = 0; i < FLAKE_COUNT; i++) {
 		const isCrystal = i < CRYSTAL_COUNT
 		list.push({
 			id: i,
-			xRatio: 0.03 + rand() * 0.94,
+			xRatio: xPositions[i] ?? 0.5,
 			size: isCrystal ? 10.5 + rand() * 4.5 : 2.6 + rand() * 2.8,
 			durationMs: isCrystal ? 12200 + rand() * 7800 : 9400 + rand() * 9800,
 			swayAmp: isCrystal ? 16 + rand() * 14 : 10 + rand() * 14,
 			swayFreq: 1.5 + rand() * 2.1,
+			swayPhase: rand(),
 			phase: rand(),
 			opacity: isCrystal ? 0.56 + rand() * 0.34 : 0.28 + rand() * 0.44,
 			isCrystal,
@@ -105,6 +137,7 @@ interface SnowFlakeItemProps {
 	screenHeight: number
 	isDark: boolean
 	active: boolean
+	speedMultiplier: number
 	barRectSv: SharedValue<SnowBarRect>
 	surfaceProfileSv: SharedValue<number[]>
 }
@@ -115,43 +148,68 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 	screenHeight,
 	isDark,
 	active,
+	speedMultiplier,
 	barRectSv,
 	surfaceProfileSv,
 }: SnowFlakeItemProps) {
 	const progress: SharedValue<number> = useSharedValue(spec.phase)
 	const prevTSv = useSharedValue(spec.phase)
+	const cycleCountSv = useSharedValue(0)
 	const depositedInCycleSv = useSharedValue(false)
 	const skipCycleSv = useSharedValue(false)
+	const hasStartedSv = useSharedValue(false)
 
-	const left = useMemo(
-		() => Math.round(spec.xRatio * screenWidth - spec.size / 2),
-		[screenWidth, spec.size, spec.xRatio],
+	const effectiveDurationMs = Math.max(
+		2000,
+		Math.round(spec.durationMs / speedMultiplier),
 	)
 
 	useEffect(() => {
 		if (!active) {
 			cancelAnimation(progress)
+			hasStartedSv.set(false)
 			return
 		}
-		const initialY = -28 + spec.phase * (screenHeight + 48)
-		const initialBottom = initialY + spec.size * 0.78
-		const rect = barRectSv.get()
-		const startsBelow = rect.active && initialBottom > rect.top + 4
 
-		depositedInCycleSv.set(false)
-		skipCycleSv.set(startsBelow)
-		prevTSv.set(spec.phase)
-		progress.set(spec.phase)
-		progress.set(
-			withRepeat(
-				withTiming(spec.phase + 1, {
-					duration: spec.durationMs,
-					easing: Easing.linear,
-				}),
-				-1,
-				false,
-			),
-		)
+		if (!hasStartedSv.get()) {
+			const initialY = -28 + spec.phase * (screenHeight + 48)
+			const initialBottom = initialY + spec.size * 0.78
+			const rect = barRectSv.get()
+			const startsBelow = rect.active && initialBottom > rect.top + 4
+
+			depositedInCycleSv.set(false)
+			skipCycleSv.set(startsBelow)
+			prevTSv.set(spec.phase)
+			progress.set(spec.phase)
+			hasStartedSv.set(true)
+			progress.set(
+				withRepeat(
+					withTiming(spec.phase + 1, {
+						duration: effectiveDurationMs,
+						easing: Easing.linear,
+					}),
+					-1,
+					false,
+				),
+			)
+		} else {
+			const cur = progress.get()
+			const curT = Number.isFinite(cur) ? cur - Math.floor(cur) : spec.phase
+			cancelAnimation(progress)
+			progress.set(curT)
+			prevTSv.set(curT)
+			progress.set(
+				withRepeat(
+					withTiming(curT + 1, {
+						duration: effectiveDurationMs,
+						easing: Easing.linear,
+					}),
+					-1,
+					false,
+				),
+			)
+		}
+
 		return () => {
 			cancelAnimation(progress)
 		}
@@ -159,11 +217,12 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 		active,
 		barRectSv,
 		depositedInCycleSv,
+		effectiveDurationMs,
+		hasStartedSv,
 		prevTSv,
 		progress,
 		screenHeight,
 		skipCycleSv,
-		spec.durationMs,
 		spec.phase,
 		spec.size,
 	])
@@ -179,8 +238,9 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 			const prevT = prevTSv.value
 			prevTSv.set(t)
 
-			// Flake wrapped back to top of screen -> reset cycle flags
+			// Flake wrapped back to top of screen -> shift lane naturally & reset cycle flags
 			if (t < prevT - 0.3) {
+				cycleCountSv.set(cycleCountSv.value + 1)
 				depositedInCycleSv.set(false)
 				skipCycleSv.set(false)
 				return
@@ -192,8 +252,15 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 			if (!rect.active || rect.right <= rect.left) return
 
 			const fallDistance = screenHeight + 48
-			const sway = Math.sin(t * Math.PI * 2 * spec.swayFreq) * spec.swayAmp
-			const flakeCenterX = left + spec.size * 0.5 + sway
+			const flakeCenterX = computeFlakeCenterX(
+				spec.xRatio,
+				cycleCountSv.value,
+				t,
+				spec.swayFreq,
+				spec.swayPhase,
+				spec.swayAmp,
+				screenWidth,
+			)
 			if (flakeCenterX < rect.left || flakeCenterX > rect.right) return
 
 			const u = (flakeCenterX - rect.left) / (rect.right - rect.left)
@@ -207,7 +274,7 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 				scheduleOnRN(
 					depositSnowAt,
 					u,
-					spec.isCrystal ? 0.065 : 0.032,
+					spec.isCrystal ? 0.055 : 0.027,
 					spec.size,
 					spec.isCrystal,
 				)
@@ -215,15 +282,18 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 		},
 		[
 			barRectSv,
+			cycleCountSv,
 			depositedInCycleSv,
-			left,
 			prevTSv,
 			screenHeight,
+			screenWidth,
 			skipCycleSv,
 			spec.isCrystal,
 			spec.size,
 			spec.swayAmp,
 			spec.swayFreq,
+			spec.swayPhase,
+			spec.xRatio,
 			surfaceProfileSv,
 		],
 	)
@@ -233,7 +303,16 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 		const t = raw - Math.floor(raw)
 		const fallDistance = screenHeight + 48
 		const y = -28 + t * fallDistance
-		const sway = Math.sin(t * Math.PI * 2 * spec.swayFreq) * spec.swayAmp
+		const flakeCenterX = computeFlakeCenterX(
+			spec.xRatio,
+			cycleCountSv.value,
+			t,
+			spec.swayFreq,
+			spec.swayPhase,
+			spec.swayAmp,
+			screenWidth,
+		)
+		const translateX = flakeCenterX - spec.size * 0.5
 		const fadeIn = t < 0.08 ? t / 0.08 : 1
 		const fadeOut = t > 0.9 ? (1 - t) / 0.1 : 1
 		const baseOpacity = spec.opacity * fadeIn * fadeOut
@@ -245,7 +324,6 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 
 		const rect = barRectSv.value
 		if (rect.active && rect.right > rect.left && !skipCycleSv.value) {
-			const flakeCenterX = left + spec.size * 0.5 + sway
 			if (flakeCenterX >= rect.left && flakeCenterX <= rect.right) {
 				const u = (flakeCenterX - rect.left) / (rect.right - rect.left)
 				const localSnowH = sampleSurfaceHeight(surfaceProfileSv.value, u)
@@ -278,7 +356,7 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 			return {
 				opacity: finalOpacity,
 				transform: [
-					{ translateX: sway },
+					{ translateX },
 					{ translateY: drawY },
 					{ rotate: `${deg}deg` },
 					{ scaleX },
@@ -290,7 +368,7 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 		return {
 			opacity: finalOpacity,
 			transform: [
-				{ translateX: sway },
+				{ translateX },
 				{ translateY: drawY },
 				{ scaleX },
 				{ scaleY },
@@ -306,7 +384,6 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 			style={[
 				styles.flakeWrap,
 				{
-					left,
 					width: spec.size,
 					height: spec.size,
 				},
@@ -344,13 +421,17 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
 
 /**
  * 全局 LCSign 风格圣诞落雪特效层：
- * - 10 枚旋转晶透六角雪花 + 24 枚柔光散景小雪点
+ * - 12 枚旋转晶透六角雪花 + 32 枚柔光散景小雪点，分层均匀分布并逐周期黄金比例漂移
  * - 在 UI 线程 useAnimatedStyle 中同步完成雪面接触压扁与融化消失（零延迟滞后）
  */
 const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
+	const rawSpeed = useAppStore(
+		(state) => state.settings.christmasSnowSpeed ?? 1,
+	)
+	const speedMultiplier = Math.max(0.5, Math.min(1.5, rawSpeed))
 	const reduceMotion = useReducedMotion()
 	const colorScheme = useColorScheme()
 	const isDark = colorScheme === 'dark'
@@ -397,6 +478,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 					screenHeight={height}
 					isDark={isDark}
 					active={isForeground}
+					speedMultiplier={speedMultiplier}
 					barRectSv={barRectSv}
 					surfaceProfileSv={surfaceProfileSv}
 				/>

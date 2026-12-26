@@ -1179,8 +1179,8 @@ final class OrpheusFFmpegPlayer {
                     sampleRate: sampleRate
                 )
 
-                // 2. 当开启频谱可视化时实时推送 FFT 数据
-                if GeneralStorage.shared.isSpectrumVisualizerEnabled {
+                // 2. 当开启频谱可视化或有实时频谱消费者（如音乐律动圣诞灯带）时推送 FFT 数据
+                if GeneralStorage.shared.isSpectrumVisualizerEnabled || AudioSpectrumAnalyzer.shared.isRecentlyConsumed {
                     AudioSpectrumAnalyzer.shared.processMonoFloatSamples(channels[0], count: decoded)
                 }
 
