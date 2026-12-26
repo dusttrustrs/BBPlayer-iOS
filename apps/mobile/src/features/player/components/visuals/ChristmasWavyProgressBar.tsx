@@ -47,7 +47,6 @@ interface ChristmasWavyProgressBarProps {
 const WAVE_LENGTH = 30
 const WAVE_SVG_WIDTH = 1350
 const WAVE_SVG_HEIGHT = 24
-const TIP_DOT_SIZE = 8
 const FLAT_GRADIENT_COLORS = [
 	PLAYER_CHRISTMAS_GOLD.champagneDeep,
 	'#E9C479',
@@ -266,28 +265,88 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 
 	const activeTrackStyle = useAnimatedStyle(() => {
 		'worklet'
+		if (sliderWidth <= 0) {
+			return {
+				width: 0,
+				height: '100%',
+			}
+		}
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		const rawLeft = clamped * sliderWidth
+		const minCenter = SANTA_THUMB_WIDTH / 2 - 6
+		const maxCenter = Math.max(
+			minCenter,
+			sliderWidth - SANTA_THUMB_WIDTH / 2 + 6,
+		)
+		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
+		const activeW = Math.max(0, center - SANTA_THUMB_WIDTH * 0.34)
 		return {
-			width: `${clamped * 100}%`,
+			width: activeW,
 			height: '100%',
 		}
-	}, [localProgress])
+	}, [localProgress, sliderWidth])
 
 	const inactiveLineAnimatedStyle = useAnimatedStyle(() => {
 		'worklet'
-		const clamped = Math.max(0, Math.min(1, localProgress.value))
-		return {
-			left: `${clamped * 100}%`,
-			right: 4,
-			opacity: clamped >= 0.99 ? 0 : 1,
+		if (sliderWidth <= 0) {
+			return {
+				left: 0,
+				right: 4,
+				opacity: 1,
+			}
 		}
-	}, [localProgress])
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		const rawLeft = clamped * sliderWidth
+		const minCenter = SANTA_THUMB_WIDTH / 2 - 6
+		const maxCenter = Math.max(
+			minCenter,
+			sliderWidth - SANTA_THUMB_WIDTH / 2 + 6,
+		)
+		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
+		const inactiveLeft = Math.min(
+			sliderWidth,
+			center + SANTA_THUMB_WIDTH * 0.36,
+		)
+		return {
+			left: inactiveLeft,
+			right: 4,
+			opacity: clamped >= 0.97 ? 0 : 1,
+		}
+	}, [localProgress, sliderWidth])
+
+	const flatInactiveSegmentStyle = useAnimatedStyle(() => {
+		'worklet'
+		if (sliderWidth <= 0) {
+			return {
+				left: 0,
+				right: 0,
+				opacity: 1,
+			}
+		}
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		const rawLeft = clamped * sliderWidth
+		const minCenter = SANTA_THUMB_WIDTH / 2 - 6
+		const maxCenter = Math.max(
+			minCenter,
+			sliderWidth - SANTA_THUMB_WIDTH / 2 + 6,
+		)
+		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
+		const inactiveLeft = Math.min(
+			sliderWidth,
+			center + SANTA_THUMB_WIDTH * 0.36,
+		)
+		return {
+			left: inactiveLeft,
+			right: 0,
+			opacity: clamped >= 0.97 ? 0 : 1,
+		}
+	}, [localProgress, sliderWidth])
 
 	const endDotAnimatedStyle = useAnimatedStyle(() => {
 		'worklet'
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		return {
-			opacity: clamped >= 0.99 ? 0 : 1,
+			opacity: clamped >= 0.97 ? 0 : 1,
 		}
 	}, [localProgress])
 
@@ -315,26 +374,14 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		}
 	}, [waveHeight])
 
-	const tipDotStyle = useAnimatedStyle(() => {
-		'worklet'
-		const clamped = Math.max(0, Math.min(1, localProgress.value))
-		const left = clamped * sliderWidth
-		return {
-			transform: [
-				{ translateX: left - TIP_DOT_SIZE / 2 },
-				{ scale: thumbScale.value },
-			],
-		}
-	}, [localProgress, sliderWidth, thumbScale])
-
 	const sleighThumbStyle = useAnimatedStyle(() => {
 		'worklet'
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const rawLeft = clamped * sliderWidth
-		const minCenter = SANTA_THUMB_WIDTH / 2 - 4
+		const minCenter = SANTA_THUMB_WIDTH / 2 - 6
 		const maxCenter = Math.max(
 			minCenter,
-			sliderWidth - SANTA_THUMB_WIDTH / 2 + 4,
+			sliderWidth - SANTA_THUMB_WIDTH / 2 + 6,
 		)
 		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
 		const tiltDeg = dragDirShared.value * 4
@@ -354,7 +401,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 			hitSlop={{ top: 15, bottom: 15, left: 0, right: 0 }}
 			{...panHandlers}
 		>
-			{/* 波浪流光轨道（播放中且未拖拽时显示） */}
+			{/* 波浪轨道（播放中且未拖拽时显示，左右两端干净截断在动图外侧） */}
 			<Animated.View
 				pointerEvents='none'
 				style={[styles.waveTrackContainer, waveTrackVisibilityStyle]}
@@ -430,19 +477,10 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 							<Path
 								d={SINE_WAVE_PATH}
 								stroke='url(#xmasWaveShimmer)'
-								strokeWidth={7}
+								strokeWidth={3.4}
 								strokeLinecap='round'
 								strokeLinejoin='round'
-								opacity={0.28}
-								fill='none'
-							/>
-							<Path
-								d={SINE_WAVE_PATH}
-								stroke='url(#xmasWaveShimmer)'
-								strokeWidth={3.5}
-								strokeLinecap='round'
-								strokeLinejoin='round'
-								opacity={0.98}
+								opacity={0.96}
 								fill='none'
 							/>
 						</Svg>
@@ -450,15 +488,10 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				</Animated.View>
 			</Animated.View>
 
-			{/* 平直渐变轨道（暂停/拖拽/关闭波浪时显示） */}
+			{/* 平直渐变轨道（暂停/拖拽/关闭波浪时显示，同样避开圣诞老人动图主体） */}
 			<Animated.View
 				pointerEvents='none'
-				style={[
-					styles.track,
-					{ backgroundColor: inactiveColor },
-					trackAnimatedStyle,
-					flatTrackVisibilityStyle,
-				]}
+				style={[styles.track, trackAnimatedStyle, flatTrackVisibilityStyle]}
 			>
 				<Animated.View style={[styles.activeTrack, activeTrackStyle]}>
 					<LinearGradient
@@ -468,6 +501,13 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 						style={StyleSheet.absoluteFill}
 					/>
 				</Animated.View>
+				<Animated.View
+					style={[
+						styles.flatInactiveSegment,
+						{ backgroundColor: inactiveColor },
+						flatInactiveSegmentStyle,
+					]}
+				/>
 			</Animated.View>
 
 			{/* 播客章节刻度 */}
@@ -488,13 +528,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				</View>
 			)}
 
-			{/* 轨道端点暖金微光指示点 */}
-			<Animated.View
-				pointerEvents='none'
-				style={[styles.tipDot, tipDotStyle]}
-			/>
-
-			{/* 圣诞老人骑驯鹿动图滑块（底边抬高至波峰上方，避免穿模切割） */}
+			{/* 圣诞老人骑驯鹿动图直接位于播放进度指示点中心 */}
 			<Animated.View
 				pointerEvents='none'
 				style={[styles.sleighThumb, sleighThumbStyle]}
@@ -523,7 +557,14 @@ const styles = StyleSheet.create({
 		left: 0,
 		top: 0,
 		bottom: 0,
+		borderRadius: 2,
 		overflow: 'hidden',
+	},
+	flatInactiveSegment: {
+		position: 'absolute',
+		top: 0,
+		bottom: 0,
+		borderRadius: 2,
 	},
 	waveTrackContainer: {
 		position: 'absolute',
@@ -568,25 +609,10 @@ const styles = StyleSheet.create({
 		borderRadius: 1,
 		backgroundColor: 'rgba(255, 248, 232, 0.55)',
 	},
-	tipDot: {
-		position: 'absolute',
-		top: '50%',
-		left: 0,
-		width: TIP_DOT_SIZE,
-		height: TIP_DOT_SIZE,
-		marginTop: -TIP_DOT_SIZE / 2,
-		borderRadius: TIP_DOT_SIZE / 2,
-		backgroundColor: '#FFF7E4',
-		shadowColor: '#F5CE80',
-		shadowOffset: { width: 0, height: 0 },
-		shadowOpacity: 0.9,
-		shadowRadius: 4,
-		zIndex: 6,
-	},
 	sleighThumb: {
 		position: 'absolute',
-		bottom: '50%',
-		marginBottom: 8,
+		top: '50%',
+		marginTop: -SANTA_THUMB_HEIGHT / 2,
 		left: 0,
 		width: SANTA_THUMB_WIDTH,
 		height: SANTA_THUMB_HEIGHT,

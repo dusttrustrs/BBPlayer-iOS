@@ -376,7 +376,7 @@ export default function StorageSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							去除画面仅保存纯音频，大幅缩减文件占用体积
+							仅保存纯音频以节省空间
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -625,7 +625,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										清理图片缓存与临时文件，不影响歌单与歌曲
+										清理图片与临时缓存
 									</Text>
 								</View>
 								<Button
@@ -660,7 +660,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										删除本地缓存歌词，播放时重新获取
+										删除已缓存的本地歌词
 									</Text>
 								</View>
 								<Button
@@ -695,7 +695,7 @@ export default function StorageSettingsPage() {
 										variant='bodySmall'
 										style={{ color: colors.onSurfaceVariant }}
 									>
-										永久删除所有离线音频文件，需两次确认
+										删除全部离线音频（需二次确认）
 									</Text>
 								</View>
 								<Button

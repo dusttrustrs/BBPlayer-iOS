@@ -256,7 +256,7 @@ export default function PlaybackSettingsPage() {
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								当前：{audioQualityLabel}（不可用时自动降档）
+								当前：{audioQualityLabel}
 							</Text>
 						</View>
 						<View
@@ -283,9 +283,7 @@ export default function PlaybackSettingsPage() {
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								{equalizerEnabled
-									? '已开启 · 8 套预设与自定义调音'
-									: '已关闭 · 支持预设与自定义调音'}
+								{equalizerEnabled ? '已开启' : '已关闭'}
 							</Text>
 						</View>
 						<View
@@ -321,7 +319,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1 }}>
 						<Text>默认播放器</Text>
-						<Text variant='bodySmall'>仅影响后续播放，歌单可单独设置</Text>
+						<Text variant='bodySmall'>默认音频/播客模式</Text>
 					</View>
 					<MenuView {...menuActions}>
 						<IconButton
@@ -333,7 +331,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>点击单曲时直接进入播放界面</Text>
-						<Text variant='bodySmall'>关闭后点击单曲将留在当前列表</Text>
+						<Text variant='bodySmall'>关闭后点歌留在当前页</Text>
 					</View>
 					<UniversalSwitch
 						value={openPlayerOnTrackPress}
@@ -345,7 +343,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>系统控制中心与灵动岛联动</Text>
-						<Text variant='bodySmall'>独占音频输出并支持灵动岛（推荐）</Text>
+						<Text variant='bodySmall'>独占输出并支持灵动岛</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSystemMediaControl}
@@ -361,7 +359,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>允许与其他软件同时播放</Text>
-						<Text variant='bodySmall'>允许混音播放，不占用控制中心</Text>
+						<Text variant='bodySmall'>混音播放，不占控制中心</Text>
 					</View>
 					<UniversalSwitch
 						value={allowSimultaneousPlayback}
@@ -396,7 +394,7 @@ export default function PlaybackSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									播放器封面周围显示实时音频频谱
+									封面外圈实时音频频谱
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -436,8 +434,8 @@ export default function PlaybackSettingsPage() {
 									style={{ color: colors.onSurfaceVariant }}
 								>
 									{rotatePlayerCoverDirection === 'ccw'
-										? '开启后播放时逆时针匀速旋转圆形封面'
-										: '开启后播放时顺时针匀速旋转圆形封面'}
+										? '播放时逆时针旋转封面'
+										: '播放时顺时针旋转封面'}
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -478,7 +476,7 @@ export default function PlaybackSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									开启后长按歌曲封面可切换原生与分栏布局
+									长按封面切换原生与分栏
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -520,10 +518,10 @@ export default function PlaybackSettingsPage() {
 									style={{ color: colors.onSurfaceVariant }}
 								>
 									{immersivePlaybackMode === 'auto'
-										? '进入歌词界面 3 秒后自动进入沉浸模式，可随时手动开关'
+										? '进歌词页 3 秒后自动沉浸'
 										: immersivePlaybackMode === 'always'
-											? '每次进入歌词界面默认开启沉浸模式，可随时手动退出'
-											: '默认非沉浸模式，可在歌词与分栏页手动点击按钮开关'}
+											? '进歌词页默认沉浸模式'
+											: '在歌词页手动切换沉浸'}
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -570,7 +568,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>Google 波浪进度条</Text>
-						<Text variant='bodySmall'>开启为波浪样式，关闭为平直样式</Text>
+						<Text variant='bodySmall'>关闭后使用平直进度条</Text>
 					</View>
 					<UniversalSwitch
 						value={enableWavyProgressBar}
@@ -584,7 +582,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 10 }}>
 						<Text>清空时保留当前播放</Text>
-						<Text variant='bodySmall'>清空列表时不中断当前歌曲</Text>
+						<Text variant='bodySmall'>清空队列不中断当前歌曲</Text>
 					</View>
 					<UniversalSwitch
 						value={clearQueueKeepPlaying}
@@ -600,8 +598,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后，随机播放时将同一视频的分 P
-							曲目捆绑在一起连续播放；手动创建的自定义分组始终生效，不受此开关影响
+							随机播放时捆绑同视频分 P（自定义分组始终生效）
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -619,7 +616,7 @@ export default function PlaybackSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后，点击歌单中的任意歌曲会将所属歌单全部歌曲加入播放队列并从该曲开始播放
+							点歌时将所属歌单全部加入队列
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -635,7 +632,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 12 }}>
 						<Text>底部上滑开启评论区</Text>
-						<Text variant='bodySmall'>在播放页底部上滑呼出评论区</Text>
+						<Text variant='bodySmall'>播放页底部上滑打开评论</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSwipeToOpenComments}
@@ -647,7 +644,7 @@ export default function PlaybackSettingsPage() {
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 12 }}>
 						<Text>上下滑动切换歌曲</Text>
-						<Text variant='bodySmall'>在播放页上下滑动切换上/下一首</Text>
+						<Text variant='bodySmall'>播放页上下滑切歌</Text>
 					</View>
 					<UniversalSwitch
 						value={enableSwipeToSwitchTrack}

@@ -17,6 +17,11 @@ import Animated from 'react-native-reanimated'
 import type { EdgeInsets } from 'react-native-safe-area-context'
 
 import {
+	ChristmasNextIcon,
+	ChristmasPlayPauseIcon,
+	ChristmasPrevIcon,
+} from '@/features/player/components/controls/ChristmasPlaybackIcons'
+import {
 	PLAYER_CHRISTMAS_GOLD,
 	usePlayerChristmasThemeEnabled,
 } from '@/features/player/components/visuals/playerChristmasTheme'
@@ -378,11 +383,19 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
-								<Icon
-									source='skip-previous'
-									size={isLargeTablet ? 38 : isTablet ? 36 : 32}
-									color={colors.onSurfaceVariant}
-								/>
+								{isPlayerChristmasTheme ? (
+									<ChristmasPrevIcon
+										size={Math.round(
+											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,
+										)}
+									/>
+								) : (
+									<Icon
+										source='skip-previous'
+										size={isLargeTablet ? 38 : isTablet ? 36 : 32}
+										color={colors.onSurfaceVariant}
+									/>
+								)}
 							</View>
 							<View
 								style={[
@@ -391,33 +404,32 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 114, height: 114 },
 								]}
 							>
-								<View
-									style={[
-										styles.playBtnCircle,
-										isLargeTablet && {
-											width: 72,
-											height: 72,
-											borderRadius: 36,
-										},
-										isPlayerChristmasTheme
-											? {
-													backgroundColor: 'rgba(232, 197, 123, 0.14)',
-													borderWidth: 1.5,
-													borderColor: PLAYER_CHRISTMAS_GOLD.champagneGold,
-												}
-											: { backgroundColor: colors.primaryContainer },
-									]}
-								>
-									<Icon
-										source='play'
-										size={36}
-										color={
-											isPlayerChristmasTheme
-												? PLAYER_CHRISTMAS_GOLD.champagneBright
-												: colors.onPrimaryContainer
-										}
+								{isPlayerChristmasTheme ? (
+									<ChristmasPlayPauseIcon
+										size={Math.round(
+											(isLargeTablet ? 114 : isTablet ? 108 : 96) * 0.82,
+										)}
+										isPlaying={false}
 									/>
-								</View>
+								) : (
+									<View
+										style={[
+											styles.playBtnCircle,
+											isLargeTablet && {
+												width: 72,
+												height: 72,
+												borderRadius: 36,
+											},
+											{ backgroundColor: colors.primaryContainer },
+										]}
+									>
+										<Icon
+											source='play'
+											size={36}
+											color={colors.onPrimaryContainer}
+										/>
+									</View>
+								)}
 							</View>
 							<View
 								style={[
@@ -426,11 +438,19 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
-								<Icon
-									source='skip-next'
-									size={isLargeTablet ? 38 : isTablet ? 36 : 32}
-									color={colors.onSurfaceVariant}
-								/>
+								{isPlayerChristmasTheme ? (
+									<ChristmasNextIcon
+										size={Math.round(
+											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,
+										)}
+									/>
+								) : (
+									<Icon
+										source='skip-next'
+										size={isLargeTablet ? 38 : isTablet ? 36 : 32}
+										color={colors.onSurfaceVariant}
+									/>
+								)}
 							</View>
 						</View>
 					</View>

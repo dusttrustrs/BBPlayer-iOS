@@ -51,7 +51,6 @@ const PLAYING_LIGHT_OPTIONS: ReadonlyArray<{
 }> = [
 	{ key: 'steady', label: '保持常亮' },
 	{ key: 'rhythm', label: '固定节奏闪灭' },
-	{ key: 'music', label: '音乐律动花样' },
 ]
 
 function formatSnowSpeedLabel(speed: number): string {
@@ -102,8 +101,10 @@ export default function AppearanceSettingsPage() {
 	const christmasLightsIdleMode = useAppStore(
 		(state) => state.settings.christmasLightsIdleMode ?? 'steady',
 	)
-	const christmasLightsPlayingMode = useAppStore(
-		(state) => state.settings.christmasLightsPlayingMode ?? 'steady',
+	const christmasLightsPlayingMode = useAppStore((state) =>
+		state.settings.christmasLightsPlayingMode === 'rhythm'
+			? 'rhythm'
+			: 'steady',
 	)
 	const [christmasExpanded, setChristmasExpanded] = useState(false)
 	const [displaySnowSpeed, setDisplaySnowSpeed] = useState(christmasSnowSpeed)
@@ -350,7 +351,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后全局支持横屏与大屏适配
+							全局启用横屏与大屏适配
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -366,7 +367,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							移除「我的」页 B站账号卡片底色
+							移除卡片底色
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -384,7 +385,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							移除「我的」页 BBPlayer 账号卡片底色
+							移除卡片底色
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -402,7 +403,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							使用 Material Design 3 风格的悬浮胶囊底栏，关闭时为液态玻璃底栏
+							关闭时使用液态玻璃底栏
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -467,7 +468,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启全局落雪特效、底部播放栏积雪与圣诞节界面装饰
+							全局落雪与圣诞界面装饰
 						</Text>
 					</Pressable>
 					<UniversalSwitch
@@ -506,7 +507,7 @@ export default function AppearanceSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									开启香槟金光环、圣诞进度条、暖光散景与景深落雪
+									圣诞主题音浪、进度条与界面装饰
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -540,7 +541,7 @@ export default function AppearanceSettingsPage() {
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									控制应用全局是否显示落雪特效
+									全局显示落雪与底栏积雪
 								</Text>
 							</View>
 							<UniversalSwitch
@@ -735,7 +736,7 @@ export default function AppearanceSettingsPage() {
 											]}
 										>
 											<Text
-												variant='labelSmall'
+												variant='labelMedium'
 												numberOfLines={1}
 												style={{
 													color: selected
@@ -750,16 +751,6 @@ export default function AppearanceSettingsPage() {
 									)
 								})}
 							</View>
-							<Text
-								variant='bodySmall'
-								style={{ color: colors.onSurfaceVariant }}
-							>
-								{christmasLightsPlayingMode === 'music'
-									? '跟随实时鼓点与频段能量触发重拍全域脉冲、高低频分组响应与瞬态光晕绽放'
-									: christmasLightsPlayingMode === 'rhythm'
-										? '播放时保持交替呼吸的固定节奏闪灭'
-										: '播放时保持灯带柔和常亮'}
-							</Text>
 						</View>
 					</Animated.View>
 				)}
@@ -773,7 +764,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							背景色随主题色自适应调整
+							背景随主题色自动调整
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -816,7 +807,7 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							开启后分别挂载界面与歌词字体，关闭时全局共用
+							分别设置界面与歌词字体
 						</Text>
 					</View>
 					<UniversalSwitch

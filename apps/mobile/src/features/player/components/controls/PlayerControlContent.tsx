@@ -39,6 +39,12 @@ import * as Haptics from '@/utils/haptics'
 import { tintLottieSource } from '@/utils/lottie'
 import toast from '@/utils/toast'
 
+import {
+	ChristmasNextIcon,
+	ChristmasPlayPauseIcon,
+	ChristmasPrevIcon,
+} from './ChristmasPlaybackIcons'
+
 const skipPrevSource =
 	require('@/assets/lottie/skip-prev.json') as AnimationObject
 const skipNextSource =
@@ -433,14 +439,18 @@ export function MainPlaybackControls({
 					onPress={() => handleSkipPress('prev')}
 					testID='player-prev'
 				>
-					<LottieView
-						ref={prevLottieRef}
-						source={tintedSkipPrev}
-						style={{ width: '100%', height: '100%' }}
-						autoPlay={false}
-						speed={2}
-						loop={false}
-					/>
+					{isPlayerChristmasTheme ? (
+						<ChristmasPrevIcon size={skipButtonSize * 0.76} />
+					) : (
+						<LottieView
+							ref={prevLottieRef}
+							source={tintedSkipPrev}
+							style={{ width: '100%', height: '100%' }}
+							autoPlay={false}
+							speed={2}
+							loop={false}
+						/>
+					)}
 				</AnimatedPressable>
 			)}
 			<AnimatedPressable
@@ -486,6 +496,11 @@ export function MainPlaybackControls({
 						size={playButtonSize * 0.6}
 						color={playControlTintColor}
 					/>
+				) : isPlayerChristmasTheme ? (
+					<ChristmasPlayPauseIcon
+						size={playButtonSize * 0.82}
+						isPlaying={debouncedIsPlaying}
+					/>
 				) : (
 					<LottieView
 						ref={playPauseLottieRef}
@@ -530,14 +545,18 @@ export function MainPlaybackControls({
 					onPress={() => handleSkipPress('next')}
 					testID='player-next'
 				>
-					<LottieView
-						ref={nextLottieRef}
-						source={tintedSkipNext}
-						style={{ width: '100%', height: '100%' }}
-						autoPlay={false}
-						speed={2}
-						loop={false}
-					/>
+					{isPlayerChristmasTheme ? (
+						<ChristmasNextIcon size={skipButtonSize * 0.76} />
+					) : (
+						<LottieView
+							ref={nextLottieRef}
+							source={tintedSkipNext}
+							style={{ width: '100%', height: '100%' }}
+							autoPlay={false}
+							speed={2}
+							loop={false}
+						/>
+					)}
 				</AnimatedPressable>
 			)}
 		</View>

@@ -17,6 +17,10 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import {
+	CommentsHeaderGarland,
+	CommentsTitleHolidayBadge,
+} from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import {
 	EASING_EMPHASIZED_ACCEL,
@@ -24,6 +28,7 @@ import {
 	SPRING_SMOOTH,
 } from '@/constants/motion'
 import { CommentItem } from '@/features/comments/components/CommentItem'
+import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
 import { useComments } from '@/hooks/queries/bilibili/comments'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
@@ -63,6 +68,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 	const colors = theme.colors
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 	const { height } = useWindowDimensions()
 
 	const isOpen = usePlayerCommentsStore((state) => state.isOpen)
@@ -300,13 +306,14 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 				]}
 			>
 				<View style={styles.header}>
-					<View style={styles.titleContainer}>
+					<View style={[styles.titleContainer, styles.titleRowGap]}>
 						<Text
 							variant='titleMedium'
 							style={styles.titleText}
 						>
 							评论区 {totalCount !== undefined ? `(${totalCount})` : ''}
 						</Text>
+						{isPlayerChristmasTheme && <CommentsTitleHolidayBadge />}
 					</View>
 					<Pressable
 						style={styles.headerActionBtn}
@@ -321,6 +328,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 						/>
 					</Pressable>
 				</View>
+				{isPlayerChristmasTheme && <CommentsHeaderGarland />}
 				<Divider />
 				<View style={styles.content}>
 					{!bvid ? (
@@ -420,7 +428,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 					</Pressable>
 					<View style={styles.header}>
 						<Pressable
-							style={styles.titleContainer}
+							style={[styles.titleContainer, styles.titleRowGap]}
 							onPress={handleToggleExpanded}
 						>
 							<Text
@@ -429,6 +437,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 							>
 								评论区 {totalCount !== undefined ? `(${totalCount})` : ''}
 							</Text>
+							{isPlayerChristmasTheme && <CommentsTitleHolidayBadge />}
 						</Pressable>
 						<View style={styles.headerActions}>
 							<Pressable
@@ -460,6 +469,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 						</View>
 					</View>
 				</View>
+				{isPlayerChristmasTheme && <CommentsHeaderGarland />}
 				<Divider />
 				<View style={styles.content}>
 					{!bvid ? (
@@ -569,6 +579,9 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		paddingVertical: 6,
+	},
+	titleRowGap: {
+		gap: 6,
 	},
 	titleText: {
 		fontWeight: '600',
