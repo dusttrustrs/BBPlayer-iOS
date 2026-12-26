@@ -120,6 +120,8 @@ function LandscapeCoverPreview({
 			>
 				{coverUri ? (
 					<Image
+						key={`${track.id}::${coverUri}`}
+						recyclingKey={`${track.id}::${coverUri}`}
 						source={{ uri: coverUri }}
 						style={{
 							width: coverSize,
@@ -128,6 +130,7 @@ function LandscapeCoverPreview({
 						}}
 						contentFit='cover'
 						cachePolicy='memory-disk'
+						transition={0}
 					/>
 				) : (
 					<LinearGradient

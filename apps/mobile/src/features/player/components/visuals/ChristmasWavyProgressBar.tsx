@@ -25,7 +25,10 @@ import Svg, {
 	Stop,
 } from 'react-native-svg'
 
-import ChristmasSantaSleighThumb from './ChristmasSantaSleighThumb'
+import ChristmasSantaSleighThumb, {
+	SANTA_THUMB_HEIGHT,
+	SANTA_THUMB_WIDTH,
+} from './ChristmasSantaSleighThumb'
 import { PLAYER_CHRISTMAS_GOLD } from './playerChristmasTheme'
 
 interface ChristmasWavyProgressBarProps {
@@ -44,8 +47,7 @@ interface ChristmasWavyProgressBarProps {
 const WAVE_LENGTH = 30
 const WAVE_SVG_WIDTH = 1350
 const WAVE_SVG_HEIGHT = 24
-const THUMB_WIDTH = 40
-const THUMB_HEIGHT = 26
+const TIP_DOT_SIZE = 8
 const FLAT_GRADIENT_COLORS = [
 	PLAYER_CHRISTMAS_GOLD.champagneDeep,
 	'#E9C479',
@@ -313,14 +315,32 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		}
 	}, [waveHeight])
 
-	const sleighThumbStyle = useAnimatedStyle(() => {
+	const tipDotStyle = useAnimatedStyle(() => {
 		'worklet'
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const left = clamped * sliderWidth
+		return {
+			transform: [
+				{ translateX: left - TIP_DOT_SIZE / 2 },
+				{ scale: thumbScale.value },
+			],
+		}
+	}, [localProgress, sliderWidth, thumbScale])
+
+	const sleighThumbStyle = useAnimatedStyle(() => {
+		'worklet'
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		const rawLeft = clamped * sliderWidth
+		const minCenter = SANTA_THUMB_WIDTH / 2 - 4
+		const maxCenter = Math.max(
+			minCenter,
+			sliderWidth - SANTA_THUMB_WIDTH / 2 + 4,
+		)
+		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
 		const tiltDeg = dragDirShared.value * 4
 		return {
 			transform: [
-				{ translateX: left - THUMB_WIDTH / 2 },
+				{ translateX: center - SANTA_THUMB_WIDTH / 2 },
 				{ scale: thumbScale.value },
 				{ rotate: `${tiltDeg}deg` },
 			],
@@ -468,7 +488,13 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				</View>
 			)}
 
-			{/* 圣诞老人骑驯鹿滑块 */}
+			{/* 轨道端点暖金微光指示点 */}
+			<Animated.View
+				pointerEvents='none'
+				style={[styles.tipDot, tipDotStyle]}
+			/>
+
+			{/* 圣诞老人骑驯鹿动图滑块（底边抬高至波峰上方，避免穿模切割） */}
 			<Animated.View
 				pointerEvents='none'
 				style={[styles.sleighThumb, sleighThumbStyle]}
@@ -542,13 +568,29 @@ const styles = StyleSheet.create({
 		borderRadius: 1,
 		backgroundColor: 'rgba(255, 248, 232, 0.55)',
 	},
-	sleighThumb: {
+	tipDot: {
 		position: 'absolute',
 		top: '50%',
 		left: 0,
-		width: THUMB_WIDTH,
-		height: THUMB_HEIGHT,
-		marginTop: -16,
+		width: TIP_DOT_SIZE,
+		height: TIP_DOT_SIZE,
+		marginTop: -TIP_DOT_SIZE / 2,
+		borderRadius: TIP_DOT_SIZE / 2,
+		backgroundColor: '#FFF7E4',
+		shadowColor: '#F5CE80',
+		shadowOffset: { width: 0, height: 0 },
+		shadowOpacity: 0.9,
+		shadowRadius: 4,
+		zIndex: 6,
+	},
+	sleighThumb: {
+		position: 'absolute',
+		bottom: '50%',
+		marginBottom: 8,
+		left: 0,
+		width: SANTA_THUMB_WIDTH,
+		height: SANTA_THUMB_HEIGHT,
+		zIndex: 10,
 		overflow: 'visible',
 	},
 })

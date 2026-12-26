@@ -174,6 +174,8 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 							>
 								{coverUri ? (
 									<Image
+										key={`${track.id}::${coverUri}`}
+										recyclingKey={`${track.id}::${coverUri}`}
 										source={{ uri: coverUri }}
 										style={{
 											width: coverSize,
@@ -182,6 +184,7 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 										}}
 										contentFit='cover'
 										cachePolicy='memory-disk'
+										transition={0}
 									/>
 								) : (
 									<LinearGradient

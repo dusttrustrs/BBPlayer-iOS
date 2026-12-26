@@ -189,6 +189,10 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	const enableChristmasTheme = useAppStore(
 		(s) => s.settings.enableChristmasTheme ?? true,
 	)
+	const enableChristmasSnow = useAppStore(
+		(s) => s.settings.enableChristmasSnow ?? true,
+	)
+	const isChristmasSnowActive = enableChristmasTheme && enableChristmasSnow
 	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
 	const [barLayout, setBarLayout] = useState({ width: 0, height: 0 })
 	const burstIdRef = useRef(0)
@@ -214,7 +218,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	})
 
 	const triggerSwipeSnowShake = useCallback(() => {
-		if (!enableChristmasTheme || !hasAccumulatedSnow()) return
+		if (!isChristmasSnowActive || !hasAccumulatedSnow()) return
 		const geom = barGeometryRef.current
 		setShedBurst({
 			id: ++burstIdRef.current,
@@ -224,7 +228,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 			snowWidth: geom.snowWidth,
 		})
 		scaleSnowBins(0.55)
-	}, [enableChristmasTheme])
+	}, [isChristmasSnowActive])
 
 	const secondSegment = (segments as readonly string[])[1]
 	const currentHomeTab = isOnTabsRoute
@@ -454,7 +458,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		}
 		updateSnowBarRect({
 			active:
-				enableChristmasTheme &&
+				isChristmasSnowActive &&
 				activeVisible &&
 				!disableTransition &&
 				snowWidth > 0,
@@ -465,7 +469,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 	}, [
 		activeVisible,
 		disableTransition,
-		enableChristmasTheme,
+		isChristmasSnowActive,
 		snowBottomOffset,
 		snowLeft,
 		snowTopFromTop,
@@ -482,8 +486,9 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		const wasVisible = prevActiveVisibleRef.current
 		prevActiveVisibleRef.current = activeVisible
 
-		if (!enableChristmasTheme) {
+		if (!isChristmasSnowActive) {
 			clearSnowBins()
+			setShedBurst(null)
 			return
 		}
 
@@ -504,7 +509,7 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		if (!wasVisible && activeVisible) {
 			clearSnowBins()
 		}
-	}, [activeVisible, enableChristmasTheme])
+	}, [activeVisible, isChristmasSnowActive])
 
 	const containerAnimatedStyle = useAnimatedStyle(() => ({
 		opacity: Math.max(0, Math.min(1, visibilitySv.value * 1.25)),
@@ -559,12 +564,10 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 								testID='now-playing-bar'
 								onLayout={handleBarLayout}
 							>
-								{enableChristmasTheme && (
-									<>
-										<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
-										<NowPlayingBarChristmasOrnaments />
-									</>
+								{isChristmasSnowActive && (
+									<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
 								)}
+								{enableChristmasTheme && <NowPlayingBarChristmasOrnaments />}
 								<View style={styles.nowPlayingBarContent}>
 									<Image
 										source={{

@@ -61,6 +61,7 @@ interface Settings {
 	listPlayOrderMode?: ListPlayOrderMode
 	enableChristmasTheme?: boolean
 	enablePlayerChristmasTheme?: boolean
+	enableChristmasSnow?: boolean
 	christmasSnowSpeed?: number
 	christmasLightsIdleMode?: ChristmasLightsIdleMode
 	christmasLightsPlayingMode?: ChristmasLightsPlayingMode

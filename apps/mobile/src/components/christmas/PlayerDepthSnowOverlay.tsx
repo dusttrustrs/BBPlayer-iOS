@@ -163,6 +163,9 @@ function usePlayerSnowRuntime(active: boolean) {
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
+	const enableChristmasSnow = useAppStore(
+		(state) => state.settings.enableChristmasSnow ?? true,
+	)
 	const rawSpeed = useAppStore(
 		(state) => state.settings.christmasSnowSpeed ?? 1,
 	)
@@ -181,9 +184,12 @@ function usePlayerSnowRuntime(active: boolean) {
 		return () => sub.remove()
 	}, [])
 
+	const snowEnabled =
+		enableChristmasTheme && enableChristmasSnow && !reduceMotion
+
 	return {
-		shouldRender: enableChristmasTheme && !reduceMotion,
-		shouldAnimate: active && isForeground && !reduceMotion,
+		shouldRender: snowEnabled,
+		shouldAnimate: snowEnabled && active && isForeground,
 		speedMultiplier,
 		isDark,
 		width,

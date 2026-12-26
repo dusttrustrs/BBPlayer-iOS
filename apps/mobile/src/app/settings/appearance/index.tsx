@@ -93,6 +93,9 @@ export default function AppearanceSettingsPage() {
 	const enablePlayerChristmasTheme = useAppStore(
 		(state) => state.settings.enablePlayerChristmasTheme ?? true,
 	)
+	const enableChristmasSnow = useAppStore(
+		(state) => state.settings.enableChristmasSnow ?? true,
+	)
 	const christmasSnowSpeed = useAppStore(
 		(state) => state.settings.christmasSnowSpeed ?? 1,
 	)
@@ -525,7 +528,40 @@ export default function AppearanceSettingsPage() {
 							]}
 						/>
 
-						<View style={styles.panelSection}>
+						<View style={styles.panelSwitchRow}>
+							<View style={styles.panelSwitchText}>
+								<Text
+									variant='labelLarge'
+									style={{ color: colors.onSurface }}
+								>
+									全局落雪特效
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									控制应用全局是否显示落雪特效
+								</Text>
+							</View>
+							<UniversalSwitch
+								value={enableChristmasSnow}
+								onValueChange={(value) => {
+									void Haptics.performHaptics(
+										Haptics.AndroidHaptics.Context_Click,
+									)
+									setSettings({ enableChristmasSnow: value })
+								}}
+								testID='christmas-snow-switch'
+							/>
+						</View>
+
+						<View
+							pointerEvents={enableChristmasSnow ? 'auto' : 'none'}
+							style={[
+								styles.panelSection,
+								!enableChristmasSnow && styles.panelSectionDisabled,
+							]}
+						>
 							<View style={styles.panelHeaderRow}>
 								<Text
 									variant='labelLarge'
@@ -719,7 +755,7 @@ export default function AppearanceSettingsPage() {
 								style={{ color: colors.onSurfaceVariant }}
 							>
 								{christmasLightsPlayingMode === 'music'
-									? '自动跟随实时节拍切换追光跑马、四频段律动、交替爆闪与呼吸波浪'
+									? '跟随实时鼓点与频段能量触发重拍全域脉冲、高低频分组响应与瞬态光晕绽放'
 									: christmasLightsPlayingMode === 'rhythm'
 										? '播放时保持交替呼吸的固定节奏闪灭'
 										: '播放时保持灯带柔和常亮'}
@@ -952,6 +988,9 @@ const styles = StyleSheet.create({
 	},
 	panelSection: {
 		gap: 8,
+	},
+	panelSectionDisabled: {
+		opacity: 0.45,
 	},
 	panelSwitchRow: {
 		flexDirection: 'row',

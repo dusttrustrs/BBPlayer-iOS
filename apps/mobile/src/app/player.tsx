@@ -3,7 +3,7 @@ import ImageThemeColors from '@bbplayer/image-theme-colors'
 import { Orpheus, useIsPlaying } from '@bbplayer/orpheus'
 import { Computed, useObserveEffect } from '@legendapp/state/react'
 import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia'
-import { useImage } from 'expo-image'
+import { Image, type ImageRef } from 'expo-image'
 import { useObserve } from 'expo-observe'
 import { router, useIsFocused } from 'expo-router'
 import * as ScreenOrientation from 'expo-screen-orientation'
@@ -81,6 +81,7 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
+import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import { enterPlayerOrientationScope } from '@/lib/player/orientation'
 import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
 import * as Haptics from '@/utils/haptics'
@@ -169,14 +170,82 @@ export default function PlayerPage() {
 		void ScreenOrientation.getOrientationLockAsync().catch(() => void 0)
 		return enterPlayerOrientationScope()
 	}, [])
+	const orpheusTrack = usePlayerStore((state) => state.orpheusTrack)
+	const rawCurrentTrackCover =
+		currentTrack?.coverUrl ??
+		(orpheusTrack?.id === currentTrack?.uniqueKey
+			? orpheusTrack?.artwork
+			: null)
 	const currentTrackCover = resolveBilibiliImageUrl(
 		currentTrack
-			? resolveTrackCover(currentTrack.uniqueKey, currentTrack.coverUrl)
+			? resolveTrackCover(currentTrack.uniqueKey, rawCurrentTrackCover)
 			: null,
 	)
-	const coverRef = useImage(currentTrackCover ?? '', {
-		onError: () => void 0,
-	})
+	const [loadedCover, setLoadedCover] = useState<{
+		url: string
+		ref: ImageRef
+	} | null>(null)
+	const activeCoverRefHandle = useRef<ImageRef | null>(null)
+
+	useEffect(() => {
+		if (!currentTrackCover) {
+			const prev = activeCoverRefHandle.current
+			activeCoverRefHandle.current = null
+			setLoadedCover(null)
+			if (prev) {
+				queueMicrotask(() => {
+					prev.release()
+				})
+			}
+			return
+		}
+
+		let cancelled = false
+		void Image.loadAsync(currentTrackCover)
+			.then((loaded) => {
+				if (cancelled) {
+					loaded.release()
+					return
+				}
+				const prev = activeCoverRefHandle.current
+				activeCoverRefHandle.current = loaded
+				setLoadedCover({ url: currentTrackCover, ref: loaded })
+				if (prev && prev !== loaded) {
+					queueMicrotask(() => {
+						prev.release()
+					})
+				}
+			})
+			.catch(() => {
+				if (cancelled) return
+				const prev = activeCoverRefHandle.current
+				activeCoverRefHandle.current = null
+				setLoadedCover(null)
+				if (prev) {
+					queueMicrotask(() => {
+						prev.release()
+					})
+				}
+			})
+
+		return () => {
+			cancelled = true
+		}
+	}, [currentTrackCover])
+
+	useEffect(() => {
+		return () => {
+			const prev = activeCoverRefHandle.current
+			activeCoverRefHandle.current = null
+			prev?.release()
+		}
+	}, [])
+
+	const coverRef =
+		loadedCover && loadedCover.url === currentTrackCover
+			? loadedCover.ref
+			: null
+	const loadedCoverUrl = loadedCover?.url ?? null
 	const { width, height } = useWindowDimensions()
 	const isLandscape = width > height
 	const bvid =
@@ -204,16 +273,6 @@ export default function PlayerPage() {
 	const isFocused = useIsFocused()
 	const isPlaying = useIsPlaying()
 	const [palette, setPalette] = useState<ExtractedPalette | null>(null)
-	// 当前 ImageRef 对应的封面 URL。expo-image 在新图解码完成前会继续返回上一张图，
-	// 只有 ref 真正替换后才能认为新 URL 的封面已就绪。
-	const [loadedCoverUrl, setLoadedCoverUrl] = useState<string | null>(null)
-
-	useEffect(() => {
-		setLoadedCoverUrl(coverRef ? (currentTrackCover ?? null) : null)
-		// currentTrackCover 是有意省略的：它变化时 ImageRef 仍指向上一张封面，
-		// 若此时记录成新 URL，就会把上一首的提色结果缓存到新封面上。
-		// oxlint-disable-next-line react-hooks/exhaustive-deps
-	}, [coverRef])
 
 	const [isForeground, setIsForeground] = useState(
 		AppState.currentState === 'active',
@@ -566,7 +625,7 @@ export default function PlayerPage() {
 	const stageContainerRef = useRef<View | null>(null)
 	const normalCoverRef = useRef<View | null>(null)
 	const splitCoverRef = useRef<View | null>(null)
-	const suppressSplitEntranceRef = useRef(false)
+	const [suppressSplitEntrance, setSuppressSplitEntrance] = useState(false)
 	const transitionProgress = useSharedValue(0)
 	const transitionDirSV = useSharedValue(0)
 
@@ -624,7 +683,7 @@ export default function PlayerPage() {
 			setSettings({ enableSplitPlayerLayout: toMode === 'split' })
 			setTransition(null)
 			requestAnimationFrame(() => {
-				suppressSplitEntranceRef.current = false
+				setSuppressSplitEntrance(false)
 			})
 		},
 		[setSettings],
@@ -661,7 +720,7 @@ export default function PlayerPage() {
 		}
 
 		if (toMode === 'split') {
-			suppressSplitEntranceRef.current = true
+			setSuppressSplitEntrance(true)
 		}
 
 		const fromRect = await measureCoverRelativeToStage(
@@ -1138,7 +1197,7 @@ export default function PlayerPage() {
 										coverAnchorRef={splitCoverRef}
 										coverHidden={coverHidden}
 										suppressEntranceAnimation={
-											transition !== null || suppressSplitEntranceRef.current
+											transition !== null || suppressSplitEntrance
 										}
 										headerTopInset={headerTotalTop}
 										immersiveMode={isImmersiveActive}
