@@ -16,6 +16,14 @@ class AudioSpectrumAnalyzer {
     // Safe data storage ensuring thread safety (Tap runs on audio thread)
     private var frequencyData = [Float](repeating: 0, count: 512) // fftSize / 2
     private let lock = NSLock()
+    private var lastReadTime: TimeInterval = 0
+
+    var isRecentlyConsumed: Bool {
+        guard lock.try() else { return true }
+        let elapsed = Date().timeIntervalSinceReferenceDate - lastReadTime
+        lock.unlock()
+        return elapsed >= 0 && elapsed < 1.5
+    }
     
     private init() {
         fftSetup = vDSP_DFT_zop_CreateSetup(nil, vDSP_Length(fftSize), vDSP_DFT_Direction.FORWARD)
@@ -126,6 +134,7 @@ class AudioSpectrumAnalyzer {
     func fillSpectrumData(destination: UnsafeMutablePointer<Float32>, count: Int) {
         lock.lock()
         defer { lock.unlock() }
+        lastReadTime = Date().timeIntervalSinceReferenceDate
         
         let copyCount = min(count, frequencyData.count)
         // Safe copy

@@ -60,10 +60,15 @@ interface Settings {
 	immersivePlaybackMode?: ImmersivePlaybackMode
 	listPlayOrderMode?: ListPlayOrderMode
 	enableChristmasTheme?: boolean
+	christmasSnowSpeed?: number
+	christmasLightsIdleMode?: ChristmasLightsIdleMode
+	christmasLightsPlayingMode?: ChristmasLightsPlayingMode
 }
 
 type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'
 type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
+type ChristmasLightsIdleMode = 'rhythm' | 'steady'
+type ChristmasLightsPlayingMode = 'music' | 'rhythm' | 'steady'
 
 interface BilibiliUserSummary {
 	mid?: number
@@ -110,6 +115,8 @@ export type {
 	AppState,
 	BBPlayerAccount,
 	BilibiliUserSummary,
+	ChristmasLightsIdleMode,
+	ChristmasLightsPlayingMode,
 	ImmersivePlaybackMode,
 	ListPlayOrderMode,
 	Settings,
