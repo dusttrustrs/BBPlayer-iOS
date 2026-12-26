@@ -23,13 +23,6 @@ import Animated, {
 	useSharedValue,
 	withSpring,
 } from 'react-native-reanimated'
-import Svg, {
-	Circle,
-	Defs,
-	LinearGradient as SvgLinearGradient,
-	RadialGradient,
-	Stop,
-} from 'react-native-svg'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { SPRING_SNAPPY } from '@/constants/motion'
@@ -488,79 +481,6 @@ export function MainPlaybackControls({
 				}}
 				testID='player-play-pause'
 			>
-				{isPlayerChristmasTheme && (
-					<Svg
-						width={playButtonSize}
-						height={playButtonSize}
-						viewBox='0 0 32 32'
-						pointerEvents='none'
-						style={StyleSheet.absoluteFill}
-					>
-						<Defs>
-							<RadialGradient
-								id='playGoldHalo'
-								cx='50%'
-								cy='50%'
-								r='50%'
-							>
-								<Stop
-									offset='60%'
-									stopColor='#F5CE80'
-									stopOpacity='0.28'
-								/>
-								<Stop
-									offset='100%'
-									stopColor='#F5CE80'
-									stopOpacity='0'
-								/>
-							</RadialGradient>
-							<SvgLinearGradient
-								id='playGoldRing'
-								x1='0%'
-								y1='0%'
-								x2='100%'
-								y2='100%'
-							>
-								<Stop
-									offset='0%'
-									stopColor='#FFF7E4'
-								/>
-								<Stop
-									offset='34%'
-									stopColor='#ECC67A'
-								/>
-								<Stop
-									offset='70%'
-									stopColor='#C69145'
-								/>
-								<Stop
-									offset='100%'
-									stopColor='#F7DFAC'
-								/>
-							</SvgLinearGradient>
-						</Defs>
-						<Circle
-							cx={16}
-							cy={16}
-							r={14.8}
-							fill='url(#playGoldHalo)'
-						/>
-						<Circle
-							cx={16}
-							cy={16}
-							r={9.7}
-							fill='rgba(255, 245, 222, 0.08)'
-						/>
-						<Circle
-							cx={16}
-							cy={16}
-							r={10.2}
-							fill='none'
-							stroke='url(#playGoldRing)'
-							strokeWidth={1.6}
-						/>
-					</Svg>
-				)}
 				{debouncedBuffering ? (
 					<ActivityIndicator
 						size={playButtonSize * 0.6}

@@ -11,6 +11,7 @@ import {
 	Rect,
 	Skia,
 	SweepGradient,
+	type Transforms3d,
 	vec,
 } from '@shopify/react-native-skia'
 import { memo, useEffect, useRef, useState } from 'react'
@@ -88,66 +89,304 @@ const HALO_SWEEP_COLORS = [...PLAYER_CHRISTMAS_GOLD.haloSweepColors]
 const WAVE_SWEEP_COLORS = [...PLAYER_CHRISTMAS_GOLD.waveSweepColors]
 const WAVE_SWEEP_COLORS_REV = PLAYER_CHRISTMAS_GOLD.waveSweepColors.toReversed()
 
+const ORIGIN_VEC = vec(0, 0)
+const TWO_PI = Math.PI * 2
+const STAR_BASE_RADIUS = 10
+
+function makeConcaveStarPath() {
+	const builder = Skia.PathBuilder.Make()
+	builder.moveTo(0, -10)
+	builder.quadTo(0.18, -1.6, 0.82, -0.82)
+	builder.quadTo(1.6, -0.18, 10, 0)
+	builder.quadTo(1.6, 0.18, 0.82, 0.82)
+	builder.quadTo(0.18, 1.6, 0, 10)
+	builder.quadTo(-0.18, 1.6, -0.82, 0.82)
+	builder.quadTo(-1.6, 0.18, -10, 0)
+	builder.quadTo(-1.6, -0.18, -0.82, -0.82)
+	builder.quadTo(-0.18, -1.6, 0, -10)
+	builder.close()
+	return builder.build()
+}
+
+const STAR_MAIN_PATH = makeConcaveStarPath()
+
+const BULB_HALO_COLORS = [
+	'rgba(255, 244, 204, 0.92)',
+	'rgba(255, 210, 118, 0.56)',
+	'rgba(255, 174, 66, 0.2)',
+	'rgba(255, 166, 48, 0)',
+]
+const BULB_HALO_POSITIONS = [0, 0.28, 0.6, 1]
+
+const BULB_INNER_COLORS = [
+	'rgba(255, 255, 248, 1)',
+	'rgba(255, 234, 178, 0.72)',
+	'rgba(255, 206, 114, 0)',
+]
+const BULB_INNER_POSITIONS = [0, 0.45, 1]
+
+const STAR_GRADIENT_COLORS = [
+	'#FFFFFF',
+	'#FFF8E2',
+	'rgba(255, 224, 148, 0.54)',
+	'rgba(255, 206, 110, 0)',
+]
+const STAR_GRADIENT_POSITIONS = [0, 0.22, 0.58, 1]
+
+type WaveRingIndex = 0 | 1 | 2
+
 interface FairyLightSpec {
 	id: string
-	index: number
+	ringIndex: WaveRingIndex
+	samplePos: number
 	angleRad: number
 	cos: number
 	sin: number
+	barIndex: number
+	barCos: number
+	barSin: number
 	isPrimary: boolean
 	coreRadius: number
-	glowRadius: number
-	barIndex: number
-	color: string
+	haloRadius: number
+	starRadius: number
+	twinklePeriodSec: number
 	phaseOffset: number
 }
 
-const FAIRY_LIGHT_COUNT = 14
-const FAIRY_LIGHTS: readonly FairyLightSpec[] = Array.from(
-	{ length: FAIRY_LIGHT_COUNT },
-	(_, i) => {
-		const frac = i / FAIRY_LIGHT_COUNT
-		const angleRad = frac * Math.PI * 2 - Math.PI / 2
-		const isPrimary = i % 2 === 0
+interface FairyLightSeed {
+	deg: number
+	ringIndex: WaveRingIndex
+	isPrimary: boolean
+	coreRadius: number
+	haloRadius: number
+	starRadius: number
+	twinklePeriodSec: number
+	phaseOffset: number
+}
+
+// 15 颗错落分布的圣诞灯珠（ring 0 / 1 / 2 各 5 颗；6 颗主十字星芒 + 9 颗次级小灯珠）
+const FAIRY_LIGHT_SEEDS: readonly FairyLightSeed[] = [
+	{
+		deg: 24,
+		ringIndex: 0,
+		isPrimary: true,
+		coreRadius: 2.65,
+		haloRadius: 13.5,
+		starRadius: 13.0,
+		twinklePeriodSec: 3.4,
+		phaseOffset: 0.3,
+	},
+	{
+		deg: 49,
+		ringIndex: 2,
+		isPrimary: false,
+		coreRadius: 1.85,
+		haloRadius: 8.6,
+		starRadius: 0,
+		twinklePeriodSec: 4.1,
+		phaseOffset: 2.1,
+	},
+	{
+		deg: 74,
+		ringIndex: 1,
+		isPrimary: true,
+		coreRadius: 2.5,
+		haloRadius: 12.6,
+		starRadius: 11.5,
+		twinklePeriodSec: 3.9,
+		phaseOffset: 4.2,
+	},
+	{
+		deg: 98,
+		ringIndex: 0,
+		isPrimary: false,
+		coreRadius: 1.95,
+		haloRadius: 9.2,
+		starRadius: 0,
+		twinklePeriodSec: 2.9,
+		phaseOffset: 1.4,
+	},
+	{
+		deg: 123,
+		ringIndex: 2,
+		isPrimary: false,
+		coreRadius: 1.75,
+		haloRadius: 8.2,
+		starRadius: 0,
+		twinklePeriodSec: 4.6,
+		phaseOffset: 5.0,
+	},
+	{
+		deg: 146,
+		ringIndex: 1,
+		isPrimary: false,
+		coreRadius: 1.9,
+		haloRadius: 9.0,
+		starRadius: 0,
+		twinklePeriodSec: 3.2,
+		phaseOffset: 3.3,
+	},
+	{
+		deg: 168,
+		ringIndex: 2,
+		isPrimary: true,
+		coreRadius: 2.55,
+		haloRadius: 12.8,
+		starRadius: 12.2,
+		twinklePeriodSec: 3.7,
+		phaseOffset: 1.8,
+	},
+	{
+		deg: 197,
+		ringIndex: 0,
+		isPrimary: true,
+		coreRadius: 2.7,
+		haloRadius: 14.0,
+		starRadius: 13.5,
+		twinklePeriodSec: 4.3,
+		phaseOffset: 5.4,
+	},
+	{
+		deg: 222,
+		ringIndex: 1,
+		isPrimary: false,
+		coreRadius: 1.8,
+		haloRadius: 8.5,
+		starRadius: 0,
+		twinklePeriodSec: 3.0,
+		phaseOffset: 0.9,
+	},
+	{
+		deg: 245,
+		ringIndex: 0,
+		isPrimary: false,
+		coreRadius: 2.0,
+		haloRadius: 9.4,
+		starRadius: 0,
+		twinklePeriodSec: 4.8,
+		phaseOffset: 2.7,
+	},
+	{
+		deg: 268,
+		ringIndex: 2,
+		isPrimary: false,
+		coreRadius: 1.75,
+		haloRadius: 8.4,
+		starRadius: 0,
+		twinklePeriodSec: 3.5,
+		phaseOffset: 4.6,
+	},
+	{
+		deg: 291,
+		ringIndex: 1,
+		isPrimary: true,
+		coreRadius: 2.55,
+		haloRadius: 13.0,
+		starRadius: 12.0,
+		twinklePeriodSec: 3.1,
+		phaseOffset: 3.7,
+	},
+	{
+		deg: 314,
+		ringIndex: 0,
+		isPrimary: false,
+		coreRadius: 1.85,
+		haloRadius: 8.8,
+		starRadius: 0,
+		twinklePeriodSec: 4.4,
+		phaseOffset: 1.1,
+	},
+	{
+		deg: 335,
+		ringIndex: 2,
+		isPrimary: true,
+		coreRadius: 2.45,
+		haloRadius: 12.2,
+		starRadius: 11.2,
+		twinklePeriodSec: 3.8,
+		phaseOffset: 5.8,
+	},
+	{
+		deg: 353,
+		ringIndex: 1,
+		isPrimary: false,
+		coreRadius: 1.8,
+		haloRadius: 8.4,
+		starRadius: 0,
+		twinklePeriodSec: 2.8,
+		phaseOffset: 2.4,
+	},
+]
+
+const FAIRY_LIGHTS: readonly FairyLightSpec[] = FAIRY_LIGHT_SEEDS.map(
+	(seed, i) => {
+		const frac = seed.deg / 360
+		const angleRad = frac * TWO_PI - Math.PI / 2
+		const barIndex = Math.round(frac * BAR_COUNT) % BAR_COUNT
+		const barAngle = (barIndex / BAR_COUNT) * TWO_PI - Math.PI / 2
 		return {
 			id: `fairy-${i}`,
-			index: i,
+			ringIndex: seed.ringIndex,
+			samplePos: frac * WAVE_RING_POINTS,
 			angleRad,
 			cos: Math.cos(angleRad),
 			sin: Math.sin(angleRad),
-			isPrimary,
-			coreRadius: isPrimary ? 2.05 : 1.5,
-			glowRadius: isPrimary ? 5.2 : 3.9,
-			barIndex: Math.floor(frac * BAR_COUNT) % BAR_COUNT,
-			color: isPrimary ? '#FFFDF5' : '#F8D88C',
-			phaseOffset: i * 1.13,
+			barIndex,
+			barCos: Math.cos(barAngle),
+			barSin: Math.sin(barAngle),
+			isPrimary: seed.isPrimary,
+			coreRadius: seed.coreRadius,
+			haloRadius: seed.haloRadius,
+			starRadius: seed.starRadius,
+			twinklePeriodSec: seed.twinklePeriodSec,
+			phaseOffset: seed.phaseOffset,
 		}
 	},
 )
 
-function buildCrossStarPath(cx: number, cy: number, rayLen: number) {
-	'worklet'
-	const builder = Skia.PathBuilder.Make()
-	if (rayLen <= 0.35) {
-		return builder.build()
-	}
-	const diagLen = rayLen * 0.42
-	const inner = Math.max(0.45, rayLen * 0.16)
-	builder.moveTo(cx, cy - rayLen)
-	builder.lineTo(cx + inner, cy - inner)
-	builder.lineTo(cx + rayLen, cy)
-	builder.lineTo(cx + inner, cy + inner)
-	builder.lineTo(cx, cy + rayLen)
-	builder.lineTo(cx - inner, cy + inner)
-	builder.lineTo(cx - rayLen, cy)
-	builder.lineTo(cx - inner, cy - inner)
-	builder.close()
-	builder.moveTo(cx - diagLen, cy - diagLen)
-	builder.lineTo(cx + diagLen, cy + diagLen)
-	builder.moveTo(cx + diagLen, cy - diagLen)
-	builder.lineTo(cx - diagLen, cy + diagLen)
-	return builder.build()
+interface AmbientDustSpec {
+	id: string
+	cos: number
+	sin: number
+	radiusFrac: number
+	radius: number
+	periodSec: number
+	phase: number
 }
+
+const AMBIENT_DUST_SECS: readonly {
+	deg: number
+	radiusFrac: number
+	radius: number
+	periodSec: number
+	phase: number
+}[] = [
+	{ deg: 12, radiusFrac: 0.96, radius: 1.0, periodSec: 4.4, phase: 0.5 },
+	{ deg: 40, radiusFrac: 1.01, radius: 1.2, periodSec: 5.3, phase: 2.2 },
+	{ deg: 85, radiusFrac: 0.88, radius: 0.9, periodSec: 3.9, phase: 4.0 },
+	{ deg: 112, radiusFrac: 1.02, radius: 1.15, periodSec: 5.8, phase: 1.1 },
+	{ deg: 158, radiusFrac: 0.92, radius: 0.85, periodSec: 4.1, phase: 3.5 },
+	{ deg: 184, radiusFrac: 0.99, radius: 1.3, periodSec: 6.2, phase: 5.1 },
+	{ deg: 213, radiusFrac: 0.84, radius: 0.95, periodSec: 3.6, phase: 2.8 },
+	{ deg: 256, radiusFrac: 0.97, radius: 1.1, periodSec: 4.9, phase: 0.9 },
+	{ deg: 303, radiusFrac: 1.0, radius: 1.25, periodSec: 5.5, phase: 4.4 },
+	{ deg: 344, radiusFrac: 0.78, radius: 0.9, periodSec: 4.2, phase: 1.9 },
+]
+
+const AMBIENT_DUST_SPECS: readonly AmbientDustSpec[] = AMBIENT_DUST_SECS.map(
+	(d, i) => {
+		const angleRad = (d.deg / 360) * TWO_PI - Math.PI / 2
+		return {
+			id: `dust-${i}`,
+			cos: Math.cos(angleRad),
+			sin: Math.sin(angleRad),
+			radiusFrac: d.radiusFrac,
+			radius: d.radius,
+			periodSec: d.periodSec,
+			phase: d.phase,
+		}
+	},
+)
 
 function sampleBandEnergy(
 	rawData: Float32Array,
@@ -311,7 +550,7 @@ function stepBeatTracker(
 }
 
 /**
- * 与波浪圆环完全共用的单角半径计算函数，保证灯珠 100% 严丝合缝贴合在实时波浪曲线上
+ * 与波浪圆环完全共用的单角半径计算函数
  */
 function computeHarmonicWaveRadiusAtAngle(
 	theta: number,
@@ -340,21 +579,162 @@ function computeHarmonicWaveRadiusAtAngle(
 	return Math.max(minRadius, baseRadius + radialOffset)
 }
 
-function buildCircularHarmonicWavePath(
+/**
+ * 单一数据源：计算指定谐波圆环第 sampleIdx 个采样点的绝对坐标
+ */
+function getRingPoint(
+	ringIndex: WaveRingIndex,
+	sampleIdx: number,
 	center: number,
-	baseRadius: number,
 	minRadius: number,
-	maxWaveAmp: number,
-	amp1: number,
-	amp2: number,
-	amp3: number,
-	harm1: number,
-	harm2: number,
-	harm3: number,
-	phase1: number,
-	phase2: number,
-	phase3: number,
-	envelopePhase: number,
+	maxBarHeight: number,
+	p: Float32Array,
+	christmasTheme: boolean,
+): { x: number; y: number } {
+	'worklet'
+	const theta = WAVE_RING_ANGLES[sampleIdx]
+	const bass = christmasTheme ? 0.36 + 0.64 * p[0] : p[0]
+	const mid = christmasTheme ? 0.32 + 0.68 * p[1] : p[1]
+	const treble = christmasTheme ? 0.26 + 0.74 * p[2] : p[2]
+
+	let r: number
+	if (ringIndex === 0) {
+		const energy = Math.min(1, bass * 0.55 + mid * 0.3 + treble * 0.15)
+		r = computeHarmonicWaveRadiusAtAngle(
+			theta,
+			minRadius + energy * maxBarHeight * 0.16,
+			minRadius,
+			maxBarHeight * 0.82 * energy,
+			0.56 * bass + 0.14 * mid,
+			0.3 * mid + 0.08 * bass,
+			0.16 * treble + 0.06 * mid,
+			3,
+			5,
+			8,
+			p[3],
+			p[4],
+			p[5],
+			p[6],
+		)
+	} else if (ringIndex === 1) {
+		const energy = Math.min(1, bass * 0.4 + mid * 0.42 + treble * 0.18)
+		r = computeHarmonicWaveRadiusAtAngle(
+			theta,
+			minRadius + energy * maxBarHeight * 0.12,
+			minRadius,
+			maxBarHeight * 0.68 * energy,
+			0.5 * mid + 0.16 * bass,
+			0.32 * bass + 0.1 * treble,
+			0.18 * treble + 0.06 * mid,
+			2,
+			4,
+			7,
+			-p[3] * 0.82 + 1.15,
+			-p[4] * 1.08 + 0.4,
+			p[5] * 0.88 + 2.0,
+			-p[6] * 0.75 + 1.05,
+		)
+	} else {
+		const energy = Math.min(1, bass * 0.35 + mid * 0.35 + treble * 0.3)
+		r = computeHarmonicWaveRadiusAtAngle(
+			theta,
+			minRadius + energy * maxBarHeight * 0.08,
+			minRadius,
+			maxBarHeight * 0.52 * energy,
+			0.48 * bass + 0.12 * treble,
+			0.32 * mid + 0.08 * bass,
+			0.2 * treble,
+			2,
+			3,
+			6,
+			p[3] * 0.62 + 2.35,
+			p[4] * 0.78 + 1.4,
+			-p[5] * 1.12 + 0.6,
+			p[6] * 0.55 + 2.1,
+		)
+	}
+
+	if (christmasTheme) {
+		r = Math.min(minRadius + maxBarHeight * 0.94, Math.max(minRadius, r))
+	}
+
+	return {
+		x: center + r * WAVE_RING_COS[sampleIdx],
+		y: center + r * WAVE_RING_SIN[sampleIdx],
+	}
+}
+
+/**
+ * 精确求值闭环二次贝塞尔曲线在连续采样位置 samplePos ∈ [0, WAVE_RING_POINTS) 上的点，
+ * 与 buildCircularHarmonicWavePath 的 quadTo 中心线完全重合（0px 偏移）
+ */
+function getRingCurvePoint(
+	ringIndex: WaveRingIndex,
+	samplePos: number,
+	center: number,
+	minRadius: number,
+	maxBarHeight: number,
+	p: Float32Array,
+	christmasTheme: boolean,
+): { x: number; y: number } {
+	'worklet'
+	const n = WAVE_RING_POINTS
+	const wrapped = ((samplePos % n) + n) % n
+	const i = Math.floor(wrapped) % n
+	const u = wrapped - Math.floor(wrapped)
+	const prev = (i - 1 + n) % n
+	const next = (i + 1) % n
+
+	const pPrev = getRingPoint(
+		ringIndex,
+		prev,
+		center,
+		minRadius,
+		maxBarHeight,
+		p,
+		christmasTheme,
+	)
+	const pCurr = getRingPoint(
+		ringIndex,
+		i,
+		center,
+		minRadius,
+		maxBarHeight,
+		p,
+		christmasTheme,
+	)
+	const pNext = getRingPoint(
+		ringIndex,
+		next,
+		center,
+		minRadius,
+		maxBarHeight,
+		p,
+		christmasTheme,
+	)
+
+	const m0x = (pPrev.x + pCurr.x) * 0.5
+	const m0y = (pPrev.y + pCurr.y) * 0.5
+	const m1x = (pCurr.x + pNext.x) * 0.5
+	const m1y = (pCurr.y + pNext.y) * 0.5
+	const oneMinusU = 1 - u
+	const w0 = oneMinusU * oneMinusU
+	const w1 = 2 * oneMinusU * u
+	const w2 = u * u
+
+	return {
+		x: w0 * m0x + w1 * pCurr.x + w2 * m1x,
+		y: w0 * m0y + w1 * pCurr.y + w2 * m1y,
+	}
+}
+
+function buildCircularHarmonicWavePath(
+	ringIndex: WaveRingIndex,
+	center: number,
+	minRadius: number,
+	maxBarHeight: number,
+	p: Float32Array,
+	christmasTheme: boolean,
 ) {
 	'worklet'
 	const n = WAVE_RING_POINTS
@@ -362,25 +742,17 @@ function buildCircularHarmonicWavePath(
 	const ys = new Array<number>(n)
 
 	for (let i = 0; i < n; i++) {
-		const theta = WAVE_RING_ANGLES[i]
-		const r = computeHarmonicWaveRadiusAtAngle(
-			theta,
-			baseRadius,
+		const pt = getRingPoint(
+			ringIndex,
+			i,
+			center,
 			minRadius,
-			maxWaveAmp,
-			amp1,
-			amp2,
-			amp3,
-			harm1,
-			harm2,
-			harm3,
-			phase1,
-			phase2,
-			phase3,
-			envelopePhase,
+			maxBarHeight,
+			p,
+			christmasTheme,
 		)
-		xs[i] = center + r * WAVE_RING_COS[i]
-		ys[i] = center + r * WAVE_RING_SIN[i]
+		xs[i] = pt.x
+		ys[i] = pt.y
 	}
 
 	const builder = Skia.PathBuilder.Make()
@@ -399,7 +771,229 @@ function buildCircularHarmonicWavePath(
 	return builder.build()
 }
 
-// waveParams layout: [bass, mid, treble, phase1, phase2, phase3, envelopePhase, beatPulse, midPulse, playBlend]
+function computeBulbLuminosity(
+	isPrimary: boolean,
+	twinklePeriodSec: number,
+	phaseOffset: number,
+	beat: number,
+	midP: number,
+	treble: number,
+	blend: number,
+	twinkleClockSec: number,
+): number {
+	'worklet'
+	const breath =
+		0.5 +
+		0.5 * Math.sin((twinkleClockSec * TWO_PI) / twinklePeriodSec + phaseOffset)
+	const breathShape = Math.pow(breath, isPrimary ? 1.35 : 1.15)
+	const idleLum = isPrimary
+		? 0.34 + breathShape * 0.58
+		: 0.24 + breathShape * 0.42
+	const activeLum = isPrimary
+		? 0.28 + breathShape * 0.34 + beat * 0.52 + midP * 0.14
+		: 0.2 + breathShape * 0.3 + midP * 0.42 + treble * 0.22
+	const clampedActive = activeLum > 1 ? 1 : activeLum
+	const mixed = idleLum * (1 - blend) + clampedActive * blend
+	return mixed < 0 ? 0 : mixed > 1 ? 1 : mixed
+}
+
+/**
+ * 4 层通透光学圣诞灯珠（外层暖金径向光晕 + 内层暖白柔光 + 主灯珠双层尖锐十字星芒 + 高光灯芯）
+ */
+const OpticalFairyLightGroup = memo(function OpticalFairyLightGroup({
+	spec,
+	isCompact,
+	positionTransform,
+	lum,
+}: {
+	spec: FairyLightSpec
+	isCompact: boolean
+	positionTransform: SharedValue<Transforms3d>
+	lum: SharedValue<number>
+}) {
+	const sizeScale = isCompact ? 0.64 : 1
+
+	const outerHaloR = useDerivedValue(() => {
+		'worklet'
+		return Math.max(1, spec.haloRadius * sizeScale * (0.78 + 0.52 * lum.value))
+	}, [lum, sizeScale, spec.haloRadius])
+
+	const outerHaloOpacity = useDerivedValue(() => {
+		'worklet'
+		return 0.28 + 0.62 * lum.value
+	}, [lum])
+
+	const innerBloomR = useDerivedValue(() => {
+		'worklet'
+		return Math.max(
+			1,
+			spec.coreRadius * 2.4 * sizeScale * (0.82 + 0.45 * lum.value),
+		)
+	}, [lum, sizeScale, spec.coreRadius])
+
+	const innerBloomOpacity = useDerivedValue(() => {
+		'worklet'
+		return 0.5 + 0.48 * lum.value
+	}, [lum])
+
+	const coreR = useDerivedValue(() => {
+		'worklet'
+		return Math.max(
+			0.8,
+			spec.coreRadius * sizeScale * (0.86 + 0.28 * lum.value),
+		)
+	}, [lum, sizeScale, spec.coreRadius])
+
+	const coreOpacity = useDerivedValue(() => {
+		'worklet'
+		return 0.72 + 0.28 * lum.value
+	}, [lum])
+
+	const mainStarTransform = useDerivedValue<Transforms3d>(() => {
+		'worklet'
+		const starFactor = Math.max(0, (lum.value - 0.18) / 0.82)
+		const s =
+			((spec.starRadius * sizeScale) / STAR_BASE_RADIUS) *
+			(0.38 + 0.92 * starFactor)
+		return [{ scale: s }]
+	}, [lum, sizeScale, spec.starRadius])
+
+	const mainStarOpacity = useDerivedValue(() => {
+		'worklet'
+		const starFactor = Math.max(0, (lum.value - 0.18) / 0.82)
+		return Math.min(1, starFactor * 1.12)
+	}, [lum])
+
+	const diagStarTransform = useDerivedValue<Transforms3d>(() => {
+		'worklet'
+		const starFactor = Math.max(0, (lum.value - 0.18) / 0.82)
+		const mainS =
+			((spec.starRadius * sizeScale) / STAR_BASE_RADIUS) *
+			(0.38 + 0.92 * starFactor)
+		return [{ rotate: Math.PI / 4 }, { scale: mainS * 0.44 }]
+	}, [lum, sizeScale, spec.starRadius])
+
+	const diagStarOpacity = useDerivedValue(() => {
+		'worklet'
+		const starFactor = Math.max(0, (lum.value - 0.18) / 0.82)
+		return Math.min(0.45, starFactor * 0.45)
+	}, [lum])
+
+	return (
+		<Group transform={positionTransform}>
+			<Circle
+				cx={0}
+				cy={0}
+				r={outerHaloR}
+				opacity={outerHaloOpacity}
+			>
+				<RadialGradient
+					c={ORIGIN_VEC}
+					r={outerHaloR}
+					colors={BULB_HALO_COLORS}
+					positions={BULB_HALO_POSITIONS}
+				/>
+			</Circle>
+			<Circle
+				cx={0}
+				cy={0}
+				r={innerBloomR}
+				opacity={innerBloomOpacity}
+			>
+				<RadialGradient
+					c={ORIGIN_VEC}
+					r={innerBloomR}
+					colors={BULB_INNER_COLORS}
+					positions={BULB_INNER_POSITIONS}
+				/>
+			</Circle>
+			{spec.isPrimary && (
+				<>
+					<Group
+						transform={diagStarTransform}
+						opacity={diagStarOpacity}
+					>
+						<Path
+							path={STAR_MAIN_PATH}
+							style='fill'
+						>
+							<RadialGradient
+								c={ORIGIN_VEC}
+								r={STAR_BASE_RADIUS}
+								colors={STAR_GRADIENT_COLORS}
+								positions={STAR_GRADIENT_POSITIONS}
+							/>
+						</Path>
+					</Group>
+					<Group
+						transform={mainStarTransform}
+						opacity={mainStarOpacity}
+					>
+						<Path
+							path={STAR_MAIN_PATH}
+							style='fill'
+						>
+							<RadialGradient
+								c={ORIGIN_VEC}
+								r={STAR_BASE_RADIUS}
+								colors={STAR_GRADIENT_COLORS}
+								positions={STAR_GRADIENT_POSITIONS}
+							/>
+						</Path>
+					</Group>
+				</>
+			)}
+			<Circle
+				cx={0}
+				cy={0}
+				r={coreR}
+				color='#FFFDF7'
+				opacity={coreOpacity}
+			/>
+		</Group>
+	)
+})
+
+const AmbientDustDot = memo(function AmbientDustDot({
+	spec,
+	center,
+	minRadius,
+	maxBarHeight,
+	isCompact,
+	waveParams,
+}: {
+	spec: AmbientDustSpec
+	center: number
+	minRadius: number
+	maxBarHeight: number
+	isCompact: boolean
+	waveParams: SharedValue<Float32Array>
+}) {
+	const rPos = minRadius + maxBarHeight * spec.radiusFrac
+	const cx = center + rPos * spec.cos
+	const cy = center + rPos * spec.sin
+	const dotR = spec.radius * (isCompact ? 0.8 : 1)
+
+	const opacity = useDerivedValue(() => {
+		'worklet'
+		const t = waveParams.value[10]
+		const wave =
+			0.5 + 0.5 * Math.sin((t * TWO_PI) / spec.periodSec + spec.phase)
+		return 0.12 + wave * 0.22
+	}, [spec.periodSec, spec.phase, waveParams])
+
+	return (
+		<Circle
+			cx={cx}
+			cy={cy}
+			r={dotR}
+			color='#FFEFC7'
+			opacity={opacity}
+		/>
+	)
+})
+
+// waveParams layout: [bass, mid, treble, phase1, phase2, phase3, envelopePhase, beatPulse, midPulse, playBlend, twinkleClockSec]
 const WaveAttachedFairyLightDot = memo(function WaveAttachedFairyLightDot({
 	spec,
 	center,
@@ -415,167 +1009,53 @@ const WaveAttachedFairyLightDot = memo(function WaveAttachedFairyLightDot({
 	isCompact: boolean
 	waveParams: SharedValue<Float32Array>
 }) {
-	const cx = useDerivedValue(() => {
+	const positionTransform = useDerivedValue<Transforms3d>(() => {
 		'worklet'
-		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		const energy = Math.min(1, bass * 0.55 + mid * 0.3 + treble * 0.15)
-		const r = computeHarmonicWaveRadiusAtAngle(
-			spec.angleRad,
-			minRadius + energy * maxBarHeight * 0.16,
+		const pt = getRingCurvePoint(
+			spec.ringIndex,
+			spec.samplePos,
+			center,
 			minRadius,
-			maxBarHeight * 0.82 * energy,
-			0.56 * bass + 0.14 * mid,
-			0.3 * mid + 0.08 * bass,
-			0.16 * treble + 0.06 * mid,
-			3,
-			5,
-			8,
-			p[3],
-			p[4],
-			p[5],
-			p[6],
+			maxBarHeight,
+			waveParams.value,
+			true,
 		)
-		return center + r * spec.cos
-	}, [center, maxBarHeight, minRadius, spec.angleRad, spec.cos, waveParams])
+		return [{ translateX: pt.x }, { translateY: pt.y }]
+	}, [
+		center,
+		maxBarHeight,
+		minRadius,
+		spec.ringIndex,
+		spec.samplePos,
+		waveParams,
+	])
 
-	const cy = useDerivedValue(() => {
+	const lum = useDerivedValue(() => {
 		'worklet'
 		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		const energy = Math.min(1, bass * 0.55 + mid * 0.3 + treble * 0.15)
-		const r = computeHarmonicWaveRadiusAtAngle(
-			spec.angleRad,
-			minRadius + energy * maxBarHeight * 0.16,
-			minRadius,
-			maxBarHeight * 0.82 * energy,
-			0.56 * bass + 0.14 * mid,
-			0.3 * mid + 0.08 * bass,
-			0.16 * treble + 0.06 * mid,
-			3,
-			5,
-			8,
-			p[3],
-			p[4],
-			p[5],
-			p[6],
+		return computeBulbLuminosity(
+			spec.isPrimary,
+			spec.twinklePeriodSec,
+			spec.phaseOffset,
+			p[7],
+			p[8],
+			p[2],
+			p[9],
+			p[10],
 		)
-		return center + r * spec.sin
-	}, [center, maxBarHeight, minRadius, spec.angleRad, spec.sin, waveParams])
-
-	const glowR = useDerivedValue(() => {
-		'worklet'
-		const p = waveParams.value
-		const beat = p[7]
-		const midP = p[8]
-		const blend = p[9]
-		const pulse = spec.isPrimary ? beat : midP * 0.7 + p[2] * 0.3
-		return (
-			spec.glowRadius * (0.9 + pulse * (spec.isPrimary ? 0.92 : 0.6) * blend)
-		)
-	}, [spec.glowRadius, spec.isPrimary, waveParams])
-
-	const coreR = useDerivedValue(() => {
-		'worklet'
-		const p = waveParams.value
-		const beat = p[7]
-		const midP = p[8]
-		const blend = p[9]
-		const pulse = spec.isPrimary ? beat : midP * 0.65
-		return (
-			spec.coreRadius * (1 + pulse * (spec.isPrimary ? 0.42 : 0.25) * blend)
-		)
-	}, [spec.coreRadius, spec.isPrimary, waveParams])
-
-	const glowOpacity = useDerivedValue(() => {
-		'worklet'
-		const p = waveParams.value
-		const beat = p[7]
-		const midP = p[8]
-		const blend = p[9]
-		const idle = spec.isPrimary ? 0.26 : 0.2
-		const active = spec.isPrimary
-			? 0.22 + beat * 0.68
-			: 0.18 + midP * 0.48 + p[2] * 0.16
-		return idle * (1 - blend) + Math.min(0.95, active) * blend
-	}, [spec.isPrimary, waveParams])
-
-	const coreOpacity = useDerivedValue(() => {
-		'worklet'
-		const p = waveParams.value
-		const beat = p[7]
-		const midP = p[8]
-		const blend = p[9]
-		const idle = spec.isPrimary ? 0.56 : 0.46
-		const active = spec.isPrimary
-			? 0.48 + beat * 0.52
-			: 0.38 + midP * 0.46 + p[2] * 0.16
-		return idle * (1 - blend) + Math.min(1, active) * blend
-	}, [spec.isPrimary, waveParams])
-
-	const starPath = useDerivedValue(() => {
-		'worklet'
-		if (!spec.isPrimary) return Skia.PathBuilder.Make().build()
-		const p = waveParams.value
-		const beat = p[7]
-		const blend = p[9]
-		const rayLen = (isCompact ? 4.8 : 8.8) * beat * blend
-		return buildCrossStarPath(cx.value, cy.value, rayLen)
-	}, [cx, cy, isCompact, spec.isPrimary, waveParams])
-
-	const starOpacity = useDerivedValue(() => {
-		'worklet'
-		const p = waveParams.value
-		return spec.isPrimary ? Math.min(1, p[7] * p[9] * 1.15) : 0
-	}, [spec.isPrimary, waveParams])
+	}, [spec.isPrimary, spec.phaseOffset, spec.twinklePeriodSec, waveParams])
 
 	return (
-		<Group>
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={glowR}
-				color={spec.color}
-				opacity={glowOpacity}
-			>
-				<BlurMask
-					blur={isCompact ? 3.5 : 5.5}
-					style='normal'
-				/>
-			</Circle>
-			{spec.isPrimary && (
-				<Path
-					path={starPath}
-					color='#FFFDF2'
-					style='fill'
-					opacity={starOpacity}
-				/>
-			)}
-			{spec.isPrimary && (
-				<Path
-					path={starPath}
-					color='#FFFDF2'
-					style='stroke'
-					strokeWidth={0.85}
-					strokeCap='round'
-					opacity={starOpacity}
-				/>
-			)}
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={coreR}
-				color={spec.color}
-				opacity={coreOpacity}
-			/>
-		</Group>
+		<OpticalFairyLightGroup
+			spec={spec}
+			isCompact={isCompact}
+			positionTransform={positionTransform}
+			lum={lum}
+		/>
 	)
 })
 
+// beatState layout: [beatPulse, midPulse, playBlend, twinkleClockSec]
 const TipAttachedFairyLightDot = memo(function TipAttachedFairyLightDot({
 	spec,
 	center,
@@ -595,216 +1075,107 @@ const TipAttachedFairyLightDot = memo(function TipAttachedFairyLightDot({
 	frequencyData: SharedValue<Float32Array>
 	beatState: SharedValue<Float32Array>
 }) {
-	const cx = useDerivedValue(() => {
+	const positionTransform = useDerivedValue<Transforms3d>(() => {
 		'worklet'
 		const val = frequencyData.value[spec.barIndex] || 0
 		const barHeight = Math.min(
 			Math.max(val * maxBarHeight, minBarHeight),
 			maxBarHeight,
 		)
-		return center + (baseRadius + barHeight) * spec.cos
+		const r = baseRadius + barHeight
+		return [
+			{ translateX: center + r * spec.barCos },
+			{ translateY: center + r * spec.barSin },
+		]
 	}, [
 		baseRadius,
 		center,
 		frequencyData,
 		maxBarHeight,
 		minBarHeight,
+		spec.barCos,
 		spec.barIndex,
-		spec.cos,
+		spec.barSin,
 	])
 
-	const cy = useDerivedValue(() => {
+	const lum = useDerivedValue(() => {
 		'worklet'
-		const val = frequencyData.value[spec.barIndex] || 0
-		const barHeight = Math.min(
-			Math.max(val * maxBarHeight, minBarHeight),
-			maxBarHeight,
+		const b = beatState.value
+		return computeBulbLuminosity(
+			spec.isPrimary,
+			spec.twinklePeriodSec,
+			spec.phaseOffset,
+			b[0],
+			b[1],
+			frequencyData.value[spec.barIndex] || 0,
+			b[2],
+			b[3],
 		)
-		return center + (baseRadius + barHeight) * spec.sin
 	}, [
-		baseRadius,
-		center,
+		beatState,
 		frequencyData,
-		maxBarHeight,
-		minBarHeight,
 		spec.barIndex,
-		spec.sin,
+		spec.isPrimary,
+		spec.phaseOffset,
+		spec.twinklePeriodSec,
 	])
-
-	const glowR = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		const pulse = spec.isPrimary ? b[0] : b[1] * 0.7
-		return (
-			spec.glowRadius * (0.85 + pulse * (spec.isPrimary ? 0.9 : 0.55) * b[2])
-		)
-	}, [beatState, spec.glowRadius, spec.isPrimary])
-
-	const glowOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		const blend = b[2]
-		const idle = spec.isPrimary ? 0.24 : 0.18
-		const active = spec.isPrimary ? 0.2 + b[0] * 0.7 : 0.18 + b[1] * 0.5
-		return idle * (1 - blend) + Math.min(0.95, active) * blend
-	}, [beatState, spec.isPrimary])
-
-	const coreOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		const blend = b[2]
-		const idle = spec.isPrimary ? 0.54 : 0.44
-		const active = spec.isPrimary ? 0.45 + b[0] * 0.55 : 0.36 + b[1] * 0.52
-		return idle * (1 - blend) + Math.min(1, active) * blend
-	}, [beatState, spec.isPrimary])
-
-	const starPath = useDerivedValue(() => {
-		'worklet'
-		if (!spec.isPrimary) return Skia.PathBuilder.Make().build()
-		const b = beatState.value
-		return buildCrossStarPath(
-			cx.value,
-			cy.value,
-			(isCompact ? 4.5 : 8.2) * b[0] * b[2],
-		)
-	}, [beatState, cx, cy, isCompact, spec.isPrimary])
-
-	const starOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		return spec.isPrimary ? Math.min(1, b[0] * b[2] * 1.15) : 0
-	}, [beatState, spec.isPrimary])
 
 	return (
-		<Group>
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={glowR}
-				color={spec.color}
-				opacity={glowOpacity}
-			>
-				<BlurMask
-					blur={isCompact ? 3.5 : 5}
-					style='normal'
-				/>
-			</Circle>
-			{spec.isPrimary && (
-				<Path
-					path={starPath}
-					color='#FFFDF2'
-					style='fill'
-					opacity={starOpacity}
-				/>
-			)}
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={spec.coreRadius}
-				color={spec.color}
-				opacity={coreOpacity}
-			/>
-		</Group>
+		<OpticalFairyLightGroup
+			spec={spec}
+			isCompact={isCompact}
+			positionTransform={positionTransform}
+			lum={lum}
+		/>
 	)
 })
 
 const RingAttachedFairyLightDot = memo(function RingAttachedFairyLightDot({
 	spec,
 	center,
-	radiusSv,
+	innerRadiusSv,
+	outerRadiusSv,
 	isCompact,
 	beatState,
 }: {
 	spec: FairyLightSpec
 	center: number
-	radiusSv: SharedValue<number>
+	innerRadiusSv: SharedValue<number>
+	outerRadiusSv: SharedValue<number>
 	isCompact: boolean
 	beatState: SharedValue<Float32Array>
 }) {
-	const cx = useDerivedValue(() => {
+	const positionTransform = useDerivedValue<Transforms3d>(() => {
 		'worklet'
-		return center + radiusSv.value * spec.cos
-	}, [center, radiusSv, spec.cos])
+		const r = spec.ringIndex === 1 ? outerRadiusSv.value : innerRadiusSv.value
+		return [
+			{ translateX: center + r * spec.cos },
+			{ translateY: center + r * spec.sin },
+		]
+	}, [center, innerRadiusSv, outerRadiusSv, spec.cos, spec.ringIndex, spec.sin])
 
-	const cy = useDerivedValue(() => {
-		'worklet'
-		return center + radiusSv.value * spec.sin
-	}, [center, radiusSv, spec.sin])
-
-	const glowR = useDerivedValue(() => {
+	const lum = useDerivedValue(() => {
 		'worklet'
 		const b = beatState.value
-		const pulse = spec.isPrimary ? b[0] : b[1] * 0.72
-		return (
-			spec.glowRadius * (0.9 + pulse * (spec.isPrimary ? 0.92 : 0.58) * b[2])
+		return computeBulbLuminosity(
+			spec.isPrimary,
+			spec.twinklePeriodSec,
+			spec.phaseOffset,
+			b[0],
+			b[1],
+			0,
+			b[2],
+			b[3],
 		)
-	}, [beatState, spec.glowRadius, spec.isPrimary])
-
-	const glowOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		const blend = b[2]
-		const idle = spec.isPrimary ? 0.26 : 0.2
-		const active = spec.isPrimary ? 0.22 + b[0] * 0.68 : 0.18 + b[1] * 0.5
-		return idle * (1 - blend) + Math.min(0.95, active) * blend
-	}, [beatState, spec.isPrimary])
-
-	const coreOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		const blend = b[2]
-		const idle = spec.isPrimary ? 0.56 : 0.46
-		const active = spec.isPrimary ? 0.48 + b[0] * 0.52 : 0.38 + b[1] * 0.5
-		return idle * (1 - blend) + Math.min(1, active) * blend
-	}, [beatState, spec.isPrimary])
-
-	const starPath = useDerivedValue(() => {
-		'worklet'
-		if (!spec.isPrimary) return Skia.PathBuilder.Make().build()
-		const b = beatState.value
-		return buildCrossStarPath(
-			cx.value,
-			cy.value,
-			(isCompact ? 4.8 : 8.5) * b[0] * b[2],
-		)
-	}, [beatState, cx, cy, isCompact, spec.isPrimary])
-
-	const starOpacity = useDerivedValue(() => {
-		'worklet'
-		const b = beatState.value
-		return spec.isPrimary ? Math.min(1, b[0] * b[2] * 1.15) : 0
-	}, [beatState, spec.isPrimary])
+	}, [beatState, spec.isPrimary, spec.phaseOffset, spec.twinklePeriodSec])
 
 	return (
-		<Group>
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={glowR}
-				color={spec.color}
-				opacity={glowOpacity}
-			>
-				<BlurMask
-					blur={isCompact ? 3.5 : 5.5}
-					style='normal'
-				/>
-			</Circle>
-			{spec.isPrimary && (
-				<Path
-					path={starPath}
-					color='#FFFDF2'
-					style='fill'
-					opacity={starOpacity}
-				/>
-			)}
-			<Circle
-				cx={cx}
-				cy={cy}
-				r={spec.coreRadius}
-				color={spec.color}
-				opacity={coreOpacity}
-			/>
-		</Group>
+		<OpticalFairyLightGroup
+			spec={spec}
+			isCompact={isCompact}
+			positionTransform={positionTransform}
+			lum={lum}
+		/>
 	)
 })
 
@@ -816,21 +1187,23 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 	maxBarHeight = MAX_BAR_HEIGHT,
 	christmasTheme = false,
 }: SpectrumVisualizerProps) {
-	const canvasPadding = maxBarHeight + GAP + 4
 	const isCompact = maxBarHeight < 20
+	const canvasPadding =
+		maxBarHeight + GAP + (christmasTheme ? (isCompact ? 10 : 18) : 4)
 	const strokeWidth = isCompact ? 2.4 : 4
 	const minBarHeight = isCompact ? 2 : 4
 	const reduceMotion = useReducedMotion()
 	const frequencyData = useSharedValue<Float32Array>(
 		new Float32Array(BAR_COUNT).fill(0),
 	)
-	// [beatPulse, midPulse, playBlend]
+	// [beatPulse, midPulse, playBlend, twinkleClockSec]
 	const beatState = useSharedValue<Float32Array>(
-		new Float32Array([0, 0, isPlaying ? 1 : 0]),
+		new Float32Array([0, 0, isPlaying ? 1 : 0, 0]),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
 	const prevDataRef = useRef(new Float32Array(BAR_COUNT))
 	const beatTrackerRef = useRef(createBeatTrackerState(isPlaying))
+	const twinkleClockRef = useRef(0)
 
 	const [isAppActive, setIsAppActive] = useState(
 		AppState.currentState === 'active',
@@ -966,11 +1339,13 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 							timestamp,
 							true,
 						)
+						twinkleClockRef.current = (twinkleClockRef.current + dt) % 3600
 						beatState.set(
 							new Float32Array([
 								tracker.beatPulse,
 								tracker.midPulse,
 								tracker.playBlend,
+								twinkleClockRef.current,
 							]),
 						)
 					}
@@ -989,14 +1364,18 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 					if (christmasTheme) {
 						const tracker = beatTrackerRef.current
 						stepBeatTracker(tracker, 0, 0, 0, dt, timestamp, false)
+						if (!reduceMotion) {
+							twinkleClockRef.current = (twinkleClockRef.current + dt) % 3600
+						}
 						beatState.set(
 							new Float32Array([
 								tracker.beatPulse,
 								tracker.midPulse,
 								tracker.playBlend,
+								twinkleClockRef.current,
 							]),
 						)
-						if (tracker.playBlend > 0.003) {
+						if (tracker.playBlend > 0.003 || !reduceMotion) {
 							hasSignal = true
 						}
 					}
@@ -1274,23 +1653,24 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	maxBarHeight = MAX_BAR_HEIGHT,
 	christmasTheme = false,
 }: HarmonicWaveVisualizerProps) {
-	const canvasPadding = maxBarHeight + GAP + 4
+	const isCompact = maxBarHeight < 20
+	const canvasPadding =
+		maxBarHeight + GAP + (christmasTheme ? (isCompact ? 10 : 18) : 4)
 	const containerSize = size + canvasPadding * 2
 	const center = size / 2 + canvasPadding
 	const minRadius = size / 2 + GAP
-	const isCompact = maxBarHeight < 20
 	const primaryStroke = isCompact ? 1.8 : 2.5
 	const secondaryStroke = isCompact ? 1.3 : 1.8
 	const tertiaryStroke = isCompact ? 1.0 : 1.25
-	const glowStroke = isCompact ? 3.2 : 5.0
+	const glowStroke = isCompact ? 3.8 : 5.8
 	const reduceMotion = useReducedMotion()
 
-	// [bass, mid, treble, phase1, phase2, phase3, envelopePhase, beatPulse, midPulse, playBlend]
+	// [bass, mid, treble, phase1, phase2, phase3, envelopePhase, beatPulse, midPulse, playBlend, twinkleClockSec]
 	const waveParams = useSharedValue<Float32Array>(
 		new Float32Array(
 			christmasTheme
-				? [0.16, 0.13, 0.1, 0, 0.9, 1.8, 0, 0, 0, isPlaying ? 1 : 0]
-				: [0, 0, 0, 0, 0.9, 1.8, 0, 0, 0, 0],
+				? [0.16, 0.13, 0.1, 0, 0.9, 1.8, 0, 0, 0, isPlaying ? 1 : 0, 0]
+				: [0, 0, 0, 0, 0.9, 1.8, 0, 0, 0, 0, 0],
 		),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
@@ -1303,6 +1683,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 		phase2: 0.9,
 		phase3: 1.8,
 		envelopePhase: 0,
+		twinkleClock: 0,
 	})
 
 	const [isAppActive, setIsAppActive] = useState(
@@ -1379,8 +1760,11 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 					s.envelopePhase =
 						(s.envelopePhase + dt * 0.55 * (0.85 + s.bass * 0.45)) %
 						(Math.PI * 200)
+					if (christmasTheme) {
+						s.twinkleClock = (s.twinkleClock + dt) % 3600
+					}
 				} else if (christmasTheme) {
-					// 暂停时平滑收敛为安静柔和的微光常亮状态，避免僵硬突变
+					// 暂停时平滑收敛为安静柔和的微光呼吸状态，灯珠仍异步轻柔闪烁
 					stepBeatTracker(tracker, 0, 0, 0, dt, timestamp, false)
 					s.bass = s.bass + (0.14 - s.bass) * 0.08
 					s.mid = s.mid + (0.11 - s.mid) * 0.08
@@ -1390,6 +1774,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 						s.phase2 = (s.phase2 + dt * 0.22) % (Math.PI * 200)
 						s.phase3 = (s.phase3 + dt * 0.34) % (Math.PI * 200)
 						s.envelopePhase = (s.envelopePhase + dt * 0.14) % (Math.PI * 200)
+						s.twinkleClock = (s.twinkleClock + dt) % 3600
 					}
 				} else {
 					s.bass *= 0.86
@@ -1416,6 +1801,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 						christmasTheme ? tracker.beatPulse : 0,
 						christmasTheme ? tracker.midPulse : 0,
 						christmasTheme ? tracker.playBlend : 0,
+						christmasTheme ? s.twinkleClock : 0,
 					]),
 				)
 
@@ -1448,93 +1834,75 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	}, [waveParams, isPlaying, isAppActive, christmasTheme, reduceMotion])
 
 	const primaryRingPath = useDerivedValue(() => {
-		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		const energy = Math.min(1, bass * 0.55 + mid * 0.3 + treble * 0.15)
+		'worklet'
 		return buildCircularHarmonicWavePath(
+			0,
 			center,
-			minRadius + energy * maxBarHeight * 0.16,
 			minRadius,
-			maxBarHeight * 0.82 * energy,
-			0.56 * bass + 0.14 * mid,
-			0.3 * mid + 0.08 * bass,
-			0.16 * treble + 0.06 * mid,
-			3,
-			5,
-			8,
-			p[3],
-			p[4],
-			p[5],
-			p[6],
+			maxBarHeight,
+			waveParams.value,
+			christmasTheme,
 		)
-	}, [center, minRadius, maxBarHeight])
+	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
 
 	const secondaryRingPath = useDerivedValue(() => {
-		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		const energy = Math.min(1, bass * 0.4 + mid * 0.42 + treble * 0.18)
+		'worklet'
 		return buildCircularHarmonicWavePath(
+			1,
 			center,
-			minRadius + energy * maxBarHeight * 0.12,
 			minRadius,
-			maxBarHeight * 0.68 * energy,
-			0.5 * mid + 0.16 * bass,
-			0.32 * bass + 0.1 * treble,
-			0.18 * treble + 0.06 * mid,
-			2,
-			4,
-			7,
-			-p[3] * 0.82 + 1.15,
-			-p[4] * 1.08 + 0.4,
-			p[5] * 0.88 + 2.0,
-			-p[6] * 0.75 + 1.05,
+			maxBarHeight,
+			waveParams.value,
+			christmasTheme,
 		)
-	}, [center, minRadius, maxBarHeight])
+	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
 
 	const tertiaryRingPath = useDerivedValue(() => {
-		const p = waveParams.value
-		const bass = p[0]
-		const mid = p[1]
-		const treble = p[2]
-		const energy = Math.min(1, bass * 0.35 + mid * 0.35 + treble * 0.3)
+		'worklet'
 		return buildCircularHarmonicWavePath(
-			center,
-			minRadius + energy * maxBarHeight * 0.08,
-			minRadius,
-			maxBarHeight * 0.52 * energy,
-			0.48 * bass + 0.12 * treble,
-			0.32 * mid + 0.08 * bass,
-			0.2 * treble,
 			2,
-			3,
-			6,
-			p[3] * 0.62 + 2.35,
-			p[4] * 0.78 + 1.4,
-			-p[5] * 1.12 + 0.6,
-			p[6] * 0.55 + 2.1,
+			center,
+			minRadius,
+			maxBarHeight,
+			waveParams.value,
+			christmasTheme,
 		)
-	}, [center, minRadius, maxBarHeight])
+	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
 
 	const xmasFillOpacity = useDerivedValue(() => {
 		'worklet'
 		const p = waveParams.value
-		return 0.08 + p[7] * 0.1 * p[9]
+		return 0.1 + p[7] * 0.1 * p[9]
 	}, [waveParams])
 
 	const xmasGlowOpacity = useDerivedValue(() => {
 		'worklet'
 		const p = waveParams.value
-		return 0.28 + p[7] * 0.46 * p[9]
+		return 0.36 + p[7] * 0.44 * p[9]
+	}, [waveParams])
+
+	const xmasSecondaryGlowOpacity = useDerivedValue(() => {
+		'worklet'
+		const p = waveParams.value
+		return 0.24 + (p[7] * 0.16 + p[8] * 0.12) * p[9]
+	}, [waveParams])
+
+	const xmasTertiaryGlowOpacity = useDerivedValue(() => {
+		'worklet'
+		const p = waveParams.value
+		return 0.2 + p[7] * 0.18 * p[9]
 	}, [waveParams])
 
 	const xmasPrimaryLineOpacity = useDerivedValue(() => {
 		'worklet'
 		const p = waveParams.value
-		return 0.78 + p[7] * 0.22 * p[9]
+		return 0.88 + p[7] * 0.12 * p[9]
+	}, [waveParams])
+
+	const xmasSpecularOpacity = useDerivedValue(() => {
+		'worklet'
+		const p = waveParams.value
+		return 0.48 + p[7] * 0.32 * p[9]
 	}, [waveParams])
 
 	const accentColor = secondaryColor ?? color
@@ -1545,7 +1913,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	const altColors = christmasTheme
 		? WAVE_SWEEP_COLORS_REV
 		: [accentColor, color, accentColor, color, accentColor]
-	const glowColor = christmasTheme ? '#F2C572' : color
+	const glowColor = christmasTheme ? '#F5CC7D' : color
 
 	const overflowEachSide =
 		verticalVisibleSpan !== undefined
@@ -1578,13 +1946,30 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				/>
 			</Path>
 
+			{/* 第 3 条辅谐波圆环底光（仅圣诞模式） */}
+			{christmasTheme && (
+				<Path
+					path={tertiaryRingPath}
+					color='#F2C572'
+					style='stroke'
+					strokeWidth={tertiaryStroke + (isCompact ? 2.6 : 4.0)}
+					strokeJoin='round'
+					opacity={xmasTertiaryGlowOpacity}
+				>
+					<BlurMask
+						blur={isCompact ? 3.5 : 5.5}
+						style='normal'
+					/>
+				</Path>
+			)}
+
 			{/* 第 3 条辅谐波圆环 */}
 			<Path
 				path={tertiaryRingPath}
 				style='stroke'
 				strokeWidth={tertiaryStroke}
 				strokeJoin='round'
-				opacity={christmasTheme ? 0.36 : 0.32}
+				opacity={christmasTheme ? 0.64 : 0.32}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1592,13 +1977,30 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				/>
 			</Path>
 
+			{/* 第 2 条次谐波圆环底光（仅圣诞模式） */}
+			{christmasTheme && (
+				<Path
+					path={secondaryRingPath}
+					color='#F4CA7B'
+					style='stroke'
+					strokeWidth={secondaryStroke + (isCompact ? 3.0 : 4.6)}
+					strokeJoin='round'
+					opacity={xmasSecondaryGlowOpacity}
+				>
+					<BlurMask
+						blur={isCompact ? 4 : 6.5}
+						style='normal'
+					/>
+				</Path>
+			)}
+
 			{/* 第 2 条次谐波圆环（反向流转） */}
 			<Path
 				path={secondaryRingPath}
 				style='stroke'
 				strokeWidth={secondaryStroke}
 				strokeJoin='round'
-				opacity={christmasTheme ? 0.6 : 0.56}
+				opacity={christmasTheme ? 0.78 : 0.56}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1616,7 +2018,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				opacity={christmasTheme ? xmasGlowOpacity : 0.34}
 			>
 				<BlurMask
-					blur={christmasTheme ? (isCompact ? 5 : 8.5) : isCompact ? 4 : 6}
+					blur={christmasTheme ? (isCompact ? 5.5 : 9.5) : isCompact ? 4 : 6}
 					style='normal'
 				/>
 			</Path>
@@ -1635,7 +2037,33 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				/>
 			</Path>
 
-			{/* 圣诞节拍驱动灯珠：严丝合缝附着在实时主波浪曲线上，无跑马灯 */}
+			{/* 第 1 条主谐波圆环内细暖白高光丝线（仅圣诞模式） */}
+			{christmasTheme && (
+				<Path
+					path={primaryRingPath}
+					color='#FFFDF4'
+					style='stroke'
+					strokeWidth={primaryStroke * 0.5}
+					strokeJoin='round'
+					opacity={xmasSpecularOpacity}
+				/>
+			)}
+
+			{/* 外缘零星微弱氛围星尘 */}
+			{christmasTheme &&
+				AMBIENT_DUST_SPECS.map((spec) => (
+					<AmbientDustDot
+						key={spec.id}
+						spec={spec}
+						center={center}
+						minRadius={minRadius}
+						maxBarHeight={maxBarHeight}
+						isCompact={isCompact}
+						waveParams={waveParams}
+					/>
+				))}
+
+			{/* 15 颗多层光学圣诞灯珠：通过单一数据源严格焊死在 3 条实时波浪曲线上 */}
 			{christmasTheme &&
 				FAIRY_LIGHTS.map((spec) => (
 					<WaveAttachedFairyLightDot
@@ -1710,11 +2138,11 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
 }: ChristmasCoverHaloProps) {
-	const canvasPadding = maxBarHeight + GAP + 4
+	const isCompact = maxBarHeight < 20
+	const canvasPadding = maxBarHeight + GAP + (isCompact ? 10 : 18)
 	const containerSize = size + canvasPadding * 2
 	const center = size / 2 + canvasPadding
 	const baseRadius = size / 2 + GAP + 3
-	const isCompact = maxBarHeight < 20
 	const reduceMotion = useReducedMotion()
 
 	const [isAppActive, setIsAppActive] = useState(
@@ -1727,12 +2155,13 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 		return () => sub.remove()
 	}, [])
 
-	// [beatPulse, midPulse, playBlend]
+	// [beatPulse, midPulse, playBlend, twinkleClockSec]
 	const beatState = useSharedValue<Float32Array>(
-		new Float32Array([0, 0, isPlaying ? 1 : 0]),
+		new Float32Array([0, 0, isPlaying ? 1 : 0, 0]),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
 	const beatTrackerRef = useRef(createBeatTrackerState(isPlaying))
+	const twinkleClockRef = useRef(0)
 
 	useEffect(() => {
 		let rafId = 0
@@ -1773,15 +2202,19 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 					stepBeatTracker(tracker, 0, 0, 0, dt, timestamp, false)
 				}
 
+				if (!reduceMotion) {
+					twinkleClockRef.current = (twinkleClockRef.current + dt) % 3600
+				}
 				beatState.set(
 					new Float32Array([
 						tracker.beatPulse,
 						tracker.midPulse,
 						tracker.playBlend,
+						twinkleClockRef.current,
 					]),
 				)
 
-				if ((!isPlaying || reduceMotion) && tracker.playBlend < 0.004) {
+				if (reduceMotion && tracker.playBlend < 0.004) {
 					return
 				}
 			}
@@ -1874,8 +2307,22 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 				cx={center}
 				cy={center}
 				r={outerRadius}
+				color='#F4CA7B'
 				style='stroke'
-				strokeWidth={isCompact ? 1.1 : 1.5}
+				strokeWidth={isCompact ? 3.0 : 4.6}
+				opacity={outerOpacity}
+			>
+				<BlurMask
+					blur={isCompact ? 3.8 : 6}
+					style='normal'
+				/>
+			</Circle>
+			<Circle
+				cx={center}
+				cy={center}
+				r={outerRadius}
+				style='stroke'
+				strokeWidth={isCompact ? 1.2 : 1.65}
 				opacity={outerOpacity}
 			>
 				<SweepGradient
@@ -1887,13 +2334,13 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 				cx={center}
 				cy={center}
 				r={innerRadius}
-				color='#F2C572'
+				color='#F5CC7D'
 				style='stroke'
-				strokeWidth={isCompact ? 3.5 : 5.8}
+				strokeWidth={isCompact ? 3.8 : 6.2}
 				opacity={glowOpacity}
 			>
 				<BlurMask
-					blur={isCompact ? 4 : 7.5}
+					blur={isCompact ? 4.5 : 8.5}
 					style='normal'
 				/>
 			</Circle>
@@ -1902,7 +2349,7 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 				cy={center}
 				r={innerRadius}
 				style='stroke'
-				strokeWidth={isCompact ? 1.5 : 2.1}
+				strokeWidth={isCompact ? 1.6 : 2.2}
 				opacity={innerOpacity}
 			>
 				<SweepGradient
@@ -1915,7 +2362,8 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 					key={spec.id}
 					spec={spec}
 					center={center}
-					radiusSv={innerRadius}
+					innerRadiusSv={innerRadius}
+					outerRadiusSv={outerRadius}
 					isCompact={isCompact}
 					beatState={beatState}
 				/>
