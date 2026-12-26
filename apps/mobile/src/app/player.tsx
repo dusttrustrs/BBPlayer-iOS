@@ -41,6 +41,10 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import {
+	PlayerBackgroundSnowLayer,
+	PlayerForegroundSnowLayer,
+} from '@/components/christmas/PlayerDepthSnowOverlay'
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
@@ -58,6 +62,7 @@ import PlayerMainTab from '@/features/player/components/main/PlayerMainTab'
 import { SplitLyricsPlayer } from '@/features/player/components/main/SplitLyricsPlayer'
 import { PlayerFunctionalMenu } from '@/features/player/components/menu/PlayerFunctionalMenu'
 import { FluidBackground } from '@/features/player/components/visuals/FluidBackground'
+import PlayerChristmasBokeh from '@/features/player/components/visuals/PlayerChristmasBokeh'
 import {
 	usePlayerKeyboardShortcuts,
 	type TrackSwitchRequest,
@@ -991,6 +996,13 @@ export default function PlayerPage() {
 						/>
 					</Rect>
 				</Canvas>
+				<PlayerChristmasBokeh
+					width={width}
+					height={height}
+					active={isFocused && transition === null}
+					isDark={colorScheme !== 'light'}
+				/>
+				<PlayerBackgroundSnowLayer active={isFocused && transition === null} />
 
 				<View style={styles.container}>
 					<View
@@ -1178,6 +1190,7 @@ export default function PlayerPage() {
 						setMenuVisible={setMenuVisible}
 					/>
 				</View>
+				<PlayerForegroundSnowLayer active={isFocused && transition === null} />
 			</View>
 		</View>
 	)

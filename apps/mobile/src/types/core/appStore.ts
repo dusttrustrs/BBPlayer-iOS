@@ -60,6 +60,7 @@ interface Settings {
 	immersivePlaybackMode?: ImmersivePlaybackMode
 	listPlayOrderMode?: ListPlayOrderMode
 	enableChristmasTheme?: boolean
+	enablePlayerChristmasTheme?: boolean
 	christmasSnowSpeed?: number
 	christmasLightsIdleMode?: ChristmasLightsIdleMode
 	christmasLightsPlayingMode?: ChristmasLightsPlayingMode

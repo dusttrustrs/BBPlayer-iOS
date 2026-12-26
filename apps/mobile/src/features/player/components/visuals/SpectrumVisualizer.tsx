@@ -2,18 +2,28 @@ import { Orpheus, SPECTRUM_SIZE } from '@bbplayer/orpheus'
 import {
 	BlurMask,
 	Canvas,
+	Circle,
 	Group,
 	LinearGradient,
 	Mask,
 	Path,
+	RadialGradient,
 	Rect,
 	Skia,
 	SweepGradient,
 	vec,
 } from '@shopify/react-native-skia'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { AppState, View } from 'react-native'
-import { useDerivedValue, useSharedValue } from 'react-native-reanimated'
+import {
+	type SharedValue,
+	useDerivedValue,
+	useFrameCallback,
+	useReducedMotion,
+	useSharedValue,
+} from 'react-native-reanimated'
+
+import { PLAYER_CHRISTMAS_GOLD } from './playerChristmasTheme'
 
 interface SpectrumVisualizerProps {
 	isPlaying: boolean
@@ -21,6 +31,7 @@ interface SpectrumVisualizerProps {
 	size: number
 	verticalVisibleSpan?: number
 	maxBarHeight?: number
+	christmasTheme?: boolean
 }
 
 interface HarmonicWaveVisualizerProps {
@@ -30,6 +41,7 @@ interface HarmonicWaveVisualizerProps {
 	size: number
 	verticalVisibleSpan?: number
 	maxBarHeight?: number
+	christmasTheme?: boolean
 }
 
 const BAR_COUNT = 60
@@ -73,13 +85,152 @@ const WAVE_RING_ANGLES = Array.from(
 const WAVE_RING_COS = WAVE_RING_ANGLES.map((a) => Math.cos(a))
 const WAVE_RING_SIN = WAVE_RING_ANGLES.map((a) => Math.sin(a))
 
-export const SpectrumVisualizer = ({
+interface FairyLightSpec {
+	id: string
+	angleRad: number
+	radialJitter: number
+	coreRadius: number
+	glowRadius: number
+	twinkleFreq: number
+	phase: number
+	color: string
+}
+
+const FAIRY_LIGHT_COUNT = 14
+const FAIRY_LIGHTS: readonly FairyLightSpec[] = Array.from(
+	{ length: FAIRY_LIGHT_COUNT },
+	(_, i) => {
+		const frac = i / FAIRY_LIGHT_COUNT
+		const angleRad =
+			frac * Math.PI * 2 - Math.PI / 2 + (i % 2 === 0 ? 0.04 : -0.05)
+		const isWarmWhite = i % 2 === 0
+		return {
+			id: `fairy-${i}`,
+			angleRad,
+			radialJitter: (i % 3) * 1.4,
+			coreRadius: isWarmWhite ? 1.55 : 1.9,
+			glowRadius: isWarmWhite ? 4.4 : 5.4,
+			twinkleFreq: 1.2 + (i % 5) * 0.28,
+			phase: i * 1.37,
+			color: isWarmWhite ? '#FFFDF5' : '#F8D88C',
+		}
+	},
+)
+
+const FairyLightDot = memo(function FairyLightDot({
+	spec,
+	center,
+	radius,
+	twinklePhase,
+}: {
+	spec: FairyLightSpec
+	center: number
+	radius: number
+	twinklePhase: SharedValue<number>
+}) {
+	const r = radius + spec.radialJitter
+	const cx = center + Math.cos(spec.angleRad) * r
+	const cy = center + Math.sin(spec.angleRad) * r
+
+	const coreOpacity = useDerivedValue(() => {
+		'worklet'
+		const wave =
+			0.5 + 0.5 * Math.sin(twinklePhase.value * spec.twinkleFreq + spec.phase)
+		return 0.24 + wave * 0.72
+	}, [spec.phase, spec.twinkleFreq, twinklePhase])
+
+	const glowOpacity = useDerivedValue(() => {
+		'worklet'
+		const wave =
+			0.5 + 0.5 * Math.sin(twinklePhase.value * spec.twinkleFreq + spec.phase)
+		return 0.14 + wave * 0.46
+	}, [spec.phase, spec.twinkleFreq, twinklePhase])
+
+	return (
+		<Group>
+			<Circle
+				cx={cx}
+				cy={cy}
+				r={spec.glowRadius}
+				color={spec.color}
+				opacity={glowOpacity}
+			>
+				<BlurMask
+					blur={4}
+					style='normal'
+				/>
+			</Circle>
+			<Circle
+				cx={cx}
+				cy={cy}
+				r={spec.coreRadius}
+				color={spec.color}
+				opacity={coreOpacity}
+			/>
+		</Group>
+	)
+})
+
+const FairyLightRing = memo(function FairyLightRing({
+	center,
+	radius,
+	twinklePhase,
+}: {
+	center: number
+	radius: number
+	twinklePhase: SharedValue<number>
+}) {
+	return (
+		<Group>
+			{FAIRY_LIGHTS.map((spec) => (
+				<FairyLightDot
+					key={spec.id}
+					spec={spec}
+					center={center}
+					radius={radius}
+					twinklePhase={twinklePhase}
+				/>
+			))}
+		</Group>
+	)
+})
+
+function useTwinkleClock(active: boolean): SharedValue<number> {
+	const reduceMotion = useReducedMotion()
+	const twinklePhase = useSharedValue(0)
+	const accumMs = useSharedValue(0)
+
+	const frameCallback = useFrameCallback((frameInfo) => {
+		'worklet'
+		const dtMs = frameInfo.timeSincePreviousFrame ?? 16.6
+		const nextAccum = accumMs.value + dtMs
+		if (nextAccum < 48) {
+			accumMs.set(nextAccum)
+			return
+		}
+		accumMs.set(0)
+		const next = twinklePhase.value + nextAccum / 1000
+		twinklePhase.set(next > 3600 ? next - 3600 : next)
+	}, false)
+
+	useEffect(() => {
+		frameCallback.setActive(active && !reduceMotion)
+		return () => {
+			frameCallback.setActive(false)
+		}
+	}, [active, frameCallback, reduceMotion])
+
+	return twinklePhase
+}
+
+export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 	isPlaying,
 	color = 'white',
 	size,
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
-}: SpectrumVisualizerProps) => {
+	christmasTheme = false,
+}: SpectrumVisualizerProps) {
 	const canvasPadding = maxBarHeight + GAP + 4
 	const strokeWidth = maxBarHeight < 20 ? 2.4 : 4
 	const minBarHeight = maxBarHeight < 20 ? 2 : 4
@@ -92,6 +243,7 @@ export const SpectrumVisualizer = ({
 	const [isAppActive, setIsAppActive] = useState(
 		AppState.currentState === 'active',
 	)
+	const twinklePhase = useTwinkleClock(christmasTheme && isAppActive)
 	useEffect(() => {
 		const subscription = AppState.addEventListener('change', (nextAppState) => {
 			setIsAppActive(nextAppState === 'active')
@@ -259,6 +411,61 @@ export const SpectrumVisualizer = ({
 	const bottomSharpEnd = 1 - topSharpStart
 	const bottomEdge = 1 - topEdge
 
+	const center = size / 2 + canvasPadding
+	const centerVec = vec(center, center)
+	const haloSweepColors = [...PLAYER_CHRISTMAS_GOLD.haloSweepColors]
+
+	const christmasContent = (
+		<Group>
+			<Circle
+				cx={center}
+				cy={center}
+				r={size / 2 + GAP}
+				style='stroke'
+				strokeWidth={1.2}
+				opacity={0.42}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={haloSweepColors}
+				/>
+			</Circle>
+			<Path
+				path={path}
+				style='stroke'
+				strokeWidth={strokeWidth + 2.2}
+				strokeCap='round'
+				opacity={0.34}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={haloSweepColors}
+				/>
+				<BlurMask
+					blur={maxBarHeight < 20 ? 4 : 6}
+					style='normal'
+				/>
+			</Path>
+			<Path
+				path={path}
+				style='stroke'
+				strokeWidth={strokeWidth}
+				strokeCap='round'
+				opacity={0.82}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={haloSweepColors}
+				/>
+			</Path>
+			<FairyLightRing
+				center={center}
+				radius={size / 2 + GAP + Math.min(maxBarHeight * 0.42, 12)}
+				twinklePhase={twinklePhase}
+			/>
+		</Group>
+	)
+
 	return (
 		<View
 			style={{
@@ -268,7 +475,37 @@ export const SpectrumVisualizer = ({
 			}}
 		>
 			<Canvas style={{ flex: 1 }}>
-				{needsVerticalEdgeBlur ? (
+				{christmasTheme ? (
+					needsVerticalEdgeBlur ? (
+						<Mask
+							mode='alpha'
+							mask={
+								<Rect
+									x={0}
+									y={0}
+									width={containerSize}
+									height={containerSize}
+								>
+									<LinearGradient
+										start={vec(0, 0)}
+										end={vec(0, containerSize)}
+										colors={['transparent', 'white', 'white', 'transparent']}
+										positions={[
+											topEdge,
+											topSharpStart,
+											bottomSharpEnd,
+											bottomEdge,
+										]}
+									/>
+								</Rect>
+							}
+						>
+							{christmasContent}
+						</Mask>
+					) : (
+						christmasContent
+					)
+				) : needsVerticalEdgeBlur ? (
 					<>
 						<Mask
 							mode='alpha'
@@ -362,7 +599,7 @@ export const SpectrumVisualizer = ({
 			</Canvas>
 		</View>
 	)
-}
+})
 
 function sampleBandEnergy(
 	rawData: Float32Array,
@@ -459,14 +696,15 @@ function buildCircularHarmonicWavePath(
  * 3 条层叠谐波正弦圆环乘以 `|sin(θ - ψ)|^1.85` 窗函数，由低/中/高频实时 FFT 能量驱动起伏与旋转，
  * 自动融合当前播放器的主题色。
  */
-export const HarmonicWaveVisualizer = ({
+export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	isPlaying,
 	color = '#FFFFFF',
 	secondaryColor,
 	size,
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
-}: HarmonicWaveVisualizerProps) => {
+	christmasTheme = false,
+}: HarmonicWaveVisualizerProps) {
 	const canvasPadding = maxBarHeight + GAP + 4
 	const containerSize = size + canvasPadding * 2
 	const center = size / 2 + canvasPadding
@@ -479,13 +717,17 @@ export const HarmonicWaveVisualizer = ({
 
 	// [bass, mid, treble, phase1, phase2, phase3, envelopePhase]
 	const waveParams = useSharedValue<Float32Array>(
-		new Float32Array([0, 0, 0, 0, 0.9, 1.8, 0]),
+		new Float32Array(
+			christmasTheme
+				? [0.16, 0.13, 0.1, 0, 0.9, 1.8, 0]
+				: [0, 0, 0, 0, 0.9, 1.8, 0],
+		),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
 	const smoothRef = useRef({
-		bass: 0,
-		mid: 0,
-		treble: 0,
+		bass: christmasTheme ? 0.16 : 0,
+		mid: christmasTheme ? 0.13 : 0,
+		treble: christmasTheme ? 0.1 : 0,
 		phase1: 0,
 		phase2: 0.9,
 		phase3: 1.8,
@@ -495,6 +737,7 @@ export const HarmonicWaveVisualizer = ({
 	const [isAppActive, setIsAppActive] = useState(
 		AppState.currentState === 'active',
 	)
+	const twinklePhase = useTwinkleClock(christmasTheme && isAppActive)
 	useEffect(() => {
 		const subscription = AppState.addEventListener('change', (nextAppState) => {
 			setIsAppActive(nextAppState === 'active')
@@ -531,9 +774,12 @@ export const HarmonicWaveVisualizer = ({
 					const targetMid = sampleBandEnergy(rawData, 12, 54, 7)
 					const targetTreble = sampleBandEnergy(rawData, 54, 150, 12)
 
-					const floorBass = Math.max(targetBass, 0.14)
-					const floorMid = Math.max(targetMid, 0.11)
-					const floorTreble = Math.max(targetTreble, 0.08)
+					const floorBass = Math.max(targetBass, christmasTheme ? 0.18 : 0.14)
+					const floorMid = Math.max(targetMid, christmasTheme ? 0.14 : 0.11)
+					const floorTreble = Math.max(
+						targetTreble,
+						christmasTheme ? 0.1 : 0.08,
+					)
 
 					s.bass = smoothWaveStep(s.bass, floorBass)
 					s.mid = smoothWaveStep(s.mid, floorMid)
@@ -546,6 +792,15 @@ export const HarmonicWaveVisualizer = ({
 					s.envelopePhase =
 						(s.envelopePhase + dt * 0.55 * (0.85 + s.bass * 0.45)) %
 						(Math.PI * 200)
+				} else if (christmasTheme) {
+					// 圣诞模式下暂停时保持柔和呼吸光环，不完全消失
+					s.bass = s.bass + (0.16 - s.bass) * 0.08
+					s.mid = s.mid + (0.13 - s.mid) * 0.08
+					s.treble = s.treble + (0.1 - s.treble) * 0.08
+					s.phase1 = (s.phase1 + dt * 0.52) % (Math.PI * 200)
+					s.phase2 = (s.phase2 + dt * 0.38) % (Math.PI * 200)
+					s.phase3 = (s.phase3 + dt * 0.62) % (Math.PI * 200)
+					s.envelopePhase = (s.envelopePhase + dt * 0.22) % (Math.PI * 200)
 				} else {
 					s.bass *= 0.86
 					s.mid *= 0.86
@@ -571,7 +826,13 @@ export const HarmonicWaveVisualizer = ({
 					]),
 				)
 
-				if (!isPlaying && s.bass === 0 && s.mid === 0 && s.treble === 0) {
+				if (
+					!isPlaying &&
+					!christmasTheme &&
+					s.bass === 0 &&
+					s.mid === 0 &&
+					s.treble === 0
+				) {
 					return
 				}
 			}
@@ -588,7 +849,7 @@ export const HarmonicWaveVisualizer = ({
 				cancelAnimationFrame(animationFrameId)
 			}
 		}
-	}, [waveParams, isPlaying, isAppActive])
+	}, [waveParams, isPlaying, isAppActive, christmasTheme])
 
 	const primaryRingPath = useDerivedValue(() => {
 		const p = waveParams.value
@@ -664,6 +925,13 @@ export const HarmonicWaveVisualizer = ({
 
 	const accentColor = secondaryColor ?? color
 	const centerVec = vec(center, center)
+	const primaryColors = christmasTheme
+		? [...PLAYER_CHRISTMAS_GOLD.waveSweepColors]
+		: [color, accentColor, color, accentColor, color]
+	const altColors = christmasTheme
+		? PLAYER_CHRISTMAS_GOLD.waveSweepColors.toReversed()
+		: [accentColor, color, accentColor, color, accentColor]
+	const glowColor = christmasTheme ? '#F2C572' : color
 
 	const overflowEachSide =
 		verticalVisibleSpan !== undefined
@@ -688,11 +956,11 @@ export const HarmonicWaveVisualizer = ({
 			<Path
 				path={primaryRingPath}
 				style='fill'
-				opacity={0.14}
+				opacity={christmasTheme ? 0.11 : 0.14}
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={[color, accentColor, color, accentColor, color]}
+					colors={primaryColors}
 				/>
 			</Path>
 
@@ -702,11 +970,11 @@ export const HarmonicWaveVisualizer = ({
 				style='stroke'
 				strokeWidth={tertiaryStroke}
 				strokeJoin='round'
-				opacity={0.32}
+				opacity={christmasTheme ? 0.36 : 0.32}
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={[accentColor, color, accentColor, color, accentColor]}
+					colors={altColors}
 				/>
 			</Path>
 
@@ -716,25 +984,25 @@ export const HarmonicWaveVisualizer = ({
 				style='stroke'
 				strokeWidth={secondaryStroke}
 				strokeJoin='round'
-				opacity={0.56}
+				opacity={christmasTheme ? 0.6 : 0.56}
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={[color, accentColor, color, accentColor, color]}
+					colors={primaryColors}
 				/>
 			</Path>
 
 			{/* 第 1 条主谐波圆环外柔光 */}
 			<Path
 				path={primaryRingPath}
-				color={color}
+				color={glowColor}
 				style='stroke'
 				strokeWidth={glowStroke}
 				strokeJoin='round'
-				opacity={0.34}
+				opacity={christmasTheme ? 0.42 : 0.34}
 			>
 				<BlurMask
-					blur={isCompact ? 4 : 6}
+					blur={christmasTheme ? (isCompact ? 5 : 8) : isCompact ? 4 : 6}
 					style='normal'
 				/>
 			</Path>
@@ -745,13 +1013,21 @@ export const HarmonicWaveVisualizer = ({
 				style='stroke'
 				strokeWidth={primaryStroke}
 				strokeJoin='round'
-				opacity={0.9}
+				opacity={christmasTheme ? 0.94 : 0.9}
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={[color, accentColor, color, accentColor, color]}
+					colors={primaryColors}
 				/>
 			</Path>
+
+			{christmasTheme && (
+				<FairyLightRing
+					center={center}
+					radius={minRadius + Math.min(maxBarHeight * 0.34, 10)}
+					twinklePhase={twinklePhase}
+				/>
+			)}
 		</Group>
 	)
 
@@ -796,4 +1072,217 @@ export const HarmonicWaveVisualizer = ({
 			</Canvas>
 		</View>
 	)
+})
+
+interface ChristmasCoverHaloProps {
+	isPlaying: boolean
+	size: number
+	verticalVisibleSpan?: number
+	maxBarHeight?: number
 }
+
+/**
+ * 关闭音频频谱时，播放器圣诞主题下的独立香槟金呼吸灯串光环
+ */
+export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
+	isPlaying,
+	size,
+	verticalVisibleSpan,
+	maxBarHeight = MAX_BAR_HEIGHT,
+}: ChristmasCoverHaloProps) {
+	const canvasPadding = maxBarHeight + GAP + 4
+	const containerSize = size + canvasPadding * 2
+	const center = size / 2 + canvasPadding
+	const baseRadius = size / 2 + GAP + 3
+	const isCompact = maxBarHeight < 20
+	const reduceMotion = useReducedMotion()
+
+	const [isAppActive, setIsAppActive] = useState(
+		AppState.currentState === 'active',
+	)
+	useEffect(() => {
+		const sub = AppState.addEventListener('change', (nextAppState) => {
+			setIsAppActive(nextAppState === 'active')
+		})
+		return () => sub.remove()
+	}, [])
+
+	const twinklePhase = useTwinkleClock(isAppActive)
+	const breathPhase = useSharedValue(0)
+	const breathAccumMs = useSharedValue(0)
+
+	const breathCallback = useFrameCallback((frameInfo) => {
+		'worklet'
+		const dtMs = frameInfo.timeSincePreviousFrame ?? 16.6
+		const nextAccum = breathAccumMs.value + dtMs
+		if (nextAccum < 48) {
+			breathAccumMs.set(nextAccum)
+			return
+		}
+		breathAccumMs.set(0)
+		const speed = isPlaying ? 1.35 : 0.72
+		const next = breathPhase.value + (nextAccum / 1000) * speed
+		breathPhase.set(next > 3600 ? next - 3600 : next)
+	}, false)
+
+	useEffect(() => {
+		breathCallback.setActive(isAppActive && !reduceMotion)
+		return () => {
+			breathCallback.setActive(false)
+		}
+	}, [breathCallback, isAppActive, reduceMotion])
+
+	const innerRadius = useDerivedValue(() => {
+		'worklet'
+		return baseRadius + Math.sin(breathPhase.value) * (isCompact ? 1.4 : 2.3)
+	}, [baseRadius, breathPhase, isCompact])
+
+	const outerRadius = useDerivedValue(() => {
+		'worklet'
+		return (
+			baseRadius +
+			(isCompact ? 5.5 : 8.5) +
+			Math.sin(breathPhase.value + 1.1) * (isCompact ? 1.8 : 2.8)
+		)
+	}, [baseRadius, breathPhase, isCompact])
+
+	const innerOpacity = useDerivedValue(() => {
+		'worklet'
+		return 0.62 + 0.22 * (0.5 + 0.5 * Math.sin(breathPhase.value))
+	}, [breathPhase])
+
+	const outerOpacity = useDerivedValue(() => {
+		'worklet'
+		return 0.28 + 0.18 * (0.5 + 0.5 * Math.sin(breathPhase.value + 1.1))
+	}, [breathPhase])
+
+	const centerVec = vec(center, center)
+	const haloSweepColors = [...PLAYER_CHRISTMAS_GOLD.haloSweepColors]
+	const altSweepColors = PLAYER_CHRISTMAS_GOLD.waveSweepColors.toReversed()
+
+	const overflowEachSide =
+		verticalVisibleSpan !== undefined
+			? Math.max(0, (containerSize - verticalVisibleSpan) / 2)
+			: 0
+	const needsVerticalEdgeBlur = overflowEachSide > 2
+
+	const topEdge = Math.max(
+		0.02,
+		Math.min(0.32, (overflowEachSide - 6) / containerSize),
+	)
+	const topSharpStart = Math.max(
+		topEdge + 0.04,
+		Math.min(0.44, (overflowEachSide + 20) / containerSize),
+	)
+	const bottomSharpEnd = 1 - topSharpStart
+	const bottomEdge = 1 - topEdge
+
+	const haloContent = (
+		<Group>
+			<Circle
+				cx={center}
+				cy={center}
+				r={outerRadius}
+				opacity={0.1}
+			>
+				<RadialGradient
+					c={centerVec}
+					r={baseRadius + (isCompact ? 14 : 24)}
+					colors={[
+						'rgba(245, 214, 148, 0.55)',
+						'rgba(232, 184, 96, 0.2)',
+						'rgba(232, 184, 96, 0)',
+					]}
+					positions={[0.55, 0.82, 1]}
+				/>
+			</Circle>
+			<Circle
+				cx={center}
+				cy={center}
+				r={outerRadius}
+				style='stroke'
+				strokeWidth={isCompact ? 1.1 : 1.5}
+				opacity={outerOpacity}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={altSweepColors}
+				/>
+			</Circle>
+			<Circle
+				cx={center}
+				cy={center}
+				r={innerRadius}
+				color='#F2C572'
+				style='stroke'
+				strokeWidth={isCompact ? 3.5 : 5.5}
+				opacity={0.34}
+			>
+				<BlurMask
+					blur={isCompact ? 4 : 7}
+					style='normal'
+				/>
+			</Circle>
+			<Circle
+				cx={center}
+				cy={center}
+				r={innerRadius}
+				style='stroke'
+				strokeWidth={isCompact ? 1.5 : 2.1}
+				opacity={innerOpacity}
+			>
+				<SweepGradient
+					c={centerVec}
+					colors={haloSweepColors}
+				/>
+			</Circle>
+			<FairyLightRing
+				center={center}
+				radius={baseRadius + (isCompact ? 4.5 : 7)}
+				twinklePhase={twinklePhase}
+			/>
+		</Group>
+	)
+
+	return (
+		<View
+			style={{
+				width: containerSize,
+				height: containerSize,
+				pointerEvents: 'none',
+			}}
+		>
+			<Canvas style={{ flex: 1 }}>
+				{needsVerticalEdgeBlur ? (
+					<Mask
+						mode='alpha'
+						mask={
+							<Rect
+								x={0}
+								y={0}
+								width={containerSize}
+								height={containerSize}
+							>
+								<LinearGradient
+									start={vec(0, 0)}
+									end={vec(0, containerSize)}
+									colors={['transparent', 'white', 'white', 'transparent']}
+									positions={[
+										topEdge,
+										topSharpStart,
+										bottomSharpEnd,
+										bottomEdge,
+									]}
+								/>
+							</Rect>
+						}
+					>
+						{haloContent}
+					</Mask>
+				) : (
+					haloContent
+				)}
+			</Canvas>
+		</View>
+	)
+})

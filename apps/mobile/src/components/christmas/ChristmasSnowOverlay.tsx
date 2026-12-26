@@ -1,3 +1,4 @@
+import { useSegments } from 'expo-router'
 import { memo, useEffect, useState } from 'react'
 import {
 	AppState,
@@ -425,6 +426,8 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
  * - 在 UI 线程 useAnimatedStyle 中同步完成雪面接触压扁与融化消失（零延迟滞后）
  */
 const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
+	const segments = useSegments()
+	const isOnPlayerRoute = segments[0] === 'player'
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
@@ -461,7 +464,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 		})
 	}, [surfaceProfileSv])
 
-	if (!enableChristmasTheme || reduceMotion) {
+	if (!enableChristmasTheme || reduceMotion || isOnPlayerRoute) {
 		return null
 	}
 
