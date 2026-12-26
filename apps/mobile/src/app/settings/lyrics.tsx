@@ -350,7 +350,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							弹簧缩放、逐字高亮与间奏呼吸点效果
+							弹性缩放与间奏呼吸点
 						</Text>
 					</View>
 					<UniversalSwitch
@@ -536,7 +536,7 @@ export default function LyricsSettingsPage() {
 								marginTop: 4,
 							}}
 						>
-							{`当前：${lyricControlModeLabel}。隐藏后仍可点击原位，长按可在常显/隐藏间切换`}
+							{`当前：${lyricControlModeLabel}（长按可切换）`}
 						</Text>
 					</View>
 					{Platform.OS === 'ios' ? (
@@ -642,7 +642,7 @@ export default function LyricsSettingsPage() {
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								控制歌词文本与间奏点的水平对齐方式
+								歌词水平对齐方式
 							</Text>
 						</View>
 						<SlidingSegmentedControl
@@ -672,7 +672,7 @@ export default function LyricsSettingsPage() {
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
 							>
-								控制歌词行距与译文间距的疏密程度
+								歌词与译文行距
 							</Text>
 						</View>
 						<SlidingSegmentedControl

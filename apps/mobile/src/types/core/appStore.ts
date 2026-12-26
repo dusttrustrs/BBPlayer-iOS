@@ -70,7 +70,7 @@ interface Settings {
 type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'
 type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
 type ChristmasLightsIdleMode = 'rhythm' | 'steady'
-type ChristmasLightsPlayingMode = 'music' | 'rhythm' | 'steady'
+type ChristmasLightsPlayingMode = 'rhythm' | 'steady'
 
 interface BilibiliUserSummary {
 	mid?: number

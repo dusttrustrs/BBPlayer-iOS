@@ -31,10 +31,10 @@ const styles = StyleSheet.create({
 		height: SANTA_THUMB_HEIGHT,
 		alignItems: 'center',
 		justifyContent: 'center',
-		shadowColor: '#FFE099',
+		shadowColor: '#000',
 		shadowOffset: { width: 0, height: 1 },
-		shadowOpacity: 0.55,
-		shadowRadius: 5,
+		shadowOpacity: 0.24,
+		shadowRadius: 2,
 	},
 	gif: {
 		width: SANTA_THUMB_WIDTH,

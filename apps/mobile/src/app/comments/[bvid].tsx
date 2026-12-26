@@ -4,9 +4,14 @@ import { useCallback, useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Appbar, Divider, Text, useTheme } from 'react-native-paper'
 
+import {
+	CommentsHeaderGarland,
+	CommentsTitleHolidayBadge,
+} from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { CommentItem } from '@/features/comments/components/CommentItem'
 import { useComments } from '@/hooks/queries/bilibili/comments'
+import useAppStore from '@/hooks/stores/useAppStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
 import type { ListRenderItemInfoWithExtraData } from '@/types/legendlist'
 
@@ -32,6 +37,9 @@ export default function CommentsPage() {
 	const { bvid } = useLocalSearchParams<{ bvid: string }>()
 	const theme = useTheme()
 	const router = useRouter()
+	const enableChristmasTheme = useAppStore(
+		(state) => state.settings.enableChristmasTheme ?? true,
+	)
 	const {
 		data,
 		fetchNextPage,
@@ -81,7 +89,13 @@ export default function CommentsPage() {
 			<Appbar.Header elevated>
 				<Appbar.BackAction onPress={() => router.back()} />
 				<Appbar.Content title={'评论区'} />
+				{enableChristmasTheme && (
+					<View style={{ marginRight: 16 }}>
+						<CommentsTitleHolidayBadge />
+					</View>
+				)}
 			</Appbar.Header>
+			{enableChristmasTheme && <CommentsHeaderGarland />}
 			{isLoading ? (
 				<View style={styles.center}>
 					<ActivityIndicator

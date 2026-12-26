@@ -25,7 +25,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { LyricsChristmasDecor } from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
 import useLyricSync from '@/features/player/hooks/useLyricSync'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
@@ -133,6 +135,7 @@ const Lyrics = memo(function Lyrics({
 					: portraitBottomFadeHeight
 	const theme = useTheme()
 	const colors = theme.colors
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
 	const useNativeLyrics = useAppStore(
@@ -678,6 +681,15 @@ const Lyrics = memo(function Lyrics({
 					</MaskedView>
 				)}
 			</View>
+
+			{isPlayerChristmasTheme && (
+				<LyricsChristmasDecor
+					splitMode={splitMode}
+					topInset={effectiveTopInset}
+					bottomInset={effectiveBottomInset}
+					immersiveMode={immersiveMode}
+				/>
+			)}
 
 			{/* 播放器控件覆盖层（分栏模式由左侧控制区接管，不再重复渲染） */}
 			{!splitMode && (
