@@ -11,18 +11,18 @@ export const PLAYER_CHRISTMAS_GOLD = {
 	trackInactiveLight: 'rgba(166, 132, 78, 0.26)',
 	commentsActiveBg: 'rgba(232, 197, 123, 0.22)',
 	haloSweepColors: [
-		'#C89448',
-		'#E8C57B',
-		'#FFF8EB',
-		'#E8C57B',
-		'#C89448',
+		'#DCB060',
+		'#F5D693',
+		'#FFFDF4',
+		'#F0CA7D',
+		'#DCB060',
 	] as const,
 	waveSweepColors: [
-		'#D4A253',
-		'#F5D89B',
-		'#FFF9EE',
-		'#EAC277',
-		'#D4A253',
+		'#E2B463',
+		'#FAE1A6',
+		'#FFFDF4',
+		'#F3CE84',
+		'#E2B463',
 	] as const,
 } as const
 
