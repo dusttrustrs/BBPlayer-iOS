@@ -5,6 +5,10 @@ import { Icon, useTheme } from 'react-native-paper'
 import Svg, { Line } from 'react-native-svg'
 
 import IconButton from '@/components/common/IconButton'
+import {
+	PLAYER_CHRISTMAS_GOLD,
+	usePlayerChristmasThemeEnabled,
+} from '@/features/player/components/visuals/playerChristmasTheme'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import {
 	setPlayerRepeatMode,
@@ -109,6 +113,10 @@ export function MusicControls({
 	compact?: boolean
 }) {
 	const { colors } = useTheme()
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const activeIconColor = isPlayerChristmasTheme
+		? PLAYER_CHRISTMAS_GOLD.champagneBright
+		: colors.primary
 	const { width, height } = useWindowDimensions()
 	const shortSide = Math.min(width, height)
 	const secondaryIconSize = shortSide >= 900 ? 28 : shortSide >= 600 ? 26 : 24
@@ -197,7 +205,7 @@ export function MusicControls({
 					size={secondaryIconSize}
 					iconColor={
 						!isSingleRepeat && effectiveListOrder !== 'sequential'
-							? colors.primary
+							? activeIconColor
 							: colors.onSurfaceVariant
 					}
 					onPress={() => void handleCycleListOrder()}
@@ -213,7 +221,7 @@ export function MusicControls({
 						/>
 					)}
 					size={secondaryIconSize}
-					iconColor={isSingleRepeat ? colors.primary : colors.onSurfaceVariant}
+					iconColor={isSingleRepeat ? activeIconColor : colors.onSurfaceVariant}
 					onPress={() => void handleToggleSingleRepeat()}
 					accessibilityLabel={
 						isSingleRepeat ? '单曲循环（已开启）' : '单曲循环（已关闭）'

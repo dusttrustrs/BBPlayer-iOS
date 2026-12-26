@@ -16,6 +16,8 @@ import {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import ChristmasWavyProgressBar from '@/features/player/components/visuals/ChristmasWavyProgressBar'
+import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerChapters } from '@/features/player/hooks/usePlayerChapters'
 import {
 	chapterIndexAt,
@@ -360,6 +362,7 @@ export function PlayerSlider({
 	)
 	const sliderThumb = activeSkin?.sliderThumbs[activePlayIconIndex]
 	const hasSkinSliderThumb = Boolean(sliderThumb?.normal)
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 
 	return (
 		<View style={styles.root}>
@@ -376,33 +379,50 @@ export function PlayerSlider({
 				/>
 			)}
 			<View testID='player-slider'>
-				<WavySlider
-					style={podcast || fullWidth ? styles.podcastSlider : styles.slider}
-					enabled={canSeek}
-					chapterMarkers={markers}
-					progress={progressFraction}
-					colors={sliderColors}
-					waveLength={30}
-					waveVelocity={animatedWaveVelocity}
-					waveDirection='head'
-					waveHeight={animatedWaveHeight}
-					waveThickness={animatedWaveThickness}
-					trackThickness={animatedTrackThickness}
-					thumbImageUri={sliderThumb?.normal}
-					thumbImageDragLeftUri={sliderThumb?.dragLeft}
-					thumbImageDragRightUri={sliderThumb?.dragRight}
-					thumbImageSize={hasSkinSliderThumb ? skinSliderThumbSize : undefined}
-					thumbImageOffsetX={
-						hasSkinSliderThumb ? skinSliderThumbOffsetX : undefined
-					}
-					thumbImageOffsetY={
-						hasSkinSliderThumb ? skinSliderThumbOffsetY : undefined
-					}
-					incremental={false}
-					onValueChange={handleValueChange}
-					onValueChangeFinished={handleValueChangeFinished}
-					onDragStateChange={handleDragStateChange}
-				/>
+				{isPlayerChristmasTheme ? (
+					<ChristmasWavyProgressBar
+						style={podcast || fullWidth ? styles.podcastSlider : styles.slider}
+						enabled={canSeek}
+						chapterMarkers={markers}
+						progress={progressFraction}
+						waveHeight={animatedWaveHeight}
+						waveVelocity={animatedWaveVelocity}
+						trackThickness={animatedTrackThickness}
+						onValueChange={handleValueChange}
+						onValueChangeFinished={handleValueChangeFinished}
+						onDragStateChange={handleDragStateChange}
+					/>
+				) : (
+					<WavySlider
+						style={podcast || fullWidth ? styles.podcastSlider : styles.slider}
+						enabled={canSeek}
+						chapterMarkers={markers}
+						progress={progressFraction}
+						colors={sliderColors}
+						waveLength={30}
+						waveVelocity={animatedWaveVelocity}
+						waveDirection='head'
+						waveHeight={animatedWaveHeight}
+						waveThickness={animatedWaveThickness}
+						trackThickness={animatedTrackThickness}
+						thumbImageUri={sliderThumb?.normal}
+						thumbImageDragLeftUri={sliderThumb?.dragLeft}
+						thumbImageDragRightUri={sliderThumb?.dragRight}
+						thumbImageSize={
+							hasSkinSliderThumb ? skinSliderThumbSize : undefined
+						}
+						thumbImageOffsetX={
+							hasSkinSliderThumb ? skinSliderThumbOffsetX : undefined
+						}
+						thumbImageOffsetY={
+							hasSkinSliderThumb ? skinSliderThumbOffsetY : undefined
+						}
+						incremental={false}
+						onValueChange={handleValueChange}
+						onValueChangeFinished={handleValueChangeFinished}
+						onDragStateChange={handleDragStateChange}
+					/>
+				)}
 			</View>
 			<View
 				style={[

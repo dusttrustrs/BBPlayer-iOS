@@ -1,0 +1,556 @@
+import { LinearGradient } from 'expo-linear-gradient'
+import { memo, useEffect, useRef, useState } from 'react'
+import {
+	type GestureResponderHandlers,
+	type LayoutChangeEvent,
+	PanResponder,
+	type StyleProp,
+	StyleSheet,
+	useColorScheme,
+	View,
+	type ViewStyle,
+} from 'react-native'
+import Animated, {
+	type SharedValue,
+	useAnimatedReaction,
+	useAnimatedStyle,
+	useFrameCallback,
+	useSharedValue,
+	withTiming,
+} from 'react-native-reanimated'
+import Svg, {
+	Defs,
+	LinearGradient as SvgLinearGradient,
+	Path,
+	Stop,
+} from 'react-native-svg'
+
+import ChristmasSantaSleighThumb from './ChristmasSantaSleighThumb'
+import { PLAYER_CHRISTMAS_GOLD } from './playerChristmasTheme'
+
+interface ChristmasWavyProgressBarProps {
+	style?: StyleProp<ViewStyle>
+	enabled?: boolean
+	chapterMarkers?: number[]
+	progress: SharedValue<number>
+	waveHeight: SharedValue<number>
+	waveVelocity: SharedValue<number>
+	trackThickness: SharedValue<number>
+	onValueChange?: (value: number) => void
+	onValueChangeFinished?: (value: number) => void
+	onDragStateChange?: (dragging: boolean) => void
+}
+
+const WAVE_LENGTH = 30
+const WAVE_SVG_WIDTH = 1350
+const WAVE_SVG_HEIGHT = 24
+const THUMB_WIDTH = 40
+const THUMB_HEIGHT = 26
+const FLAT_GRADIENT_COLORS = [
+	PLAYER_CHRISTMAS_GOLD.champagneDeep,
+	'#E9C479',
+	'#FFF7E8',
+] as const
+
+function buildSineWavePath(): string {
+	const a = 4.5
+	const midY = 12
+	let p = `M 0 ${midY}`
+	for (let i = 0; i < 45; i++) {
+		const x0 = i * WAVE_LENGTH
+		p += ` Q ${(x0 + WAVE_LENGTH * 0.25).toFixed(1)} ${(midY - a * 1.3).toFixed(1)}, ${(x0 + WAVE_LENGTH * 0.5).toFixed(1)} ${midY}`
+		p += ` Q ${(x0 + WAVE_LENGTH * 0.75).toFixed(1)} ${(midY + a * 1.3).toFixed(1)}, ${(x0 + WAVE_LENGTH).toFixed(1)} ${midY}`
+	}
+	return p
+}
+
+const SINE_WAVE_PATH = buildSineWavePath()
+
+const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
+	style,
+	enabled = true,
+	chapterMarkers,
+	progress,
+	waveHeight,
+	waveVelocity,
+	trackThickness,
+	onValueChange,
+	onValueChangeFinished,
+	onDragStateChange,
+}: ChristmasWavyProgressBarProps) {
+	const isDark = useColorScheme() !== 'light'
+	const [sliderWidth, setSliderWidth] = useState(0)
+	const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({})
+
+	const isDraggingShared = useSharedValue(false)
+	const isPendingSeekShared = useSharedValue(false)
+	const pendingSeekValue = useSharedValue(0)
+	const dragDirShared = useSharedValue(0)
+	const localProgress = useSharedValue(0)
+	const thumbScale = useSharedValue(1)
+	const wavePhase = useSharedValue(0)
+
+	const startTouchXRef = useRef(0)
+	const lastTouchXRef = useRef(0)
+	const sliderWidthRef = useRef(0)
+	const releaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const latestCallbacksRef = useRef({
+		enabled,
+		onValueChange,
+		onValueChangeFinished,
+		onDragStateChange,
+	})
+
+	useEffect(() => {
+		latestCallbacksRef.current = {
+			enabled,
+			onValueChange,
+			onValueChangeFinished,
+			onDragStateChange,
+		}
+	}, [enabled, onDragStateChange, onValueChange, onValueChangeFinished])
+
+	useFrameCallback((frameInfo) => {
+		'worklet'
+		const h = waveHeight.value
+		const v = waveVelocity.value
+		if (h > 0.05 && v > 0 && frameInfo.timeSincePreviousFrame) {
+			const dt = frameInfo.timeSincePreviousFrame / 1000
+			let next = wavePhase.value - dt * v * 2.5
+			if (next <= -WAVE_LENGTH) {
+				next += WAVE_LENGTH
+			}
+			wavePhase.set(next)
+		}
+	})
+
+	useEffect(() => {
+		return () => {
+			if (releaseTimerRef.current) {
+				clearTimeout(releaseTimerRef.current)
+				releaseTimerRef.current = null
+			}
+		}
+	}, [])
+
+	const handleLayout = (e: LayoutChangeEvent) => {
+		const w = e.nativeEvent.layout.width
+		setSliderWidth(w)
+		sliderWidthRef.current = w
+	}
+
+	useAnimatedReaction(
+		() => {
+			'worklet'
+			return progress.value
+		},
+		(current) => {
+			'worklet'
+			if (isDraggingShared.value) return
+			if (isPendingSeekShared.value) {
+				const diff = Math.abs(current - pendingSeekValue.value)
+				if (diff < 0.03) {
+					isPendingSeekShared.set(false)
+					localProgress.set(current)
+				}
+				return
+			}
+			localProgress.set(current)
+		},
+		[
+			isDraggingShared,
+			isPendingSeekShared,
+			localProgress,
+			pendingSeekValue,
+			progress,
+		],
+	)
+
+	useEffect(() => {
+		const finalizeDrag = () => {
+			dragDirShared.set(0)
+			thumbScale.set(withTiming(1, { duration: 150 }))
+			latestCallbacksRef.current.onDragStateChange?.(false)
+			const finalVal = localProgress.get()
+			latestCallbacksRef.current.onValueChangeFinished?.(finalVal)
+			isDraggingShared.set(false)
+			isPendingSeekShared.set(true)
+			pendingSeekValue.set(finalVal)
+			if (releaseTimerRef.current) {
+				clearTimeout(releaseTimerRef.current)
+			}
+			releaseTimerRef.current = setTimeout(() => {
+				isPendingSeekShared.set(false)
+				releaseTimerRef.current = null
+			}, 1500)
+		}
+
+		const responder = PanResponder.create({
+			onStartShouldSetPanResponder: () => latestCallbacksRef.current.enabled,
+			onStartShouldSetPanResponderCapture: () =>
+				latestCallbacksRef.current.enabled,
+			onMoveShouldSetPanResponder: () => latestCallbacksRef.current.enabled,
+			onMoveShouldSetPanResponderCapture: () =>
+				latestCallbacksRef.current.enabled,
+			onPanResponderTerminationRequest: () => false,
+			onShouldBlockNativeResponder: () => true,
+			onPanResponderGrant: (evt) => {
+				if (releaseTimerRef.current) {
+					clearTimeout(releaseTimerRef.current)
+					releaseTimerRef.current = null
+				}
+				isDraggingShared.set(true)
+				isPendingSeekShared.set(false)
+				dragDirShared.set(0)
+				thumbScale.set(withTiming(1.16, { duration: 150 }))
+				latestCallbacksRef.current.onDragStateChange?.(true)
+				const width = sliderWidthRef.current || 1
+				const locationX = Math.max(
+					0,
+					Math.min(width, evt.nativeEvent.locationX),
+				)
+				startTouchXRef.current = locationX
+				lastTouchXRef.current = locationX
+				const fraction = locationX / width
+				localProgress.set(fraction)
+				latestCallbacksRef.current.onValueChange?.(fraction)
+			},
+			onPanResponderMove: (_, gestureState) => {
+				const width = sliderWidthRef.current || 1
+				const currentX = Math.max(
+					0,
+					Math.min(width, startTouchXRef.current + gestureState.dx),
+				)
+				const delta = currentX - lastTouchXRef.current
+				if (delta < -0.5) {
+					dragDirShared.set(-1)
+					lastTouchXRef.current = currentX
+				} else if (delta > 0.5) {
+					dragDirShared.set(1)
+					lastTouchXRef.current = currentX
+				} else if (delta === 0) {
+					dragDirShared.set(0)
+				}
+				const fraction = currentX / width
+				localProgress.set(fraction)
+				latestCallbacksRef.current.onValueChange?.(fraction)
+			},
+			onPanResponderRelease: finalizeDrag,
+			onPanResponderTerminate: finalizeDrag,
+		})
+
+		setPanHandlers(responder.panHandlers)
+	}, [
+		dragDirShared,
+		isDraggingShared,
+		isPendingSeekShared,
+		localProgress,
+		pendingSeekValue,
+		thumbScale,
+	])
+
+	const inactiveColor = isDark
+		? PLAYER_CHRISTMAS_GOLD.trackInactiveDark
+		: PLAYER_CHRISTMAS_GOLD.trackInactiveLight
+
+	const trackAnimatedStyle = useAnimatedStyle(() => {
+		'worklet'
+		const h = Math.max(2, Math.min(trackThickness.value, 6))
+		return {
+			height: h,
+			borderRadius: h / 2,
+		}
+	}, [trackThickness])
+
+	const activeTrackStyle = useAnimatedStyle(() => {
+		'worklet'
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		return {
+			width: `${clamped * 100}%`,
+			height: '100%',
+		}
+	}, [localProgress])
+
+	const inactiveLineAnimatedStyle = useAnimatedStyle(() => {
+		'worklet'
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		return {
+			left: `${clamped * 100}%`,
+			right: 4,
+			opacity: clamped >= 0.99 ? 0 : 1,
+		}
+	}, [localProgress])
+
+	const endDotAnimatedStyle = useAnimatedStyle(() => {
+		'worklet'
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		return {
+			opacity: clamped >= 0.99 ? 0 : 1,
+		}
+	}, [localProgress])
+
+	const animatedWaveStyle = useAnimatedStyle(() => {
+		'worklet'
+		return {
+			transform: [{ translateX: wavePhase.value }],
+		}
+	}, [wavePhase])
+
+	const waveTrackVisibilityStyle = useAnimatedStyle(() => {
+		'worklet'
+		const h = waveHeight.value
+		const scaleY = Math.max(0, Math.min(1.2, h / 6))
+		return {
+			opacity: h > 0.1 ? 1 : 0,
+			transform: [{ scaleY }],
+		}
+	}, [waveHeight])
+
+	const flatTrackVisibilityStyle = useAnimatedStyle(() => {
+		'worklet'
+		return {
+			opacity: waveHeight.value > 0.1 ? 0 : 1,
+		}
+	}, [waveHeight])
+
+	const sleighThumbStyle = useAnimatedStyle(() => {
+		'worklet'
+		const clamped = Math.max(0, Math.min(1, localProgress.value))
+		const left = clamped * sliderWidth
+		const tiltDeg = dragDirShared.value * 4
+		return {
+			transform: [
+				{ translateX: left - THUMB_WIDTH / 2 },
+				{ scale: thumbScale.value },
+				{ rotate: `${tiltDeg}deg` },
+			],
+		}
+	}, [dragDirShared, localProgress, sliderWidth, thumbScale])
+
+	return (
+		<View
+			style={[styles.container, style]}
+			onLayout={handleLayout}
+			hitSlop={{ top: 15, bottom: 15, left: 0, right: 0 }}
+			{...panHandlers}
+		>
+			{/* 波浪流光轨道（播放中且未拖拽时显示） */}
+			<Animated.View
+				pointerEvents='none'
+				style={[styles.waveTrackContainer, waveTrackVisibilityStyle]}
+			>
+				<Animated.View
+					style={[
+						styles.inactiveLine,
+						{ backgroundColor: inactiveColor },
+						inactiveLineAnimatedStyle,
+					]}
+				/>
+				<Animated.View
+					style={[
+						styles.endDot,
+						{ backgroundColor: inactiveColor },
+						endDotAnimatedStyle,
+					]}
+				/>
+				<Animated.View style={[styles.waveActiveClip, activeTrackStyle]}>
+					<Animated.View
+						style={[
+							{ width: WAVE_SVG_WIDTH, height: WAVE_SVG_HEIGHT },
+							animatedWaveStyle,
+						]}
+					>
+						<Svg
+							width={WAVE_SVG_WIDTH}
+							height={WAVE_SVG_HEIGHT}
+							viewBox={`0 0 ${WAVE_SVG_WIDTH} ${WAVE_SVG_HEIGHT}`}
+						>
+							<Defs>
+								<SvgLinearGradient
+									id='xmasWaveShimmer'
+									x1='0%'
+									y1='0%'
+									x2='100%'
+									y2='0%'
+								>
+									<Stop
+										offset='0%'
+										stopColor='#C79246'
+									/>
+									<Stop
+										offset='14%'
+										stopColor='#E8C073'
+									/>
+									<Stop
+										offset='28%'
+										stopColor='#FFF9EC'
+									/>
+									<Stop
+										offset='42%'
+										stopColor='#E6BE70'
+									/>
+									<Stop
+										offset='56%'
+										stopColor='#C79246'
+									/>
+									<Stop
+										offset='71%'
+										stopColor='#F4D898'
+									/>
+									<Stop
+										offset='86%'
+										stopColor='#FFF9EC'
+									/>
+									<Stop
+										offset='100%'
+										stopColor='#D4A154'
+									/>
+								</SvgLinearGradient>
+							</Defs>
+							<Path
+								d={SINE_WAVE_PATH}
+								stroke='url(#xmasWaveShimmer)'
+								strokeWidth={7}
+								strokeLinecap='round'
+								strokeLinejoin='round'
+								opacity={0.28}
+								fill='none'
+							/>
+							<Path
+								d={SINE_WAVE_PATH}
+								stroke='url(#xmasWaveShimmer)'
+								strokeWidth={3.5}
+								strokeLinecap='round'
+								strokeLinejoin='round'
+								opacity={0.98}
+								fill='none'
+							/>
+						</Svg>
+					</Animated.View>
+				</Animated.View>
+			</Animated.View>
+
+			{/* 平直渐变轨道（暂停/拖拽/关闭波浪时显示） */}
+			<Animated.View
+				pointerEvents='none'
+				style={[
+					styles.track,
+					{ backgroundColor: inactiveColor },
+					trackAnimatedStyle,
+					flatTrackVisibilityStyle,
+				]}
+			>
+				<Animated.View style={[styles.activeTrack, activeTrackStyle]}>
+					<LinearGradient
+						colors={FLAT_GRADIENT_COLORS}
+						start={{ x: 0, y: 0.5 }}
+						end={{ x: 1, y: 0.5 }}
+						style={StyleSheet.absoluteFill}
+					/>
+				</Animated.View>
+			</Animated.View>
+
+			{/* 播客章节刻度 */}
+			{chapterMarkers && chapterMarkers.length > 0 && (
+				<View
+					pointerEvents='none'
+					style={styles.markerLayer}
+				>
+					{chapterMarkers.map((fraction) => (
+						<View
+							key={`chapter-${fraction.toFixed(4)}`}
+							style={[
+								styles.chapterMarker,
+								{ left: `${Math.max(0, Math.min(1, fraction)) * 100}%` },
+							]}
+						/>
+					))}
+				</View>
+			)}
+
+			{/* 圣诞老人骑驯鹿滑块 */}
+			<Animated.View
+				pointerEvents='none'
+				style={[styles.sleighThumb, sleighThumbStyle]}
+			>
+				<ChristmasSantaSleighThumb />
+			</Animated.View>
+		</View>
+	)
+})
+
+const styles = StyleSheet.create({
+	container: {
+		height: 32,
+		justifyContent: 'center',
+		overflow: 'visible',
+	},
+	track: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		borderRadius: 2,
+		overflow: 'hidden',
+	},
+	activeTrack: {
+		position: 'absolute',
+		left: 0,
+		top: 0,
+		bottom: 0,
+		overflow: 'hidden',
+	},
+	waveTrackContainer: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		height: 24,
+		justifyContent: 'center',
+		overflow: 'hidden',
+	},
+	inactiveLine: {
+		position: 'absolute',
+		height: 3,
+		borderRadius: 1.5,
+	},
+	endDot: {
+		position: 'absolute',
+		right: 0,
+		width: 4,
+		height: 4,
+		borderRadius: 2,
+	},
+	waveActiveClip: {
+		position: 'absolute',
+		left: 0,
+		top: 0,
+		bottom: 0,
+		overflow: 'hidden',
+	},
+	markerLayer: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+		bottom: 0,
+		justifyContent: 'center',
+	},
+	chapterMarker: {
+		position: 'absolute',
+		width: 2,
+		height: 6,
+		marginLeft: -1,
+		borderRadius: 1,
+		backgroundColor: 'rgba(255, 248, 232, 0.55)',
+	},
+	sleighThumb: {
+		position: 'absolute',
+		top: '50%',
+		left: 0,
+		width: THUMB_WIDTH,
+		height: THUMB_HEIGHT,
+		marginTop: -16,
+		overflow: 'visible',
+	},
+})
+
+export default ChristmasWavyProgressBar

@@ -28,8 +28,11 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import IconButton from '@/components/common/IconButton'
+import ChristmasLikeBurst from '@/features/player/components/visuals/ChristmasLikeBurst'
+import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
 import {
+	ChristmasCoverHalo,
 	HarmonicWaveVisualizer,
 	SpectrumVisualizer,
 } from '@/features/player/components/visuals/SpectrumVisualizer'
@@ -104,6 +107,7 @@ export function TrackInfo({
 		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
 
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 	const spectrumStyle = useAppStore((state) =>
 		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
 	)
@@ -264,11 +268,17 @@ export function TrackInfo({
 							!hideSpectrum &&
 							(!podcast || forceCircle) &&
 							enableSpectrumVisualizer
+						const showChristmasCoverHalo =
+							!hideSpectrum &&
+							(!podcast || forceCircle) &&
+							!enableSpectrumVisualizer &&
+							isPlayerChristmasTheme
+						const hasCoverHalo = showSpectrum || showChristmasCoverHalo
 						const portraitSlotHeight = isLargeTabletPortrait
-							? showSpectrum
+							? hasCoverHalo
 								? Math.max(coverSize + 104, coverSizeRect + 44)
 								: coverSizeRect + 36
-							: showSpectrum
+							: hasCoverHalo
 								? Math.max(coverSize + 96, coverSizeRect + 48)
 								: coverSizeRect + 48
 						return (
@@ -289,7 +299,7 @@ export function TrackInfo({
 								]}
 								onPress={onPressCover}
 							>
-								{showSpectrum && (
+								{hasCoverHalo && (
 									<View
 										pointerEvents='none'
 										style={[
@@ -303,20 +313,31 @@ export function TrackInfo({
 											},
 										]}
 									>
-										{spectrumStyle === 'wave' ? (
-											<HarmonicWaveVisualizer
-												isPlaying={isPlaying && !suspendVisuals}
-												size={coverSize}
-												color={colors.primary}
-												secondaryColor={colors.tertiary}
-												verticalVisibleSpan={spectrumVisibleHeight}
-												maxBarHeight={spectrumMaxBarHeight}
-											/>
+										{showSpectrum ? (
+											spectrumStyle === 'wave' ? (
+												<HarmonicWaveVisualizer
+													isPlaying={isPlaying && !suspendVisuals}
+													size={coverSize}
+													color={colors.primary}
+													secondaryColor={colors.tertiary}
+													verticalVisibleSpan={spectrumVisibleHeight}
+													maxBarHeight={spectrumMaxBarHeight}
+													christmasTheme={isPlayerChristmasTheme}
+												/>
+											) : (
+												<SpectrumVisualizer
+													isPlaying={isPlaying && !suspendVisuals}
+													size={coverSize}
+													color={colors.primary}
+													verticalVisibleSpan={spectrumVisibleHeight}
+													maxBarHeight={spectrumMaxBarHeight}
+													christmasTheme={isPlayerChristmasTheme}
+												/>
+											)
 										) : (
-											<SpectrumVisualizer
+											<ChristmasCoverHalo
 												isPlaying={isPlaying && !suspendVisuals}
 												size={coverSize}
-												color={colors.primary}
 												verticalVisibleSpan={spectrumVisibleHeight}
 												maxBarHeight={spectrumMaxBarHeight}
 											/>
@@ -475,6 +496,10 @@ export function TrackInfo({
 									skin={activeSkin}
 									playSignal={effectiveThumbUpBurstSignal}
 								/>
+								<ChristmasLikeBurst
+									enabled={isPlayerChristmasTheme}
+									playSignal={effectiveThumbUpBurstSignal}
+								/>
 								<IconButton
 									icon={isThumbUp ? 'heart' : 'heart-outline'}
 									size={isLargeTablet ? 28 : isTablet ? 26 : 24}
@@ -547,5 +572,6 @@ const styles = StyleSheet.create({
 	},
 	thumbUpButtonContainer: {
 		position: 'relative',
+		overflow: 'visible',
 	},
 })

@@ -151,6 +151,7 @@ export const useAppStore = create<AppState>()(
 					enableSplitPlayerLayout: false,
 					enableFloatingTabBar: false,
 					enableChristmasTheme: true,
+					enablePlayerChristmasTheme: true,
 					christmasSnowSpeed: 1,
 					christmasLightsIdleMode: 'rhythm',
 					christmasLightsPlayingMode: 'music',

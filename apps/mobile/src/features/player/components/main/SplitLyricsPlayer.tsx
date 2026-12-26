@@ -40,6 +40,11 @@ import { AppVolumeSlider } from '@/features/player/components/controls/AppVolume
 import { MainPlaybackControls } from '@/features/player/components/controls/PlayerControlContent'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
+import ChristmasLikeBurst from '@/features/player/components/visuals/ChristmasLikeBurst'
+import {
+	PLAYER_CHRISTMAS_GOLD,
+	usePlayerChristmasThemeEnabled,
+} from '@/features/player/components/visuals/playerChristmasTheme'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
@@ -118,6 +123,7 @@ export function SplitLyricsPlayer({
 
 	const currentTrack = useCurrentTrack()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const setSettings = useAppStore((state) => state.setSettings)
@@ -556,6 +562,10 @@ export function SplitLyricsPlayer({
 						skin={activeSkin}
 						playSignal={effectiveThumbUpBurstSignal}
 					/>
+					<ChristmasLikeBurst
+						enabled={isPlayerChristmasTheme}
+						playSignal={effectiveThumbUpBurstSignal}
+					/>
 					<Pressable
 						onPress={handleThumbUpPress}
 						style={({ pressed }) => [
@@ -587,7 +597,9 @@ export function SplitLyricsPlayer({
 							height: btnSize,
 							borderRadius: btnSize / 2,
 							backgroundColor: isCommentsOpen
-								? colors.primaryContainer
+								? isPlayerChristmasTheme
+									? PLAYER_CHRISTMAS_GOLD.commentsActiveBg
+									: colors.primaryContainer
 								: actionCircleBg,
 							opacity: pressed ? 0.72 : 1,
 						},
@@ -599,7 +611,11 @@ export function SplitLyricsPlayer({
 						source='comment-text-outline'
 						size={iconSize - 1}
 						color={
-							isCommentsOpen ? colors.onPrimaryContainer : primaryControlColor
+							isCommentsOpen
+								? isPlayerChristmasTheme
+									? PLAYER_CHRISTMAS_GOLD.champagneBright
+									: colors.onPrimaryContainer
+								: primaryControlColor
 						}
 					/>
 				</Pressable>
@@ -641,7 +657,13 @@ export function SplitLyricsPlayer({
 				<Icon
 					source={playModeIcon}
 					size={sideIconSize}
-					color={playModeActive ? colors.primary : secondaryControlColor}
+					color={
+						playModeActive
+							? isPlayerChristmasTheme
+								? PLAYER_CHRISTMAS_GOLD.champagneBright
+								: colors.primary
+							: secondaryControlColor
+					}
 				/>
 			</Pressable>
 
@@ -689,7 +711,7 @@ export function SplitLyricsPlayer({
 			insets.bottom,
 			isLargeIPadPortrait ? 24 : isIPadPortrait ? 18 : 12,
 		)
-		const showPhoneHalo = enableSpectrumVisualizer
+		const showPhoneHalo = enableSpectrumVisualizer || isPlayerChristmasTheme
 		const coverSize = isIPadPortrait
 			? showPhoneHalo
 				? isLargeIPadPortrait
@@ -897,7 +919,8 @@ export function SplitLyricsPlayer({
 		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
 		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.45, 286), 368)
 		const availHeight = Math.max(260, height - headerTopInset - padBottom - 8)
-		const showPhoneLandscapeHalo = enableSpectrumVisualizer
+		const showPhoneLandscapeHalo =
+			enableSpectrumVisualizer || isPlayerChristmasTheme
 		const baseCoverSize = Math.floor(
 			Math.min(Math.max(availHeight * 0.34, 86), 116),
 		)
@@ -1400,6 +1423,7 @@ const styles = StyleSheet.create({
 	},
 	thumbUpWrap: {
 		position: 'relative',
+		overflow: 'visible',
 	},
 	circleActionBtn: {
 		alignItems: 'center',

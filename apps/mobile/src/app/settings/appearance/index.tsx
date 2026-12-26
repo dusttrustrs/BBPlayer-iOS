@@ -90,6 +90,9 @@ export default function AppearanceSettingsPage() {
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
+	const enablePlayerChristmasTheme = useAppStore(
+		(state) => state.settings.enablePlayerChristmasTheme ?? true,
+	)
 	const christmasSnowSpeed = useAppStore(
 		(state) => state.settings.christmasSnowSpeed ?? 1,
 	)
@@ -488,6 +491,40 @@ export default function AppearanceSettingsPage() {
 							},
 						]}
 					>
+						<View style={styles.panelSwitchRow}>
+							<View style={styles.panelSwitchText}>
+								<Text
+									variant='labelLarge'
+									style={{ color: colors.onSurface }}
+								>
+									播放器圣诞节主题
+								</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									开启香槟金光环、圣诞进度条、暖光散景与景深落雪
+								</Text>
+							</View>
+							<UniversalSwitch
+								value={enablePlayerChristmasTheme}
+								onValueChange={(value) => {
+									void Haptics.performHaptics(
+										Haptics.AndroidHaptics.Context_Click,
+									)
+									setSettings({ enablePlayerChristmasTheme: value })
+								}}
+								testID='player-christmas-theme-switch'
+							/>
+						</View>
+
+						<View
+							style={[
+								styles.panelDivider,
+								{ backgroundColor: colors.outlineVariant },
+							]}
+						/>
+
 						<View style={styles.panelSection}>
 							<View style={styles.panelHeaderRow}>
 								<Text
@@ -915,6 +952,16 @@ const styles = StyleSheet.create({
 	},
 	panelSection: {
 		gap: 8,
+	},
+	panelSwitchRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 12,
+	},
+	panelSwitchText: {
+		flex: 1,
+		gap: 2,
 	},
 	panelHeaderRow: {
 		flexDirection: 'row',

@@ -16,6 +16,10 @@ import { Icon, Text, useTheme } from 'react-native-paper'
 import Animated from 'react-native-reanimated'
 import type { EdgeInsets } from 'react-native-safe-area-context'
 
+import {
+	PLAYER_CHRISTMAS_GOLD,
+	usePlayerChristmasThemeEnabled,
+} from '@/features/player/components/visuals/playerChristmasTheme'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import {
 	SQUIRCLE_CORNER_SMOOTHING,
@@ -45,6 +49,7 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 	const isDark = useColorScheme() === 'dark'
 	const { height } = useWindowDimensions()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
+	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 
 	if (!track) return null
 
@@ -97,7 +102,8 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 	const coverRadius = podcast
 		? coverSizeRect * SQUIRCLE_RADIUS_RATIO
 		: coverSize / 2
-	const showSpectrum = !podcast && enableSpectrumVisualizer
+	const showSpectrum =
+		!podcast && (enableSpectrumVisualizer || isPlayerChristmasTheme)
 	const portraitSlotHeight = isLargeTabletPortrait
 		? showSpectrum
 			? Math.max(coverSize + 104, coverSizeRect + 44)
@@ -304,13 +310,23 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 							<View
 								style={[
 									styles.sliderTrack,
-									{ backgroundColor: colors.surfaceVariant },
+									{
+										backgroundColor: isPlayerChristmasTheme
+											? isDark
+												? PLAYER_CHRISTMAS_GOLD.trackInactiveDark
+												: PLAYER_CHRISTMAS_GOLD.trackInactiveLight
+											: colors.surfaceVariant,
+									},
 								]}
 							/>
 							<View
 								style={[
 									styles.sliderThumb,
-									{ backgroundColor: colors.primary },
+									{
+										backgroundColor: isPlayerChristmasTheme
+											? PLAYER_CHRISTMAS_GOLD.champagneBright
+											: colors.primary,
+									},
 								]}
 							/>
 						</View>
@@ -380,13 +396,23 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 											height: 72,
 											borderRadius: 36,
 										},
-										{ backgroundColor: colors.primaryContainer },
+										isPlayerChristmasTheme
+											? {
+													backgroundColor: 'rgba(232, 197, 123, 0.14)',
+													borderWidth: 1.5,
+													borderColor: PLAYER_CHRISTMAS_GOLD.champagneGold,
+												}
+											: { backgroundColor: colors.primaryContainer },
 									]}
 								>
 									<Icon
 										source='play'
 										size={36}
-										color={colors.onPrimaryContainer}
+										color={
+											isPlayerChristmasTheme
+												? PLAYER_CHRISTMAS_GOLD.champagneBright
+												: colors.onPrimaryContainer
+										}
 									/>
 								</View>
 							</View>
