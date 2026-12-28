@@ -110,8 +110,9 @@ export default function ToViewPage() {
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
 	)
 	const openModal = useModalStore((state) => state.open)
 

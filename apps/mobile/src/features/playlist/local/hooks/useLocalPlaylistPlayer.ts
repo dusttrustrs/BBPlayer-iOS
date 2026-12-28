@@ -2,6 +2,7 @@ import { DownloadState, Orpheus } from '@bbplayer/orpheus'
 import { useCallback } from 'react'
 
 import { type PlaylistSort, sortTracks } from '@/features/playlist/local/sort'
+import { getBlockedTrackKeySet } from '@/features/playlist/local/utils/blockedTracks'
 import {
 	expandTracksMultiPages,
 	playMultiPageFromFirstPart,
@@ -28,9 +29,19 @@ export function useLocalPlaylistPlayer(
 				toastAndLogError('获取播放列表内容失败', tracksResult.error, SCOPE)
 				return
 			}
-			let tracks = tracksResult.value.filter((item) =>
+			const blockedSet = getBlockedTrackKeySet(playlistId)
+			const validTracks = tracksResult.value.filter((item) =>
 				item.source === 'bilibili' ? item.bilibiliMetadata.videoIsValid : true,
 			)
+			let tracks =
+				blockedSet.size > 0
+					? validTracks.filter((item) => !blockedSet.has(item.uniqueKey))
+					: validTracks
+
+			if (validTracks.length > 0 && tracks.length === 0) {
+				toast.info('当前歌单中的歌曲已全部被屏蔽')
+				return
+			}
 
 			if (sort) tracks = sortTracks(tracks, sort)
 
@@ -99,15 +110,26 @@ export function useLocalPlaylistPlayer(
 						}
 					},
 				})
-				if (expanded.tracks.length === 0) {
+				const filteredExpanded =
+					blockedSet.size > 0
+						? expanded.tracks.filter((t) => !blockedSet.has(t.uniqueKey))
+						: expanded.tracks
+				if (filteredExpanded.length === 0) {
+					if (expanded.tracks.length > 0) {
+						toast.info('当前歌单中的歌曲已全部被屏蔽')
+					}
 					return
 				}
+				const safeStartFromKey =
+					expanded.startFromKey && !blockedSet.has(expanded.startFromKey)
+						? expanded.startFromKey
+						: filteredExpanded[0]?.uniqueKey
 				await addToQueue({
 					playlistId,
-					tracks: expanded.tracks,
+					tracks: filteredExpanded,
 					playNow: true,
 					clearQueue: true,
-					startFromKey: expanded.startFromKey,
+					startFromKey: safeStartFromKey,
 					playNext: false,
 				})
 			} catch (error) {
@@ -121,6 +143,10 @@ export function useLocalPlaylistPlayer(
 	const handleTrackPress = useCallback(
 		(track: Track) => {
 			if (track.source === 'bilibili' && !track.bilibiliMetadata.videoIsValid) {
+				return
+			}
+			if (getBlockedTrackKeySet(playlistId).has(track.uniqueKey)) {
+				toast.info('该曲目已屏蔽，取消屏蔽后才能播放')
 				return
 			}
 			if (
@@ -162,20 +188,42 @@ export function useLocalPlaylistPlayer(
 			) {
 				return
 			}
-			const playEntirePlaylist =
-				useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false
-			if (playEntirePlaylist) {
-				void playAll(startPartKey ?? parentTrack.uniqueKey)
+			const blockedSet = getBlockedTrackKeySet(playlistId)
+			if (startPartKey && blockedSet.has(startPartKey)) {
+				toast.info('该分 P 已屏蔽，取消屏蔽后才能播放')
 				return
 			}
 			let targetParts = existingParts
-			if (isOffline && playableOfflineKeys) {
+			if (blockedSet.size > 0) {
 				if (existingParts && existingParts.length > 0) {
+					const unblocked = existingParts.filter(
+						(t) => !blockedSet.has(t.uniqueKey),
+					)
+					if (unblocked.length === 0) {
+						toast.info('该分 P 曲目已全部屏蔽，取消屏蔽后才能播放')
+						return
+					}
+					targetParts = unblocked
+				} else if (blockedSet.has(parentTrack.uniqueKey)) {
+					toast.info('该曲目已屏蔽，取消屏蔽后才能播放')
+					return
+				}
+			}
+			const playEntirePlaylist =
+				useAppStore.getState().settings.playEntirePlaylistOnTrackTap ?? false
+			if (playEntirePlaylist) {
+				void playAll(
+					startPartKey ?? targetParts?.[0]?.uniqueKey ?? parentTrack.uniqueKey,
+				)
+				return
+			}
+			if (isOffline && playableOfflineKeys) {
+				if (targetParts && targetParts.length > 0) {
 					if (startPartKey && !playableOfflineKeys.has(startPartKey)) {
 						toast.show('当前无网络，无法播放，请检查网络设置')
 						return
 					}
-					const playable = existingParts.filter((t) =>
+					const playable = targetParts.filter((t) =>
 						playableOfflineKeys.has(t.uniqueKey),
 					)
 					if (playable.length === 0) {

@@ -38,6 +38,8 @@ interface Settings {
 	enableSystemMediaControl?: boolean
 	clearQueueKeepPlaying?: boolean
 	enableQueueGrouping?: boolean
+	enableIntraGroupShuffle?: boolean
+	blockedPlaylistTracks?: Record<string, string[]>
 	playEntirePlaylistOnTrackTap?: boolean
 	likedPlaylistId?: number | null
 	rotatePlayerCover?: boolean

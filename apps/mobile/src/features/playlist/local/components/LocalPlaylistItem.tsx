@@ -78,6 +78,13 @@ interface TrackListItemProps {
 	isMultiPageExpanded?: boolean
 	onDoubleTapExpand?: () => void
 	highlightedOverride?: boolean
+	isBlocked?: boolean
+	onBatchSelectStart?: (
+		absoluteY: number,
+		options?: { mode?: 'select' | 'deselect' },
+	) => void
+	onBatchSelectUpdate?: (absoluteY: number) => void
+	onBatchSelectEnd?: () => void
 }
 
 const DOUBLE_TAP_WINDOW_MS = 240
@@ -110,13 +117,18 @@ export const TrackListItem = memo(function TrackListItem({
 	isMultiPageExpanded = false,
 	onDoubleTapExpand,
 	highlightedOverride = false,
+	isBlocked = false,
+	onBatchSelectStart,
+	onBatchSelectUpdate,
+	onBatchSelectEnd,
 }: TrackListItemProps) {
 	const theme = useTheme()
 	const dark = useColorScheme() === 'dark'
 	const isCurrentTrack = useIsCurrentTrack(data.uniqueKey)
 
 	const highlighted =
-		((isCurrentTrack || highlightedOverride) && !selectMode) || isSelected
+		((isCurrentTrack || highlightedOverride) && !selectMode && !isBlocked) ||
+		isSelected
 
 	const menuActions = useMenuActions(
 		(menuItems ?? []).map(({ leadingIcon, danger, ...item }) => ({
@@ -190,6 +202,48 @@ export const TrackListItem = memo(function TrackListItem({
 		},
 	})
 
+	const didBatchDragRef = useRef(false)
+	const lastBatchDragEndAtRef = useRef(0)
+	const checkboxBatchPan = usePanGesture({
+		enabled: selectMode && Boolean(onBatchSelectStart) && !isReadOnly,
+		activeOffsetY: [-8, 8],
+		failOffsetX: [-24, 24],
+		runOnJS: true,
+		onActivate: (e) => {
+			didBatchDragRef.current = true
+			onBatchSelectStart?.(e.absoluteY)
+		},
+		onUpdate: (e) => {
+			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didBatchDragRef.current) return
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = Date.now()
+			onBatchSelectEnd?.()
+		},
+	})
+
+	const rowBatchPan = usePanGesture({
+		enabled:
+			selectMode && isSelected && Boolean(onBatchSelectStart) && !isReadOnly,
+		activateAfterLongPress: 220,
+		runOnJS: true,
+		onActivate: (e) => {
+			didBatchDragRef.current = true
+			onBatchSelectStart?.(e.absoluteY, { mode: 'select' })
+		},
+		onUpdate: (e) => {
+			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didBatchDragRef.current) return
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = Date.now()
+			onBatchSelectEnd?.()
+		},
+	})
+
 	const renderDownloadStatus = useCallback(() => {
 		if (!downloadState) return null
 		let iconConfig
@@ -229,197 +283,272 @@ export const TrackListItem = memo(function TrackListItem({
 		theme.colors.primary,
 	])
 
+	const contentOpacity = isBlocked && !selectMode ? 0.42 : 1
+
 	return (
 		<ReorderableRow index={index}>
-			<Touchable
-				androidRipple={{}}
-				style={[
-					styles.rectButton,
-					selectMode && styles.selectModeRow,
-					{
-						backgroundColor: highlighted
-							? dark
-								? 'rgba(255, 255, 255, 0.12)'
-								: 'rgba(0, 0, 0, 0.12)'
-							: 'transparent',
-					},
-				]}
-				delayLongPress={500}
-				disabled={disabled}
-				testID={`track-item-${index}`}
-				onPress={() => {
-					triggerHalo()
-					if (selectMode) {
-						if (!isReadOnly) toggleSelected(data.id)
-						return
-					}
-					if (isMultiPage && onDoubleTapExpand) {
-						const now = Date.now()
-						if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
-							if (singleTapTimerRef.current) {
-								clearTimeout(singleTapTimerRef.current)
-								singleTapTimerRef.current = null
-							}
-							lastTapAtRef.current = 0
-							void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-							onDoubleTapExpand()
+			<GestureDetector gesture={rowBatchPan}>
+				<Touchable
+					androidRipple={{}}
+					style={[
+						styles.rectButton,
+						selectMode && styles.selectModeRow,
+						{
+							backgroundColor: highlighted
+								? dark
+									? 'rgba(255, 255, 255, 0.12)'
+									: 'rgba(0, 0, 0, 0.12)'
+								: 'transparent',
+						},
+					]}
+					delayLongPress={500}
+					disabled={disabled}
+					testID={`track-item-${index}`}
+					onPress={() => {
+						if (
+							didBatchDragRef.current ||
+							Date.now() - lastBatchDragEndAtRef.current < 160
+						) {
 							return
 						}
-						lastTapAtRef.current = now
-						if (singleTapTimerRef.current) {
-							clearTimeout(singleTapTimerRef.current)
+						triggerHalo()
+						if (selectMode) {
+							if (!isReadOnly) toggleSelected(data.id)
+							return
 						}
-						singleTapTimerRef.current = setTimeout(() => {
-							singleTapTimerRef.current = null
-							lastTapAtRef.current = 0
-							if (!isCurrentTrack) onTrackPress()
-						}, DOUBLE_TAP_WINDOW_MS)
-						return
-					}
-					if (isCurrentTrack) return
-					onTrackPress()
-				}}
-				onLongPress={() => {
-					if (selectMode || isReadOnly) return
-					enterSelectMode(data.id)
-				}}
-			>
-				<Surface
-					style={styles.surface}
-					elevation={0}
+						if (isMultiPage && onDoubleTapExpand) {
+							const now = Date.now()
+							if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
+								if (singleTapTimerRef.current) {
+									clearTimeout(singleTapTimerRef.current)
+									singleTapTimerRef.current = null
+								}
+								lastTapAtRef.current = 0
+								void Haptics.performHaptics(
+									Haptics.AndroidHaptics.Context_Click,
+								)
+								onDoubleTapExpand()
+								return
+							}
+							lastTapAtRef.current = now
+							if (singleTapTimerRef.current) {
+								clearTimeout(singleTapTimerRef.current)
+							}
+							singleTapTimerRef.current = setTimeout(() => {
+								singleTapTimerRef.current = null
+								lastTapAtRef.current = 0
+								if (!isCurrentTrack) onTrackPress()
+							}, DOUBLE_TAP_WINDOW_MS)
+							return
+						}
+						if (isCurrentTrack) return
+						onTrackPress()
+					}}
+					onLongPress={() => {
+						if (selectMode || isReadOnly) return
+						enterSelectMode(data.id)
+					}}
 				>
-					<Animated.View
-						pointerEvents='none'
-						style={[
-							StyleSheet.absoluteFill,
-							{
-								backgroundColor: theme.colors.primary,
-								borderRadius: LIST_ITEM_BORDER_RADIUS,
-							},
-							haloStyle,
-						]}
-					/>
-					<View style={styles.itemContainer}>
-						{/* Index Number & Checkbox Container */}
-						<View style={styles.indexContainer}>
-							{selectMode && (
-								<View style={styles.checkboxContainer}>
-									<UniversalCheckbox
-										status={isSelected ? 'checked' : 'unchecked'}
+					<Surface
+						style={styles.surface}
+						elevation={0}
+					>
+						<Animated.View
+							pointerEvents='none'
+							style={[
+								StyleSheet.absoluteFill,
+								{
+									backgroundColor: theme.colors.primary,
+									borderRadius: LIST_ITEM_BORDER_RADIUS,
+								},
+								haloStyle,
+							]}
+						/>
+						<View style={styles.itemContainer}>
+							{/* Index Number & Checkbox Container */}
+							<GestureDetector gesture={checkboxBatchPan}>
+								<View
+									style={[
+										styles.indexContainer,
+										selectMode && styles.indexContainerSelectMode,
+									]}
+								>
+									{selectMode && (
+										<View style={styles.checkboxContainer}>
+											<UniversalCheckbox
+												status={isSelected ? 'checked' : 'unchecked'}
+											/>
+										</View>
+									)}
+
+									<View style={{ opacity: selectMode ? 0 : 1 }}>
+										<VariantPlainText
+											variant='bodyMedium'
+											style={{ color: theme.colors.onSurfaceVariant }}
+										>
+											{String(index + 1)}
+										</VariantPlainText>
+									</View>
+								</View>
+							</GestureDetector>
+
+							{/* Cover Image */}
+							{showCoverImage ? (
+								<View style={{ opacity: isBlocked ? 0.42 : 1 }}>
+									<CoverWithPlaceHolder
+										id={data.id}
+										cover={
+											downloadState === DownloadState.COMPLETED
+												? resolveTrackCover(data.uniqueKey, data.coverUrl)
+												: data.coverUrl
+										}
+										title={data.title}
+										size={LIST_ITEM_COVER_SIZE}
 									/>
 								</View>
-							)}
+							) : null}
 
-							<View style={{ opacity: selectMode ? 0 : 1 }}>
-								<VariantPlainText
-									variant='bodyMedium'
-									style={{ color: theme.colors.onSurfaceVariant }}
-								>
-									{String(index + 1)}
-								</VariantPlainText>
-							</View>
-						</View>
-
-						{/* Cover Image */}
-						{showCoverImage ? (
-							<CoverWithPlaceHolder
-								id={data.id}
-								cover={
-									downloadState === DownloadState.COMPLETED
-										? resolveTrackCover(data.uniqueKey, data.coverUrl)
-										: data.coverUrl
-								}
-								title={data.title}
-								size={LIST_ITEM_COVER_SIZE}
-							/>
-						) : null}
-
-						{/* Title and Details */}
-						<View style={styles.titleContainer}>
-							<VariantPlainText
-								variant='bodySmall'
-								numberOfLines={selectMode ? 1 : 0}
-								style={
-									isDraggingOverlay
-										? { color: theme.colors.primary, fontWeight: '600' }
-										: undefined
-								}
+							{/* Title and Details */}
+							<View
+								style={[styles.titleContainer, { opacity: contentOpacity }]}
 							>
-								{data.title}
-							</VariantPlainText>
-							<View style={styles.detailsContainer}>
-								{data.artist && (
-									<>
-										<VariantPlainText
-											variant='bodySmall'
-											numberOfLines={1}
-										>
-											{data.artist.name ?? '未知'}
-										</VariantPlainText>
-										<VariantPlainText
-											style={styles.dotSeparator}
-											variant='bodySmall'
-										>
-											•
-										</VariantPlainText>
-									</>
-								)}
-								<VariantPlainText variant='bodySmall'>
-									{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
+								<VariantPlainText
+									variant='bodySmall'
+									numberOfLines={selectMode ? 1 : 0}
+									style={
+										isBlocked
+											? { color: theme.colors.onSurfaceVariant }
+											: isDraggingOverlay
+												? { color: theme.colors.primary, fontWeight: '600' }
+												: undefined
+									}
+								>
+									{data.title}
 								</VariantPlainText>
-								{isMultiPage && (
-									<MultiPageBadge
-										count={multiPageCount}
-										expanded={isMultiPageExpanded}
-										showChevron={!selectMode && Boolean(onDoubleTapExpand)}
-										onPress={
-											!selectMode && onDoubleTapExpand
-												? handleBadgePress
+								<View style={styles.detailsContainer}>
+									{data.artist && (
+										<>
+											<VariantPlainText
+												variant='bodySmall'
+												numberOfLines={1}
+												style={
+													isBlocked
+														? { color: theme.colors.onSurfaceVariant }
+														: undefined
+												}
+											>
+												{data.artist.name ?? '未知'}
+											</VariantPlainText>
+											<VariantPlainText
+												style={[
+													styles.dotSeparator,
+													isBlocked
+														? { color: theme.colors.onSurfaceVariant }
+														: undefined,
+												]}
+												variant='bodySmall'
+											>
+												•
+											</VariantPlainText>
+										</>
+									)}
+									<VariantPlainText
+										variant='bodySmall'
+										style={
+											isBlocked
+												? { color: theme.colors.onSurfaceVariant }
 												: undefined
 										}
-									/>
-								)}
-								{renderDownloadStatus()}
-							</View>
-							{/* 显示主视频标题（如果是分 p 且未聚合显示） — selectMode 下隐藏以固定高度 */}
-							{!selectMode &&
-								!isMultiPage &&
-								data.source === 'bilibili' &&
-								data.bilibiliMetadata.mainTrackTitle &&
-								data.bilibiliMetadata.mainTrackTitle !== data.title &&
-								playlist.type !== 'multi_page' && (
-									<TextTicker
-										style={{ ...theme.fonts.bodySmall }}
-										loop
-										animationType='scroll'
-										duration={130 * data.bilibiliMetadata.mainTrackTitle.length}
-										easing={RNEasing.linear}
 									>
-										{data.bilibiliMetadata.mainTrackTitle}
-									</TextTicker>
-								)}
-						</View>
+										{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
+									</VariantPlainText>
+									{isBlocked && (
+										<View
+											style={[
+												styles.blockedPill,
+												{ backgroundColor: theme.colors.surfaceVariant },
+											]}
+										>
+											<VariantPlainText
+												variant='labelSmall'
+												style={[
+													styles.blockedPillText,
+													{ color: theme.colors.onSurfaceVariant },
+												]}
+											>
+												已屏蔽
+											</VariantPlainText>
+										</View>
+									)}
+									{isMultiPage && (
+										<MultiPageBadge
+											count={multiPageCount}
+											expanded={isMultiPageExpanded}
+											showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+											onPress={
+												!selectMode && onDoubleTapExpand
+													? handleBadgePress
+													: undefined
+											}
+										/>
+									)}
+									{renderDownloadStatus()}
+								</View>
+								{/* 显示主视频标题（如果是分 p 且未聚合显示） — selectMode 下隐藏以固定高度 */}
+								{!selectMode &&
+									!isMultiPage &&
+									data.source === 'bilibili' &&
+									data.bilibiliMetadata.mainTrackTitle &&
+									data.bilibiliMetadata.mainTrackTitle !== data.title &&
+									playlist.type !== 'multi_page' && (
+										<TextTicker
+											style={{ ...theme.fonts.bodySmall }}
+											loop
+											animationType='scroll'
+											duration={
+												130 * data.bilibiliMetadata.mainTrackTitle.length
+											}
+											easing={RNEasing.linear}
+										>
+											{data.bilibiliMetadata.mainTrackTitle}
+										</TextTicker>
+									)}
+							</View>
 
-						{/* Context Menu / Drag Handle */}
-						{!disabled && (
-							<View>
-								{selectMode ? (
-									onDragStart && playlist.type === 'local' && !isSearching ? (
-										<GestureDetector gesture={dragPan}>
-											<View style={styles.menuButton}>
+							{/* Context Menu / Drag Handle */}
+							{!disabled && (
+								<View>
+									{selectMode ? (
+										onDragStart && playlist.type === 'local' && !isSearching ? (
+											<GestureDetector gesture={dragPan}>
+												<View style={styles.menuButton}>
+													<Icon
+														source='drag-vertical'
+														size={20}
+														color={theme.colors.onSurfaceVariant}
+													/>
+												</View>
+											</GestureDetector>
+										) : null
+									) : menuItems && menuItems.length > 0 ? (
+										<MenuView {...menuActions}>
+											<Touchable
+												androidRipple={{}}
+												style={styles.menuButton}
+											>
 												<Icon
-													source='drag-vertical'
+													source='dots-vertical'
 													size={20}
-													color={theme.colors.onSurfaceVariant}
+													color={theme.colors.primary}
 												/>
-											</View>
-										</GestureDetector>
-									) : null
-								) : menuItems && menuItems.length > 0 ? (
-									<MenuView {...menuActions}>
+											</Touchable>
+										</MenuView>
+									) : (
 										<Touchable
 											androidRipple={{}}
 											style={styles.menuButton}
+											disabled={!onMenuPress}
+											onPress={() => onMenuPress?.()}
 										>
 											<Icon
 												source='dots-vertical'
@@ -427,26 +556,13 @@ export const TrackListItem = memo(function TrackListItem({
 												color={theme.colors.primary}
 											/>
 										</Touchable>
-									</MenuView>
-								) : (
-									<Touchable
-										androidRipple={{}}
-										style={styles.menuButton}
-										disabled={!onMenuPress}
-										onPress={() => onMenuPress?.()}
-									>
-										<Icon
-											source='dots-vertical'
-											size={20}
-											color={theme.colors.primary}
-										/>
-									</Touchable>
-								)}
-							</View>
-						)}
-					</View>
-				</Surface>
-			</Touchable>
+									)}
+								</View>
+							)}
+						</View>
+					</Surface>
+				</Touchable>
+			</GestureDetector>
 		</ReorderableRow>
 	)
 })
@@ -475,6 +591,9 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
+	indexContainerSelectMode: {
+		alignSelf: 'stretch',
+	},
 	checkboxContainer: {
 		position: 'absolute',
 	},
@@ -491,6 +610,16 @@ const styles = StyleSheet.create({
 	},
 	dotSeparator: {
 		marginHorizontal: 4,
+	},
+	blockedPill: {
+		marginLeft: 6,
+		paddingHorizontal: 5,
+		paddingVertical: 1,
+		borderRadius: 4,
+	},
+	blockedPillText: {
+		fontSize: 10,
+		lineHeight: 13,
 	},
 	menuButton: {
 		borderRadius: 99999,

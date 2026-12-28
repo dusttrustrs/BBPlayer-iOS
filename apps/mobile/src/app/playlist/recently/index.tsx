@@ -48,8 +48,9 @@ export default function RecentlyPlayedPage() {
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
 	)
 
 	const { data: tracksData, isPending, isError } = useMostPlayedTracks(14, 10)

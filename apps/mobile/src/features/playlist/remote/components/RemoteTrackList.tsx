@@ -23,6 +23,10 @@ import {
 import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import useAppStore from '@/hooks/stores/useAppStore'
+import {
+	type BatchSelectPaintMode,
+	useDragBatchSelect,
+} from '@/hooks/ui/useDragBatchSelect'
 import { useIsActuallyOffline } from '@/hooks/utils/useIsActuallyOffline'
 import {
 	getCachedOrFetchMultiPageList,
@@ -40,6 +44,7 @@ import toast from '@/utils/toast'
 import { TrackListItem, type TrackMenuItem } from './PlaylistItem'
 
 const ListDivider = () => <Divider />
+const REMOTE_BATCH_ROW_HEIGHT = 68 + StyleSheet.hairlineWidth
 
 interface TrackListProps extends Omit<
 	LegendListProps<BilibiliTrack>,
@@ -82,7 +87,7 @@ interface TrackListProps extends Omit<
 	/**
 	 * 列表引用（可选）
 	 */
-	listRef?: React.Ref<LegendListRef>
+	listRef?: RefObject<LegendListRef | null>
 	/**
 	 * 是否禁用列表内分 P 标记与双击展开（例如已在分 P 详情页时）。
 	 */
@@ -113,6 +118,13 @@ export interface ExtraData {
 		part: BilibiliTrack,
 		allParts: BilibiliTrack[],
 	) => void
+	onBatchSelectStart: (
+		rowIndex: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onBatchSelectUpdate: (absoluteY: number) => void
+	onBatchSelectEnd: () => void
 }
 
 type RemoteDisplayRow =
@@ -156,6 +168,9 @@ const renderItemDefault = ({
 		expandedBvids,
 		onToggleExpand,
 		onPlayMultiPageFirst,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 	} = extraData
 	const bvid = item.bilibiliMetadata.bvid
 	const mpCount = isMultiPageMap?.get(bvid)
@@ -205,6 +220,9 @@ const renderItemDefault = ({
 				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
 			}
 			highlightedOverride={highlightedOverride}
+			onBatchSelectStart={(absY, opts) => onBatchSelectStart(index, absY, opts)}
+			onBatchSelectUpdate={onBatchSelectUpdate}
+			onBatchSelectEnd={onBatchSelectEnd}
 		/>
 	)
 }
@@ -222,11 +240,17 @@ export function TrackList({
 	disableMultiPageExpand = false,
 	onDeleteTrack,
 	enablePlayEntirePlaylist = false,
+	onScroll,
+	onContentSizeChange,
+	scrollEnabled,
 	...flashListProps
 }: TrackListProps) {
 	const { colors } = useTheme()
 	const currentTrackId = useCurrentTrackId()
 	const currentTrackIdRef = useRef(currentTrackId)
+	const containerRef = useRef<View | null>(null)
+	const internalListRef = useRef<LegendListRef | null>(null)
+	const activeListRef = listRef ?? internalListRef
 	const isOffline = useIsActuallyOffline()
 	const multiPageCountMap = useMultiPageCountMap()
 	const { playTrackFromPlaylist } = useRemotePlaylist()
@@ -447,6 +471,36 @@ export function TrackList({
 		loadingBvids,
 	])
 
+	const batchItemIds = useMemo(
+		() => displayRows.map((row) => (row.kind === 'track' ? row.item.id : null)),
+		[displayRows],
+	)
+
+	const scrollToOffset = useCallback(
+		(offset: number) => {
+			void activeListRef.current?.scrollToOffset({ offset, animated: false })
+		},
+		[activeListRef],
+	)
+
+	const {
+		isBatchSelecting,
+		startBatchSelect,
+		updateBatchSelect,
+		endBatchSelect,
+		handleBatchScroll,
+		handleBatchLayout,
+		handleBatchContentSizeChange,
+	} = useDragBatchSelect({
+		enabled: selection.active && Boolean(selection.setSelected),
+		rowHeight: REMOTE_BATCH_ROW_HEIGHT,
+		itemIds: batchItemIds,
+		selected: selection.selected,
+		onSetSelected: selection.setSelected,
+		scrollToOffset,
+		containerRef,
+	})
+
 	const keyExtractor = useCallback((row: RemoteDisplayRow) => row.key, [])
 	const getItemType = useCallback((row: RemoteDisplayRow) => row.kind, [])
 
@@ -463,6 +517,9 @@ export function TrackList({
 			onToggleExpand,
 			onPlayMultiPageFirst,
 			onPlayPart,
+			onBatchSelectStart: startBatchSelect,
+			onBatchSelectUpdate: updateBatchSelect,
+			onBatchSelectEnd: endBatchSelect,
 		}),
 		[
 			selection,
@@ -475,6 +532,9 @@ export function TrackList({
 			onToggleExpand,
 			onPlayMultiPageFirst,
 			onPlayPart,
+			startBatchSelect,
+			updateBatchSelect,
+			endBatchSelect,
 		],
 	)
 
@@ -550,9 +610,13 @@ export function TrackList({
 	)
 
 	return (
-		<>
+		<View
+			ref={containerRef}
+			style={styles.listContainer}
+			onLayout={(event) => handleBatchLayout(event.nativeEvent.layout.height)}
+		>
 			<LegendList
-				ref={listRef}
+				ref={activeListRef}
 				data={displayRows}
 				extraData={extraData}
 				renderItem={renderDisplayRow}
@@ -587,15 +651,27 @@ export function TrackList({
 						</Text>
 					)
 				}
+				scrollEnabled={!isBatchSelecting && (scrollEnabled ?? true)}
+				onScroll={(event) => {
+					handleBatchScroll(event.nativeEvent.contentOffset.y)
+					onScroll?.(event)
+				}}
+				onContentSizeChange={(width, height) => {
+					handleBatchContentSizeChange(height)
+					onContentSizeChange?.(width, height)
+				}}
 				{...(flashListProps as unknown as Partial<
 					LegendListProps<RemoteDisplayRow>
 				>)}
 			/>
-		</>
+		</View>
 	)
 }
 
 const styles = StyleSheet.create({
+	listContainer: {
+		flex: 1,
+	},
 	footerLoadingContainer: {
 		flexDirection: 'row',
 		alignItems: 'center',

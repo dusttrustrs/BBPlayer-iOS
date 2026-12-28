@@ -55,6 +55,12 @@ import {
 	PLAYLIST_SORT_OPTIONS,
 	sortTracks,
 } from '@/features/playlist/local/sort'
+import {
+	clearBlockedTracksForPlaylist,
+	isBilibiliSyncedPlaylist,
+	toggleTracksBlockedInPlaylist,
+	useBlockedTrackKeySet,
+} from '@/features/playlist/local/utils/blockedTracks'
 import { useMultiPageResume } from '@/features/playlist/resume/useMultiPageResume'
 import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import {
@@ -100,6 +106,7 @@ import { LIKED_PLAYLIST_TITLE } from '@/lib/services/likedPlaylistService'
 import { playlistService } from '@/lib/services/playlistService'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
+import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl } from '@/utils/imageUrl'
 import { getInternalPlayUri } from '@/utils/player'
 import toast from '@/utils/toast'
@@ -319,8 +326,12 @@ function LocalPlaylistContent({
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
+	)
+	const blockedTrackKeys = useBlockedTrackKeySet(
+		Number.isFinite(Number(id)) ? Number(id) : undefined,
 	)
 	const openModal = useModalStore((state) => state.open)
 
@@ -707,7 +718,12 @@ function LocalPlaylistContent({
 	const onClickDeletePlaylist = () => {
 		deletePlaylist(
 			{ playlistId: Number(id) },
-			{ onSuccess: () => router.back() },
+			{
+				onSuccess: () => {
+					clearBlockedTracksForPlaylist(Number(id))
+					router.back()
+				},
+			},
 		)
 	}
 
@@ -819,6 +835,8 @@ function LocalPlaylistContent({
 		})
 	}
 
+	const isSyncedBilibiliPlaylist = isBilibiliSyncedPlaylist(playlistMetadata)
+
 	const trackMenuItems = useLocalPlaylistMenu({
 		deleteTrack,
 		openAddToPlaylistModal: (track) =>
@@ -826,7 +844,46 @@ function LocalPlaylistContent({
 		openEditTrackModal: (track) => openModal('EditTrackMetadata', { track }),
 		playlist: playlistMetadata,
 		isReadOnly: isSharedSubscriber,
+		blockedTrackKeys,
 	})
+
+	const allSelectedBlocked = useMemo(() => {
+		if (!isSyncedBilibiliPlaylist || selected.size === 0) return false
+		const matched = allLoadedTracks.filter((t) => selected.has(t.id))
+		if (matched.length === 0) return false
+		return matched.every((t) => blockedTrackKeys.has(t.uniqueKey))
+	}, [isSyncedBilibiliPlaylist, selected, allLoadedTracks, blockedTrackKeys])
+
+	const batchToggleBlockSelectedTracks = async () => {
+		if (selected.size === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		setIsResolvingSelection(true)
+		try {
+			const tracksResult = await playlistService.getPlaylistTracks(Number(id))
+			if (tracksResult.isErr()) {
+				toastAndLogError('获取播放列表歌曲失败', tracksResult.error, SCOPE)
+				return
+			}
+			const keys = tracksResult.value
+				.filter((track) => selected.has(track.id))
+				.map((track) => track.uniqueKey)
+			if (keys.length === 0) {
+				toast.info('未找到可操作的歌曲')
+				return
+			}
+			const result = toggleTracksBlockedInPlaylist(Number(id), keys)
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+			toast.success(
+				result.blocked
+					? `已屏蔽 ${result.count} 首曲目，将不会被加入播放队列`
+					: `已取消屏蔽 ${result.count} 首曲目`,
+			)
+		} finally {
+			setIsResolvingSelection(false)
+		}
+	}
 
 	const deleteSelectedTracks = () => {
 		if (selected.size === 0) return
@@ -1022,7 +1079,12 @@ function LocalPlaylistContent({
 					toast.error('共享者已删除该歌单，已为你移除本地副本')
 					deletePlaylist(
 						{ playlistId: Number(id) },
-						{ onSuccess: () => router.back() },
+						{
+							onSuccess: () => {
+								clearBlockedTracksForPlaylist(Number(id))
+								router.back()
+							},
+						},
 					)
 				},
 			},
@@ -1387,6 +1449,17 @@ function LocalPlaylistContent({
 							disabled={isResolvingSelection}
 							onPress={() => void batchDownloadSelectedTracks()}
 						/>
+						{isSyncedBilibiliPlaylist && (
+							<Appbar.Action
+								icon={allSelectedBlocked ? 'eye-outline' : 'eye-off-outline'}
+								accessibilityLabel={
+									allSelectedBlocked ? '取消屏蔽所选曲目' : '屏蔽所选曲目'
+								}
+								iconColor={allSelectedBlocked ? colors.primary : undefined}
+								disabled={isResolvingSelection || selected.size === 0}
+								onPress={() => void batchToggleBlockSelectedTracks()}
+							/>
+						)}
 						{playlistMetadata.type === 'local' &&
 							!isSharedSubscriber &&
 							isSorted && (
@@ -1482,6 +1555,7 @@ function LocalPlaylistContent({
 						isOffline={isOffline}
 						isSearching={startSearch}
 						playableOfflineKeys={playableOfflineKeys}
+						blockedTrackKeys={blockedTrackKeys}
 						downloadStatus={downloadStatus}
 						onDeleteTrack={
 							playlistMetadata.type === 'local' && !isSharedSubscriber

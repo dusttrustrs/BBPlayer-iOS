@@ -1,8 +1,4 @@
-import {
-	Orpheus,
-	RepeatMode,
-	type Track as OrpheusTrack,
-} from '@bbplayer/orpheus'
+import { RepeatMode, type Track as OrpheusTrack } from '@bbplayer/orpheus'
 import { Computed, Show } from '@legendapp/state/react'
 import { Image, type ImageRef } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -59,6 +55,10 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
+import {
+	checkSequentialBoundaryAndToast,
+	skipTrackWithBoundaryCheck,
+} from '@/lib/player/skipTrack'
 import { analyticsService } from '@/lib/services/analyticsService'
 import {
 	SQUIRCLE_CORNER_SMOOTHING,
@@ -68,6 +68,7 @@ import { getGradientColors } from '@/utils/color'
 import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 
+import { getPlayerHeaderMoreButtonMetrics } from './PlayerHeader'
 import { PlayerSlider } from './PlayerSlider'
 import { TrackInfo } from './PlayerTrackInfo'
 
@@ -202,6 +203,9 @@ export function LandscapePlayer({
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
 	)
+	const enableIntraGroupShuffle = useAppStore(
+		(state) => state.settings.enableIntraGroupShuffle ?? false,
+	)
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
 
 	const bvid =
@@ -217,6 +221,17 @@ export function LandscapePlayer({
 		return queueTracks.findIndex((t) => t.id === activeTrackKey)
 	}, [activeTrackKey, queueTracks])
 
+	const intraGroupPeer = useMemo(() => {
+		if (!enableIntraGroupShuffle || currentIndex < 0) return null
+		const currentGroupId = queueTracks[currentIndex]?.groupId
+		if (!currentGroupId) return null
+		return (
+			queueTracks.find(
+				(t, idx) => idx !== currentIndex && t.groupId === currentGroupId,
+			) ?? null
+		)
+	}, [enableIntraGroupShuffle, currentIndex, queueTracks])
+
 	const nextTrack = useMemo(() => {
 		if (currentIndex < 0 || queueTracks.length === 0) return null
 		if (currentIndex + 1 < queueTracks.length) {
@@ -228,8 +243,8 @@ export function LandscapePlayer({
 		) {
 			return queueTracks[0]
 		}
-		return null
-	}, [currentIndex, queueTracks, repeatMode])
+		return intraGroupPeer
+	}, [currentIndex, queueTracks, repeatMode, intraGroupPeer])
 
 	const prevTrack = useMemo(() => {
 		if (currentIndex < 0 || queueTracks.length === 0) return null
@@ -242,8 +257,8 @@ export function LandscapePlayer({
 		) {
 			return queueTracks[queueTracks.length - 1]
 		}
-		return null
-	}, [currentIndex, queueTracks, repeatMode])
+		return intraGroupPeer
+	}, [currentIndex, queueTracks, repeatMode, intraGroupPeer])
 
 	const [frozenNextTrack, setFrozenNextTrack] = useState<OrpheusTrack | null>(
 		null,
@@ -318,14 +333,14 @@ export function LandscapePlayer({
 	const handleSkipNext = useCallback(() => {
 		if (!tryAcquireLandscapeSkipLock()) return
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		void Orpheus.skipToNext()
+		void skipTrackWithBoundaryCheck('next')
 		void analyticsService.logPlayerAction('skip_next')
 	}, [])
 
 	const handleSkipPrevious = useCallback(() => {
 		if (!tryAcquireLandscapeSkipLock()) return
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		void Orpheus.skipToPrevious()
+		void skipTrackWithBoundaryCheck('prev')
 		void analyticsService.logPlayerAction('skip_prev')
 	}, [])
 
@@ -402,6 +417,7 @@ export function LandscapePlayer({
 					withSpring(0, { damping: 16, stiffness: 160 }),
 				),
 			)
+			handleSkipNext()
 		}
 	}, [
 		externalTrackSwitchSignal,
@@ -414,7 +430,12 @@ export function LandscapePlayer({
 		triggerSkipPrevious,
 		triggerSkipNext,
 		handleSkipPrevious,
+		handleSkipNext,
 	])
+
+	const triggerBoundaryToast = useCallback((dir: 'prev' | 'next') => {
+		void checkSequentialBoundaryAndToast(dir)
+	}, [])
 
 	const swipeTrackGesture = useMemo(() => {
 		return Gesture.Pan()
@@ -436,12 +457,14 @@ export function LandscapePlayer({
 				const threshold = 60
 				const velocityThreshold = 420
 				const targetDistance = Math.max(1, viewportHeightSV.value)
+				const wantsNext =
+					e.translationY < -threshold ||
+					(e.translationY < -20 && e.velocityY < -velocityThreshold)
+				const wantsPrev =
+					e.translationY > threshold ||
+					(e.translationY > 20 && e.velocityY > velocityThreshold)
 
-				if (
-					(e.translationY < -threshold ||
-						(e.translationY < -20 && e.velocityY < -velocityThreshold)) &&
-					hasNext
-				) {
+				if (wantsNext && hasNext) {
 					isTransitioning.set(true)
 					swipeTranslateY.set(
 						withTiming(
@@ -454,11 +477,7 @@ export function LandscapePlayer({
 							},
 						),
 					)
-				} else if (
-					(e.translationY > threshold ||
-						(e.translationY > 20 && e.velocityY > velocityThreshold)) &&
-					hasPrev
-				) {
+				} else if (wantsPrev && hasPrev) {
 					isTransitioning.set(true)
 					swipeTranslateY.set(
 						withTiming(
@@ -472,6 +491,11 @@ export function LandscapePlayer({
 						),
 					)
 				} else {
+					if (wantsNext && !hasNext) {
+						scheduleOnRN(triggerBoundaryToast, 'next')
+					} else if (wantsPrev && !hasPrev) {
+						scheduleOnRN(triggerBoundaryToast, 'prev')
+					}
 					swipeTranslateY.set(withSpring(0, { damping: 16, stiffness: 160 }))
 				}
 			})
@@ -490,6 +514,7 @@ export function LandscapePlayer({
 		viewportHeightSV,
 		triggerSkipNext,
 		triggerSkipPrevious,
+		triggerBoundaryToast,
 		swipeTranslateY,
 		isTransitioning,
 	])
@@ -599,6 +624,15 @@ export function LandscapePlayer({
 			maxCoverCap,
 		),
 	)
+	const headerMoreMetrics = getPlayerHeaderMoreButtonMetrics(
+		width,
+		height,
+		insets.right,
+	)
+	const iPadFabRightOffset = Math.max(
+		4,
+		headerMoreMetrics.centerFromScreenRight - 23,
+	)
 	const isPodcast = playbackContextStore$.context.mode.peek() === 'podcast'
 
 	return (
@@ -608,7 +642,7 @@ export function LandscapePlayer({
 					styles.row,
 					{
 						paddingLeft: padL,
-						paddingRight: padR,
+						paddingRight: isTabletScreen ? 0 : padR,
 						paddingBottom: Math.max(insets.bottom, 8),
 						gap: colGap,
 					},
@@ -619,7 +653,9 @@ export function LandscapePlayer({
 					<View
 						style={[
 							styles.left,
-							{ flex: leftFlex },
+							isTabletScreen
+								? { flex: 0, width: availWidth }
+								: { flex: leftFlex },
 							{ overflow: isSwitchingTrack ? 'hidden' : 'visible' },
 						]}
 						onLayout={handleLeftLayout}
@@ -682,12 +718,24 @@ export function LandscapePlayer({
 				</GestureDetector>
 
 				{/* 右侧区域：开启卡片评论区时仅占据右侧区域；否则展示 主控制页 / 纯歌词页 */}
-				<Animated.View style={[styles.right, { flex: rightFlex }, rightStyle]}>
+				<Animated.View
+					style={[
+						styles.right,
+						{ flex: isTabletScreen ? 1 : rightFlex },
+						rightStyle,
+					]}
+				>
 					{isCommentsOpen ? (
-						<PlayerCommentsCard
-							bvid={bvid}
-							isLandscape={true}
-						/>
+						<View
+							style={
+								isTabletScreen ? { flex: 1, paddingRight: padR } : styles.flex
+							}
+						>
+							<PlayerCommentsCard
+								bvid={bvid}
+								isLandscape={true}
+							/>
+						</View>
 					) : (
 						<Computed>
 							<AnimatedPagerView
@@ -706,7 +754,10 @@ export function LandscapePlayer({
 								{[
 									<View
 										key='main'
-										style={styles.page}
+										style={[
+											styles.page,
+											isTabletScreen && { paddingRight: padR + 8 },
+										]}
 									>
 										<View
 											style={[
@@ -784,15 +835,29 @@ export function LandscapePlayer({
 										style={styles.flex}
 									>
 										{playbackContextStore$.context.mode.get() === 'podcast' ? (
-											<PodcastSubtitles
-												active={index === 1}
-												embedded
-											/>
+											<View
+												style={
+													isTabletScreen
+														? { flex: 1, paddingRight: padR }
+														: styles.flex
+												}
+											>
+												<PodcastSubtitles
+													active={index === 1}
+													embedded
+													immersiveMode={immersiveMode}
+													immersiveProgress={immersiveProgress}
+												/>
+											</View>
 										) : (
 											<Lyrics
 												currentIndex={index}
 												onPressBackground={() => jumpTo('main')}
 												externalOpenOffsetSignal={externalOpenOffsetSignal}
+												contentPaddingRight={isTabletScreen ? padR : 0}
+												sourcePickerRightOffset={
+													isTabletScreen ? iPadFabRightOffset : undefined
+												}
 												immersiveMode={immersiveMode}
 												immersiveProgress={immersiveProgress}
 											/>

@@ -18,6 +18,32 @@ export function getPlayerHeaderHeight(shortSide: number) {
 	return shortSide >= 900 ? 56 : 52
 }
 
+export function getPlayerHeaderMoreButtonMetrics(
+	width: number,
+	height: number,
+	rightInset: number,
+) {
+	const shortSide = Math.min(width, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const headerHeight = getPlayerHeaderHeight(shortSide)
+	const baseInset = isLargeTablet ? 28 : isTablet ? 16 : 8
+	const padRight = Math.max(rightInset, baseInset) + 4
+	const iconSize = isLargeTablet ? 26 : 24
+	const buttonSize = iconSize + 16
+	return {
+		shortSide,
+		isTablet,
+		isLargeTablet,
+		headerHeight,
+		baseInset,
+		padRight,
+		iconSize,
+		buttonSize,
+		centerFromScreenRight: padRight + buttonSize / 2,
+	}
+}
+
 export function PlayerHeader({
 	onMorePress,
 	onBack,
@@ -74,15 +100,9 @@ export function PlayerHeader({
 			: 1,
 	}))
 
-	const shortSide = Math.min(width, height)
-	const isTablet = shortSide >= 600
-	const isLargeTablet = shortSide >= 900
-	const headerHeight = getPlayerHeaderHeight(shortSide)
-	const baseInset = isLargeTablet ? 28 : isTablet ? 16 : 8
+	const { headerHeight, baseInset, padRight, iconSize, buttonSize } =
+		getPlayerHeaderMoreButtonMetrics(width, height, insets.right)
 	const padLeft = Math.max(insets.left, baseInset) + 4
-	const padRight = Math.max(insets.right, baseInset) + 4
-	const iconSize = isLargeTablet ? 26 : 24
-	const buttonSize = iconSize + 16
 	const rightActionsWidth = showImmersiveToggle
 		? buttonSize * 2 + 4
 		: buttonSize

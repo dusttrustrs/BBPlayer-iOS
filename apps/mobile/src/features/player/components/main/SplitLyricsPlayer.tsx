@@ -1,8 +1,4 @@
-import {
-	Orpheus,
-	RepeatMode,
-	useSpectrumVisualizerEnabled,
-} from '@bbplayer/orpheus'
+import { RepeatMode, useSpectrumVisualizerEnabled } from '@bbplayer/orpheus'
 import { Computed, Show, useValue } from '@legendapp/state/react'
 import type { ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
@@ -60,11 +56,13 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
+import { skipTrackWithBoundaryCheck } from '@/lib/player/skipTrack'
 import { analyticsService } from '@/lib/services/analyticsService'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
 import toast from '@/utils/toast'
 
+import { getPlayerHeaderMoreButtonMetrics } from './PlayerHeader'
 import { PlayerSlider } from './PlayerSlider'
 import { TrackInfo } from './PlayerTrackInfo'
 
@@ -167,10 +165,10 @@ export function SplitLyricsPlayer({
 	const performSplitTrackSwitch = useCallback((direction: 'prev' | 'next') => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 		if (direction === 'prev') {
-			void Orpheus.skipToPrevious()
+			void skipTrackWithBoundaryCheck('prev')
 			void analyticsService.logPlayerAction('skip_prev')
 		} else {
-			void Orpheus.skipToNext()
+			void skipTrackWithBoundaryCheck('next')
 			void analyticsService.logPlayerAction('skip_next')
 		}
 	}, [])
@@ -402,6 +400,39 @@ export function SplitLyricsPlayer({
 		}
 	})
 
+	const podcastPortraitImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		const expandedTop = headerTopInset + portraitHeaderHeight
+		const collapsedTop = Math.max(insets.top + 44, headerTopInset - 4)
+		const collapsedBottom = Math.max(insets.bottom + 8, 16)
+		return {
+			paddingTop: interpolate(
+				p,
+				[0, 1],
+				[expandedTop, collapsedTop],
+				Extrapolation.CLAMP,
+			),
+			paddingBottom: interpolate(
+				p,
+				[0, 1],
+				[portraitBottomHeight, collapsedBottom],
+				Extrapolation.CLAMP,
+			),
+		}
+	}, [
+		immersiveProgress,
+		immersiveMode,
+		headerTopInset,
+		portraitHeaderHeight,
+		portraitBottomHeight,
+		insets.top,
+		insets.bottom,
+	])
+
 	const handleThumbUpPress = useCallback(() => {
 		if (isThumbUpPending || !isBilibiliVideo || !currentTrack) return
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
@@ -489,22 +520,40 @@ export function SplitLyricsPlayer({
 		? 'rgba(255, 255, 255, 0.72)'
 		: colors.onSurfaceVariant
 
+	const headerMoreMetrics = getPlayerHeaderMoreButtonMetrics(
+		width,
+		height,
+		insets.right,
+	)
+	const iPadFabRightOffset = Math.max(
+		4,
+		headerMoreMetrics.centerFromScreenRight - 23,
+	)
+
 	const renderLyricsOrComments = ({
 		lyricsTopInset,
 		lyricsBottomInset,
 		pickerBottomOffset,
 		pickerRightOffset,
+		lyricsPaddingLeft = 0,
+		lyricsPaddingRight = 0,
 		fallbackPaddingTop,
 		fallbackPaddingBottom,
 		fallbackPaddingHorizontal = 0,
+		fallbackPaddingRight,
+		animatePodcastPortraitInsets = false,
 	}: {
 		lyricsTopInset: number
 		lyricsBottomInset: number
 		pickerBottomOffset?: number
 		pickerRightOffset?: number
+		lyricsPaddingLeft?: number
+		lyricsPaddingRight?: number
 		fallbackPaddingTop: number
 		fallbackPaddingBottom: number
 		fallbackPaddingHorizontal?: number
+		fallbackPaddingRight?: number
+		animatePodcastPortraitInsets?: boolean
 	}) =>
 		isCommentsOpen ? (
 			<View
@@ -512,7 +561,8 @@ export function SplitLyricsPlayer({
 					flex: 1,
 					paddingTop: fallbackPaddingTop,
 					paddingBottom: fallbackPaddingBottom,
-					paddingHorizontal: fallbackPaddingHorizontal,
+					paddingLeft: fallbackPaddingHorizontal,
+					paddingRight: fallbackPaddingRight ?? fallbackPaddingHorizontal,
 				}}
 			>
 				<PlayerCommentsCard
@@ -524,19 +574,44 @@ export function SplitLyricsPlayer({
 			<Computed>
 				{() =>
 					playbackContextStore$.context.mode.get() === 'podcast' ? (
-						<View
-							style={{
-								flex: 1,
-								paddingTop: fallbackPaddingTop,
-								paddingBottom: fallbackPaddingBottom,
-								paddingHorizontal: fallbackPaddingHorizontal,
-							}}
-						>
-							<PodcastSubtitles
-								active={isFocused}
-								embedded
-							/>
-						</View>
+						animatePodcastPortraitInsets ? (
+							<Animated.View
+								style={[
+									{
+										flex: 1,
+										paddingLeft: fallbackPaddingHorizontal,
+										paddingRight:
+											fallbackPaddingRight ?? fallbackPaddingHorizontal,
+									},
+									podcastPortraitImmersiveStyle,
+								]}
+							>
+								<PodcastSubtitles
+									active={isFocused}
+									embedded
+									immersiveMode={immersiveMode}
+									immersiveProgress={immersiveProgress}
+								/>
+							</Animated.View>
+						) : (
+							<View
+								style={{
+									flex: 1,
+									paddingTop: fallbackPaddingTop,
+									paddingBottom: fallbackPaddingBottom,
+									paddingLeft: fallbackPaddingHorizontal,
+									paddingRight:
+										fallbackPaddingRight ?? fallbackPaddingHorizontal,
+								}}
+							>
+								<PodcastSubtitles
+									active={isFocused}
+									embedded
+									immersiveMode={immersiveMode}
+									immersiveProgress={immersiveProgress}
+								/>
+							</View>
+						)
 					) : (
 						<Lyrics
 							currentIndex={1}
@@ -546,6 +621,8 @@ export function SplitLyricsPlayer({
 							bottomInset={lyricsBottomInset}
 							sourcePickerBottomOffset={pickerBottomOffset}
 							sourcePickerRightOffset={pickerRightOffset}
+							contentPaddingLeft={lyricsPaddingLeft}
+							contentPaddingRight={lyricsPaddingRight}
 							immersiveMode={immersiveMode}
 							immersiveProgress={immersiveProgress}
 						/>
@@ -707,6 +784,11 @@ export function SplitLyricsPlayer({
 			insets.right,
 			isLargeIPadPortrait ? 56 : isIPadPortrait ? 36 : 20,
 		)
+		const maxContentW = isLargeIPadPortrait ? 780 : 680
+		const sideMargin = isIPadPortrait
+			? Math.max(0, (width - maxContentW) / 2)
+			: 0
+		const contentPadH = sideMargin + padH
 		const padBottom = Math.max(
 			insets.bottom,
 			isLargeIPadPortrait ? 24 : isIPadPortrait ? 18 : 12,
@@ -734,14 +816,7 @@ export function SplitLyricsPlayer({
 		return (
 			<Show if={playbackContextStore$.ready}>
 				<View
-					style={[
-						styles.phonePortraitRoot,
-						isIPadPortrait && {
-							width: '100%',
-							maxWidth: isLargeIPadPortrait ? 780 : 680,
-							alignSelf: 'center',
-						},
-					]}
+					style={[styles.phonePortraitRoot, { width: '100%' }]}
 					testID='split-lyrics-player'
 				>
 					<Animated.View
@@ -752,10 +827,13 @@ export function SplitLyricsPlayer({
 							lyricsBottomInset: portraitBottomHeight,
 							pickerBottomOffset:
 								portraitBottomHeight + (isIPadPortrait ? 8 : 4),
-							pickerRightOffset: padH + (isIPadPortrait ? 4 : 0),
+							pickerRightOffset: isIPadPortrait ? iPadFabRightOffset : padH,
+							lyricsPaddingLeft: sideMargin,
+							lyricsPaddingRight: sideMargin,
 							fallbackPaddingTop: headerTopInset + portraitHeaderHeight,
 							fallbackPaddingBottom: portraitBottomHeight,
-							fallbackPaddingHorizontal: padH,
+							fallbackPaddingHorizontal: contentPadH,
+							animatePodcastPortraitInsets: true,
 						})}
 					</Animated.View>
 
@@ -773,8 +851,8 @@ export function SplitLyricsPlayer({
 							styles.phonePortraitHeader,
 							{
 								top: headerTopInset,
-								left: padH,
-								right: padH,
+								left: contentPadH,
+								right: contentPadH,
 							},
 							isIPadPortrait && {
 								gap: 16,
@@ -870,8 +948,8 @@ export function SplitLyricsPlayer({
 						style={[
 							styles.phonePortraitBottomDeck,
 							{
-								left: padH,
-								right: padH,
+								left: contentPadH,
+								right: contentPadH,
 								paddingBottom: padBottom,
 							},
 							isIPadPortrait && {
@@ -1296,7 +1374,7 @@ export function SplitLyricsPlayer({
 					styles.rootRow,
 					{
 						paddingLeft: padLeft,
-						paddingRight: padRight,
+						paddingRight: isTabletWide ? 0 : padRight,
 						gap: isTabletWide ? 24 : isCompactWidth ? 8 : 16,
 					},
 				]}
@@ -1333,8 +1411,13 @@ export function SplitLyricsPlayer({
 					{renderLyricsOrComments({
 						lyricsTopInset: headerTopInset,
 						lyricsBottomInset: 0,
+						pickerRightOffset: headerMoreMetrics.isTablet
+							? iPadFabRightOffset
+							: undefined,
+						lyricsPaddingRight: isTabletWide ? padRight : 0,
 						fallbackPaddingTop: headerTopInset,
 						fallbackPaddingBottom: padBottom,
+						fallbackPaddingRight: isTabletWide ? padRight : 0,
 					})}
 				</Animated.View>
 			</View>

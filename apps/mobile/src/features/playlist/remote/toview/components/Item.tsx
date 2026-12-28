@@ -1,7 +1,11 @@
 import { Icon as ExpoIcon } from '@expo/ui'
 import { memo, useCallback, useEffect, useRef } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
+import {
+	GestureDetector,
+	Touchable,
+	usePanGesture,
+} from 'react-native-gesture-handler'
 import { Icon, Surface, useTheme } from 'react-native-paper'
 
 import CoverWithPlaceHolder from '@/components/common/CoverWithPlaceHolder'
@@ -63,6 +67,12 @@ interface TrackListItemProps {
 	isMultiPageExpanded?: boolean
 	onDoubleTapExpand?: () => void
 	highlightedOverride?: boolean
+	onBatchSelectStart?: (
+		absoluteY: number,
+		options?: { mode?: 'select' | 'deselect' },
+	) => void
+	onBatchSelectUpdate?: (absoluteY: number) => void
+	onBatchSelectEnd?: () => void
 }
 
 /**
@@ -84,6 +94,9 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 	isMultiPageExpanded = false,
 	onDoubleTapExpand,
 	highlightedOverride = false,
+	onBatchSelectStart,
+	onBatchSelectUpdate,
+	onBatchSelectEnd,
 }: TrackListItemProps) {
 	const { colors } = useTheme()
 	const dark = useColorScheme() === 'dark'
@@ -111,6 +124,48 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 		onDoubleTapExpand()
 	}, [onDoubleTapExpand])
 
+	const didBatchDragRef = useRef(false)
+	const lastBatchDragEndAtRef = useRef(0)
+	const checkboxBatchPan = usePanGesture({
+		enabled: selectMode && Boolean(onBatchSelectStart) && !disabled,
+		activeOffsetY: [-8, 8],
+		failOffsetX: [-24, 24],
+		runOnJS: true,
+		onActivate: (e) => {
+			didBatchDragRef.current = true
+			onBatchSelectStart?.(e.absoluteY)
+		},
+		onUpdate: (e) => {
+			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didBatchDragRef.current) return
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = Date.now()
+			onBatchSelectEnd?.()
+		},
+	})
+
+	const rowBatchPan = usePanGesture({
+		enabled:
+			selectMode && isSelected && Boolean(onBatchSelectStart) && !disabled,
+		activateAfterLongPress: 220,
+		runOnJS: true,
+		onActivate: (e) => {
+			didBatchDragRef.current = true
+			onBatchSelectStart?.(e.absoluteY, { mode: 'select' })
+		},
+		onUpdate: (e) => {
+			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+		},
+		onFinalize: () => {
+			if (!didBatchDragRef.current) return
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = Date.now()
+			onBatchSelectEnd?.()
+		},
+	})
+
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...menuItem }) => ({
 			...menuItem,
@@ -122,160 +177,182 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 		((isCurrentTrack || highlightedOverride) && !selectMode) || isSelected
 
 	return (
-		<Touchable
-			androidRipple={{}}
-			style={[
-				styles.rectButton,
-				{
-					backgroundColor: highlighted
-						? dark
-							? 'rgba(255, 255, 255, 0.12)'
-							: 'rgba(0, 0, 0, 0.12)'
-						: 'transparent',
-				},
-			]}
-			delayLongPress={500}
-			disabled={disabled}
-			onPress={() => {
-				if (selectMode) {
-					toggleSelected(data.id)
-					return
-				}
-				if (isMultiPage && onDoubleTapExpand) {
-					const now = Date.now()
-					if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
-						if (singleTapTimerRef.current) {
-							clearTimeout(singleTapTimerRef.current)
-							singleTapTimerRef.current = null
-						}
-						lastTapAtRef.current = 0
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						onDoubleTapExpand()
+		<GestureDetector gesture={rowBatchPan}>
+			<Touchable
+				androidRipple={{}}
+				style={[
+					styles.rectButton,
+					selectMode && styles.selectModeRow,
+					{
+						backgroundColor: highlighted
+							? dark
+								? 'rgba(255, 255, 255, 0.12)'
+								: 'rgba(0, 0, 0, 0.12)'
+							: 'transparent',
+					},
+				]}
+				delayLongPress={500}
+				disabled={disabled}
+				onPress={() => {
+					if (
+						didBatchDragRef.current ||
+						Date.now() - lastBatchDragEndAtRef.current < 160
+					) {
 						return
 					}
-					lastTapAtRef.current = now
-					if (singleTapTimerRef.current) {
-						clearTimeout(singleTapTimerRef.current)
+					if (selectMode) {
+						toggleSelected(data.id)
+						return
 					}
-					singleTapTimerRef.current = setTimeout(() => {
-						singleTapTimerRef.current = null
-						lastTapAtRef.current = 0
-						if (!isCurrentTrack) onTrackPress()
-					}, DOUBLE_TAP_WINDOW_MS)
-					return
-				}
-				if (isCurrentTrack) return
-				onTrackPress()
-			}}
-			onLongPress={() => {
-				if (selectMode) return
-				enterSelectMode(data.id)
-			}}
-		>
-			<Surface
-				style={styles.surface}
-				elevation={0}
+					if (isMultiPage && onDoubleTapExpand) {
+						const now = Date.now()
+						if (now - lastTapAtRef.current < DOUBLE_TAP_WINDOW_MS) {
+							if (singleTapTimerRef.current) {
+								clearTimeout(singleTapTimerRef.current)
+								singleTapTimerRef.current = null
+							}
+							lastTapAtRef.current = 0
+							void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+							onDoubleTapExpand()
+							return
+						}
+						lastTapAtRef.current = now
+						if (singleTapTimerRef.current) {
+							clearTimeout(singleTapTimerRef.current)
+						}
+						singleTapTimerRef.current = setTimeout(() => {
+							singleTapTimerRef.current = null
+							lastTapAtRef.current = 0
+							if (!isCurrentTrack) onTrackPress()
+						}, DOUBLE_TAP_WINDOW_MS)
+						return
+					}
+					if (isCurrentTrack) return
+					onTrackPress()
+				}}
+				onLongPress={() => {
+					if (selectMode) return
+					enterSelectMode(data.id)
+				}}
 			>
-				<View style={styles.itemContainer}>
-					{/* Index Number & Checkbox Container */}
-					<View style={styles.indexContainer}>
-						{selectMode && (
-							<View style={styles.checkboxContainer}>
-								<UniversalCheckbox
-									status={isSelected ? 'checked' : 'unchecked'}
-								/>
+				<Surface
+					style={styles.surface}
+					elevation={0}
+				>
+					<View style={styles.itemContainer}>
+						{/* Index Number & Checkbox Container */}
+						<GestureDetector gesture={checkboxBatchPan}>
+							<View
+								style={[
+									styles.indexContainer,
+									selectMode && styles.indexContainerSelectMode,
+								]}
+							>
+								{selectMode && (
+									<View style={styles.checkboxContainer}>
+										<UniversalCheckbox
+											status={isSelected ? 'checked' : 'unchecked'}
+										/>
+									</View>
+								)}
+
+								<View style={{ opacity: selectMode ? 0 : 1 }}>
+									<VariantPlainText
+										variant='bodyMedium'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										{String(index + 1)}
+									</VariantPlainText>
+								</View>
 							</View>
-						)}
+						</GestureDetector>
 
-						<View style={{ opacity: selectMode ? 0 : 1 }}>
+						{/* Cover Image */}
+						{showCoverImage ? (
+							<CoverWithPlaceHolder
+								id={data.id}
+								cover={data.cover}
+								title={data.title}
+								size={LIST_ITEM_COVER_SIZE}
+							/>
+						) : null}
+
+						{/* Title and Details */}
+						<View style={styles.titleContainer}>
 							<VariantPlainText
-								variant='bodyMedium'
-								style={{ color: colors.onSurfaceVariant }}
+								variant='bodySmall'
+								numberOfLines={selectMode ? 1 : 0}
 							>
-								{String(index + 1)}
+								{data.title}
 							</VariantPlainText>
+							<View style={styles.detailsContainer}>
+								{data.artistName && (
+									<>
+										<VariantPlainText
+											variant='bodySmall'
+											numberOfLines={1}
+										>
+											{data.artistName ?? '未知'}
+										</VariantPlainText>
+										<VariantPlainText
+											style={styles.dotSeparator}
+											variant='bodySmall'
+										>
+											•
+										</VariantPlainText>
+									</>
+								)}
+								<VariantPlainText variant='bodySmall'>
+									{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
+								</VariantPlainText>
+								{isMultiPage && (
+									<MultiPageBadge
+										count={multiPageCount}
+										expanded={isMultiPageExpanded}
+										showChevron={!selectMode && Boolean(onDoubleTapExpand)}
+										onPress={
+											!selectMode && onDoubleTapExpand
+												? handleBadgePress
+												: undefined
+										}
+									/>
+								)}
+							</View>
 						</View>
-					</View>
 
-					{/* Cover Image */}
-					{showCoverImage ? (
-						<CoverWithPlaceHolder
-							id={data.id}
-							cover={data.cover}
-							title={data.title}
-							size={LIST_ITEM_COVER_SIZE}
+						<ProgressRing
+							progressInSeconds={data.progress}
+							durationInSeconds={data.duration}
 						/>
-					) : null}
 
-					{/* Title and Details */}
-					<View style={styles.titleContainer}>
-						<VariantPlainText variant='bodySmall'>
-							{data.title}
-						</VariantPlainText>
-						<View style={styles.detailsContainer}>
-							{data.artistName && (
-								<>
-									<VariantPlainText
-										variant='bodySmall'
-										numberOfLines={1}
-									>
-										{data.artistName ?? '未知'}
-									</VariantPlainText>
-									<VariantPlainText
-										style={styles.dotSeparator}
-										variant='bodySmall'
-									>
-										•
-									</VariantPlainText>
-								</>
-							)}
-							<VariantPlainText variant='bodySmall'>
-								{data.duration ? formatDurationToHHMMSS(data.duration) : ''}
-							</VariantPlainText>
-							{isMultiPage && (
-								<MultiPageBadge
-									count={multiPageCount}
-									expanded={isMultiPageExpanded}
-									showChevron={!selectMode && Boolean(onDoubleTapExpand)}
-									onPress={
-										!selectMode && onDoubleTapExpand
-											? handleBadgePress
-											: undefined
-									}
-								/>
-							)}
-						</View>
+						{/* Context Menu */}
+						{!disabled && !selectMode && (
+							<MenuView {...menuActions}>
+								<Touchable
+									androidRipple={{}}
+									style={styles.menuButton}
+								>
+									<Icon
+										source='dots-vertical'
+										size={20}
+										color={colors.primary}
+									/>
+								</Touchable>
+							</MenuView>
+						)}
 					</View>
-
-					<ProgressRing
-						progressInSeconds={data.progress}
-						durationInSeconds={data.duration}
-					/>
-
-					{/* Context Menu */}
-					{!disabled && !selectMode && (
-						<MenuView {...menuActions}>
-							<Touchable
-								androidRipple={{}}
-								style={styles.menuButton}
-							>
-								<Icon
-									source='dots-vertical'
-									size={20}
-									color={colors.primary}
-								/>
-							</Touchable>
-						</MenuView>
-					)}
-				</View>
-			</Surface>
-		</Touchable>
+				</Surface>
+			</Touchable>
+		</GestureDetector>
 	)
 })
 
 const styles = StyleSheet.create({
 	rectButton: {
 		paddingVertical: 4,
+	},
+	selectModeRow: {
+		height: 68,
 	},
 	surface: {
 		overflow: 'hidden',
@@ -293,6 +370,9 @@ const styles = StyleSheet.create({
 		marginRight: 8,
 		alignItems: 'center',
 		justifyContent: 'center',
+	},
+	indexContainerSelectMode: {
+		alignSelf: 'stretch',
 	},
 	checkboxContainer: {
 		position: 'absolute',
@@ -336,6 +416,9 @@ const renderToViewItem = ({
 		onToggleExpand,
 		onPlayMultiPageFirst,
 		currentTrackIdRef,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 	} = extraData
 	const bvid = item.bilibiliMetadata.bvid
 	const mpCount = isMultiPageMap?.get(bvid)
@@ -383,6 +466,9 @@ const renderToViewItem = ({
 				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
 			}
 			highlightedOverride={highlightedOverride}
+			onBatchSelectStart={(absY, opts) => onBatchSelectStart(index, absY, opts)}
+			onBatchSelectUpdate={onBatchSelectUpdate}
+			onBatchSelectEnd={onBatchSelectEnd}
 		/>
 	)
 }

@@ -61,6 +61,10 @@ import {
 	orpheusQueryKeys,
 } from '@/hooks/queries/orpheus'
 import useAppStore from '@/hooks/stores/useAppStore'
+import {
+	type BatchSelectPaintMode,
+	useDragBatchSelect,
+} from '@/hooks/ui/useDragBatchSelect'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { queryClient } from '@/lib/config/queryClient'
 import { enqueueTracks } from '@/lib/player/playbackSession'
@@ -125,6 +129,13 @@ interface DownloadedItemExtraData {
 	onDragStart: (index: number, absoluteY: number) => void
 	onDragUpdate: (absoluteY: number) => void
 	onDragEnd: () => void
+	onBatchSelectStart: (
+		index: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onBatchSelectUpdate: (absoluteY: number) => void
+	onBatchSelectEnd: () => void
 }
 
 function renderDownloadedItem({
@@ -152,6 +163,9 @@ function renderDownloadedItem({
 			onDragStart={extraData?.onDragStart}
 			onDragUpdate={extraData?.onDragUpdate}
 			onDragEnd={extraData?.onDragEnd}
+			onBatchSelectStart={extraData?.onBatchSelectStart}
+			onBatchSelectUpdate={extraData?.onBatchSelectUpdate}
+			onBatchSelectEnd={extraData?.onBatchSelectEnd}
 		/>
 	)
 }
@@ -171,6 +185,9 @@ function DownloadedItem({
 	onDragStart,
 	onDragUpdate,
 	onDragEnd,
+	onBatchSelectStart,
+	onBatchSelectUpdate,
+	onBatchSelectEnd,
 }: {
 	item: DownloadTask
 	index: number
@@ -186,10 +203,19 @@ function DownloadedItem({
 	onDragStart?: (index: number, absoluteY: number) => void
 	onDragUpdate?: (absoluteY: number) => void
 	onDragEnd?: () => void
+	onBatchSelectStart?: (
+		index: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onBatchSelectUpdate?: (absoluteY: number) => void
+	onBatchSelectEnd?: () => void
 }) {
 	const theme = useTheme()
 	const track = item.track
 	const didDragRef = useRef(false)
+	const didBatchDragRef = useRef(false)
+	const lastBatchDragEndAtRef = useRef(0)
 
 	const translateX = useSharedValue(0)
 	const hasTriggeredThreshold = useSharedValue(false)
@@ -294,11 +320,11 @@ function DownloadedItem({
 
 	const rowDragPanConfig = useMemo(
 		() => ({
-			enabled: canDragReorder,
+			enabled: canDragReorder && !selectMode,
 			activateAfterLongPress: 250,
 			runOnJS: true,
 			onActivate: (e: { absoluteY: number }) => {
-				if (!canDragReorder) return
+				if (!canDragReorder || selectMode) return
 				didDragRef.current = true
 				onDragStart?.(index, e.absoluteY)
 			},
@@ -312,10 +338,70 @@ function DownloadedItem({
 				onDragEnd?.()
 			},
 		}),
-		[canDragReorder, index, onDragStart, onDragUpdate, onDragEnd],
+		[canDragReorder, selectMode, index, onDragStart, onDragUpdate, onDragEnd],
 	)
 
 	const rowDragPan = usePanGesture(rowDragPanConfig)
+
+	const checkboxBatchPanConfig = useMemo(
+		() => ({
+			enabled: selectMode && Boolean(onBatchSelectStart),
+			activeOffsetY: [-8, 8] as [number, number],
+			failOffsetX: [-24, 24] as [number, number],
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didBatchDragRef.current = true
+				onBatchSelectStart?.(index, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+			},
+			onFinalize: () => {
+				if (!didBatchDragRef.current) return
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = Date.now()
+				onBatchSelectEnd?.()
+			},
+		}),
+		[
+			selectMode,
+			index,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		],
+	)
+	const checkboxBatchPan = usePanGesture(checkboxBatchPanConfig)
+
+	const rowBatchPanConfig = useMemo(
+		() => ({
+			enabled: selectMode && isSelected && Boolean(onBatchSelectStart),
+			activateAfterLongPress: 220,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didBatchDragRef.current = true
+				onBatchSelectStart?.(index, e.absoluteY, { mode: 'select' })
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+			},
+			onFinalize: () => {
+				if (!didBatchDragRef.current) return
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = Date.now()
+				onBatchSelectEnd?.()
+			},
+		}),
+		[
+			selectMode,
+			isSelected,
+			index,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		],
+	)
+	const rowBatchPan = usePanGesture(rowBatchPanConfig)
 
 	const dragPanConfig = useMemo(
 		() => ({
@@ -341,7 +427,7 @@ function DownloadedItem({
 	)
 
 	const dragPan = usePanGesture(dragPanConfig)
-	const rowGesture = useCompetingGestures(swipePan, rowDragPan)
+	const rowGesture = useCompetingGestures(swipePan, rowDragPan, rowBatchPan)
 
 	const rForegroundStyle = useAnimatedStyle(() => ({
 		transform: [{ translateX: translateX.value }],
@@ -477,7 +563,13 @@ function DownloadedItem({
 									androidRipple={{}}
 									style={styles.itemMainTouchable}
 									onPress={() => {
-										if (didDragRef.current) return
+										if (
+											didDragRef.current ||
+											didBatchDragRef.current ||
+											Date.now() - lastBatchDragEndAtRef.current < 160
+										) {
+											return
+										}
 										if (selectMode) {
 											toggleSelected(item.id)
 											return
@@ -485,23 +577,30 @@ function DownloadedItem({
 										onItemPress(item)
 									}}
 								>
-									<View style={styles.indexContainer}>
-										{selectMode && (
-											<View style={styles.checkboxContainer}>
-												<UniversalCheckbox
-													status={isSelected ? 'checked' : 'unchecked'}
-												/>
+									<GestureDetector gesture={checkboxBatchPan}>
+										<View
+											style={[
+												styles.indexContainer,
+												selectMode && styles.indexContainerSelectMode,
+											]}
+										>
+											{selectMode && (
+												<View style={styles.checkboxContainer}>
+													<UniversalCheckbox
+														status={isSelected ? 'checked' : 'unchecked'}
+													/>
+												</View>
+											)}
+											<View style={{ opacity: selectMode ? 0 : 1 }}>
+												<Text
+													variant='bodyMedium'
+													style={{ color: theme.colors.onSurfaceVariant }}
+												>
+													{index + 1}
+												</Text>
 											</View>
-										)}
-										<View style={{ opacity: selectMode ? 0 : 1 }}>
-											<Text
-												variant='bodyMedium'
-												style={{ color: theme.colors.onSurfaceVariant }}
-											>
-												{index + 1}
-											</Text>
 										</View>
-									</View>
+									</GestureDetector>
 
 									<CoverWithPlaceHolder
 										id={item.id}
@@ -688,6 +787,29 @@ export default function DownloadedPage() {
 		itemCount: filteredTasks.length,
 		scrollToOffset,
 		onCommitReorder: handleCommitReorder,
+	})
+
+	const listContainerRef = useRef<View | null>(null)
+	const batchItemIds = useMemo(
+		() => filteredTasks.map((t) => t.id),
+		[filteredTasks],
+	)
+	const {
+		isBatchSelecting,
+		startBatchSelect,
+		updateBatchSelect,
+		endBatchSelect,
+		handleBatchScroll,
+		handleBatchLayout,
+		handleBatchContentSizeChange,
+	} = useDragBatchSelect<string>({
+		enabled: selectMode,
+		rowHeight: DOWNLOADED_ROW_HEIGHT,
+		itemIds: batchItemIds,
+		selected,
+		onSetSelected: setSelected,
+		scrollToOffset,
+		containerRef: listContainerRef,
 	})
 
 	useEffect(() => {
@@ -1012,6 +1134,9 @@ export default function DownloadedPage() {
 			onDragStart: startDrag,
 			onDragUpdate: updateDrag,
 			onDragEnd: endDrag,
+			onBatchSelectStart: startBatchSelect,
+			onBatchSelectUpdate: updateBatchSelect,
+			onBatchSelectEnd: endBatchSelect,
 		}),
 		[
 			selectMode,
@@ -1027,6 +1152,9 @@ export default function DownloadedPage() {
 			startDrag,
 			updateDrag,
 			endDrag,
+			startBatchSelect,
+			updateBatchSelect,
+			endBatchSelect,
 		],
 	)
 
@@ -1116,8 +1244,13 @@ export default function DownloadedPage() {
 			)}
 
 			<View
+				ref={listContainerRef}
 				style={styles.listContainer}
-				onLayout={(event) => handleLayout(event.nativeEvent.layout.height)}
+				onLayout={(event) => {
+					const h = event.nativeEvent.layout.height
+					handleLayout(h)
+					handleBatchLayout(h)
+				}}
 			>
 				<ReorderableListProvider value={contextValue}>
 					<LegendList
@@ -1128,12 +1261,15 @@ export default function DownloadedPage() {
 						keyExtractor={(item) => item.id}
 						estimatedItemSize={DOWNLOADED_ROW_HEIGHT}
 						recycleItems
-						scrollEnabled={!isDragging}
+						scrollEnabled={!isDragging && !isBatchSelecting}
 						onScroll={(event) => {
-							handleScroll(event.nativeEvent.contentOffset.y)
+							const y = event.nativeEvent.contentOffset.y
+							handleScroll(y)
+							handleBatchScroll(y)
 						}}
 						onContentSizeChange={(_width, height) => {
 							handleContentSizeChange(height)
+							handleBatchContentSizeChange(height)
 						}}
 						contentContainerStyle={{
 							paddingBottom: insets.bottom + 70,
@@ -1309,6 +1445,9 @@ const styles = StyleSheet.create({
 		marginRight: 8,
 		alignItems: 'center',
 		justifyContent: 'center',
+	},
+	indexContainerSelectMode: {
+		alignSelf: 'stretch',
 	},
 	checkboxContainer: { position: 'absolute' },
 	titleContainer: { marginLeft: 12, flex: 1, marginRight: 4 },

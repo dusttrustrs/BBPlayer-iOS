@@ -29,6 +29,7 @@ interface MultiPageSubRowProps {
 	onPress: () => void
 	onMenuPress?: () => void
 	menuItems?: MultiPageSubRowMenuItem[]
+	isBlocked?: boolean
 }
 
 export const MultiPageSubRow = memo(function MultiPageSubRow({
@@ -39,6 +40,7 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 	onPress,
 	onMenuPress,
 	menuItems,
+	isBlocked = false,
 }: MultiPageSubRowProps) {
 	const { colors } = useTheme()
 	const isCurrentTrack = useIsCurrentTrack(track.uniqueKey)
@@ -56,9 +58,10 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 			style={[
 				styles.wrapper,
 				{
-					backgroundColor: isCurrentTrack
-						? Color(colors.primaryContainer).alpha(0.32).rgb().string()
-						: Color(colors.surfaceVariant).alpha(0.3).rgb().string(),
+					backgroundColor:
+						isCurrentTrack && !isBlocked
+							? Color(colors.primaryContainer).alpha(0.32).rgb().string()
+							: Color(colors.surfaceVariant).alpha(0.3).rgb().string(),
 				},
 			]}
 		>
@@ -74,7 +77,7 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 					},
 				]}
 			/>
-			<View style={styles.row}>
+			<View style={[styles.row, isBlocked && styles.blockedRow]}>
 				<Pressable
 					onPress={onPress}
 					style={({ pressed }) => [
@@ -86,9 +89,15 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 						style={[
 							styles.partPill,
 							{
-								backgroundColor: isCurrentTrack
-									? colors.primary
-									: Color(colors.primary).alpha(0.14).rgb().string(),
+								backgroundColor:
+									isCurrentTrack && !isBlocked
+										? colors.primary
+										: Color(
+												isBlocked ? colors.onSurfaceVariant : colors.primary,
+											)
+												.alpha(0.14)
+												.rgb()
+												.string(),
 							},
 						]}
 					>
@@ -96,7 +105,11 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 							style={[
 								styles.partPillText,
 								{
-									color: isCurrentTrack ? colors.onPrimary : colors.primary,
+									color: isBlocked
+										? colors.onSurfaceVariant
+										: isCurrentTrack
+											? colors.onPrimary
+											: colors.primary,
 								},
 							]}
 						>
@@ -109,8 +122,12 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 							variant='bodySmall'
 							numberOfLines={1}
 							style={{
-								color: isCurrentTrack ? colors.primary : colors.onSurface,
-								fontWeight: isCurrentTrack ? '700' : '500',
+								color: isBlocked
+									? colors.onSurfaceVariant
+									: isCurrentTrack
+										? colors.primary
+										: colors.onSurface,
+								fontWeight: isCurrentTrack && !isBlocked ? '700' : '500',
 							}}
 						>
 							{track.title}
@@ -122,6 +139,23 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 							>
 								{track.duration ? formatDurationToHHMMSS(track.duration) : ''}
 							</Text>
+							{isBlocked && (
+								<View
+									style={[
+										styles.blockedPill,
+										{ backgroundColor: colors.surfaceVariant },
+									]}
+								>
+									<Text
+										style={[
+											styles.blockedPillText,
+											{ color: colors.onSurfaceVariant },
+										]}
+									>
+										已屏蔽
+									</Text>
+								</View>
+							)}
 							{downloadState === DownloadState.COMPLETED && (
 								<Icon
 									source='check-circle-outline'
@@ -224,6 +258,9 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		paddingRight: 8,
 	},
+	blockedRow: {
+		opacity: 0.42,
+	},
 	pressable: {
 		flex: 1,
 		flexDirection: 'row',
@@ -252,6 +289,15 @@ const styles = StyleSheet.create({
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 6,
+	},
+	blockedPill: {
+		paddingHorizontal: 5,
+		paddingVertical: 1,
+		borderRadius: 4,
+	},
+	blockedPillText: {
+		fontSize: 10,
+		lineHeight: 13,
 	},
 	menuButton: {
 		borderRadius: 999,
