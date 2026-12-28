@@ -124,8 +124,9 @@ export default function UploaderPage() {
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
 	)
 
 	const [searchQuery, setSearchQuery] = useState('')

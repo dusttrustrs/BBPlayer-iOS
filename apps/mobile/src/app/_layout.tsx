@@ -159,6 +159,11 @@ function runAppInit() {
 			)?.catch((e) => {
 				logger.warning('初始化播放队列分组捆绑失败', { error: e })
 			})
+			Orpheus.setIntraGroupShuffleEnabled?.(
+				settings.enableIntraGroupShuffle ?? false,
+			)?.catch((e) => {
+				logger.warning('初始化组内随机播放失败', { error: e })
+			})
 			const cookie = useAppStoreObj.getState().bilibiliCookie
 			if (cookie) {
 				logger.debug('初始化 orpheus bilibili cookie')

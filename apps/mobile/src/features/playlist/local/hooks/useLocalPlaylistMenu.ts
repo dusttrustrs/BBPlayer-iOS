@@ -5,17 +5,33 @@ import { useCallback } from 'react'
 
 import { alert } from '@/components/modals/AlertModal'
 import type { TrackMenuItem } from '@/features/playlist/local/components/LocalPlaylistItem'
+import {
+	getBlockedTrackKeySet,
+	isBilibiliSyncedPlaylist,
+	setTracksBlockedInPlaylist,
+} from '@/features/playlist/local/utils/blockedTracks'
 import { orpheusQueryKeys } from '@/hooks/queries/orpheus'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { queryClient } from '@/lib/config/queryClient'
 import type { Playlist, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
+import * as Haptics from '@/utils/haptics'
 import { addToQueue, getInternalPlayUri } from '@/utils/player'
 import toast from '@/utils/toast'
 
 const PLAY_NEXT_ICON = Icon.select({
 	ios: 'arrow.right.to.line.circle',
 	android: import('@expo/material-symbols/skip_next.xml'),
+})
+
+const BLOCK_ICON = Icon.select({
+	ios: 'eye.slash',
+	android: import('@expo/material-symbols/visibility_off.xml'),
+})
+
+const UNBLOCK_ICON = Icon.select({
+	ios: 'eye',
+	android: import('@expo/material-symbols/visibility.xml'),
 })
 
 const ADD_TO_PLAYLIST_ICON = Icon.select({
@@ -61,6 +77,7 @@ interface LocalPlaylistMenuProps {
 	openEditTrackModal: (track: Track) => void
 	playlist: Playlist | null | undefined
 	isReadOnly: boolean
+	blockedTrackKeys?: Set<string>
 }
 
 export function useLocalPlaylistMenu({
@@ -69,6 +86,7 @@ export function useLocalPlaylistMenu({
 	openEditTrackModal,
 	playlist,
 	isReadOnly,
+	blockedTrackKeys,
 }: LocalPlaylistMenuProps) {
 	const router = useRouter()
 	const openModal = useModalStore((state) => state.open)
@@ -77,6 +95,10 @@ export function useLocalPlaylistMenu({
 	const playNext = useCallback(
 		async (track: Track) => {
 			if (playlistId === undefined) return
+			if (getBlockedTrackKeySet(playlistId).has(track.uniqueKey)) {
+				toast.info('该曲目已屏蔽，取消屏蔽后才能播放')
+				return
+			}
 			const added = await addToQueue({
 				tracks: [track],
 				playlistId,
@@ -92,15 +114,52 @@ export function useLocalPlaylistMenu({
 	const menuFunctions = (
 		item: Track,
 		downloadState?: DownloadState,
+		blockTargetKeys?: string[],
 	): TrackMenuItem[] => {
 		if (!playlist) return []
-		const menuItems: TrackMenuItem[] = [
-			{
+		const isSynced = isBilibiliSyncedPlaylist(playlist)
+		const keysToToggle =
+			blockTargetKeys && blockTargetKeys.length > 0
+				? blockTargetKeys
+				: [item.uniqueKey]
+		const activeBlockedSet =
+			blockedTrackKeys ?? getBlockedTrackKeySet(playlist.id)
+		const isBlocked =
+			isSynced && keysToToggle.every((k) => activeBlockedSet.has(k))
+
+		const menuItems: TrackMenuItem[] = []
+		if (!isBlocked) {
+			menuItems.push({
 				title: '下一首播放',
 				leadingIcon: PLAY_NEXT_ICON,
 				onPress: () => playNext(item),
-			},
-		]
+			})
+		}
+		if (isSynced) {
+			menuItems.push({
+				title: isBlocked ? '取消屏蔽' : '屏蔽曲目',
+				leadingIcon: isBlocked ? UNBLOCK_ICON : BLOCK_ICON,
+				onPress: () => {
+					const changed = setTracksBlockedInPlaylist(
+						playlist.id,
+						keysToToggle,
+						!isBlocked,
+					)
+					if (changed > 0) {
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						toast.success(
+							isBlocked
+								? keysToToggle.length > 1
+									? `已取消屏蔽 ${keysToToggle.length} 个分 P`
+									: '已取消屏蔽'
+								: keysToToggle.length > 1
+									? `已屏蔽 ${keysToToggle.length} 个分 P`
+									: '已屏蔽曲目，将不会被加入播放队列',
+						)
+					}
+				},
+			})
+		}
 		if (item.source === 'bilibili') {
 			menuItems.push({
 				title: '查看详细信息',

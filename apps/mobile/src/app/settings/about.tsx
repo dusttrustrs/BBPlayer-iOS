@@ -38,7 +38,7 @@ export default function AboutSettingsPage() {
 	const { colors } = useTheme()
 	const insets = useSafeAreaInsets()
 	const haveTrack = useCurrentTrack()
-	const versionText = `v${Application.nativeApplicationVersion ?? '1.3.140'}${
+	const versionText = `v${Application.nativeApplicationVersion ?? '1.4.0'}${
 		Updates.updateId
 			? ` hotfix-${Updates.updateId.slice(0, 7)}-${updateTime}`
 			: ''

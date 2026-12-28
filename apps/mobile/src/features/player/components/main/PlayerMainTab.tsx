@@ -1,8 +1,4 @@
-import {
-	Orpheus,
-	RepeatMode,
-	type Track as OrpheusTrack,
-} from '@bbplayer/orpheus'
+import { RepeatMode, type Track as OrpheusTrack } from '@bbplayer/orpheus'
 import { Show, useValue } from '@legendapp/state/react'
 import { Image, type ImageRef } from 'expo-image'
 import { useRouter } from 'expo-router'
@@ -51,6 +47,10 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
+import {
+	checkSequentialBoundaryAndToast,
+	skipTrackWithBoundaryCheck,
+} from '@/lib/player/skipTrack'
 import { analyticsService } from '@/lib/services/analyticsService'
 import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
@@ -174,6 +174,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
 	)
+	const enableIntraGroupShuffle = useAppStore(
+		(state) => state.settings.enableIntraGroupShuffle ?? false,
+	)
 
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
 	const bvid =
@@ -189,6 +192,17 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		return queueTracks.findIndex((t) => t.id === activeTrackKey)
 	}, [activeTrackKey, queueTracks])
 
+	const intraGroupPeer = useMemo(() => {
+		if (!enableIntraGroupShuffle || currentIndex < 0) return null
+		const currentGroupId = queueTracks[currentIndex]?.groupId
+		if (!currentGroupId) return null
+		return (
+			queueTracks.find(
+				(t, idx) => idx !== currentIndex && t.groupId === currentGroupId,
+			) ?? null
+		)
+	}, [enableIntraGroupShuffle, currentIndex, queueTracks])
+
 	const nextTrack = useMemo(() => {
 		if (currentIndex < 0 || queueTracks.length === 0) return null
 		if (currentIndex + 1 < queueTracks.length) {
@@ -200,8 +214,8 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		) {
 			return queueTracks[0]
 		}
-		return null
-	}, [currentIndex, queueTracks, repeatMode])
+		return intraGroupPeer
+	}, [currentIndex, queueTracks, repeatMode, intraGroupPeer])
 
 	const prevTrack = useMemo(() => {
 		if (currentIndex < 0 || queueTracks.length === 0) return null
@@ -214,8 +228,8 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		) {
 			return queueTracks[queueTracks.length - 1]
 		}
-		return null
-	}, [currentIndex, queueTracks, repeatMode])
+		return intraGroupPeer
+	}, [currentIndex, queueTracks, repeatMode, intraGroupPeer])
 
 	const [frozenNextTrack, setFrozenNextTrack] = useState<OrpheusTrack | null>(
 		null,
@@ -247,14 +261,14 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const handleSkipNext = useCallback(() => {
 		if (!tryAcquirePlayerSkipLock()) return
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		void Orpheus.skipToNext()
+		void skipTrackWithBoundaryCheck('next')
 		void analyticsService.logPlayerAction('skip_next')
 	}, [])
 
 	const handleSkipPrevious = useCallback(() => {
 		if (!tryAcquirePlayerSkipLock()) return
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		void Orpheus.skipToPrevious()
+		void skipTrackWithBoundaryCheck('prev')
 		void analyticsService.logPlayerAction('skip_prev')
 	}, [])
 
@@ -403,6 +417,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 					withSpring(0, { damping: 16, stiffness: 160 }),
 				),
 			)
+			handleSkipNext()
 		}
 	}, [
 		externalTrackSwitchSignal,
@@ -415,7 +430,12 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		triggerSkipPrevious,
 		triggerSkipNext,
 		handleSkipPrevious,
+		handleSkipNext,
 	])
+
+	const triggerBoundaryToast = useCallback((dir: 'prev' | 'next') => {
+		void checkSequentialBoundaryAndToast(dir)
+	}, [])
 
 	// 仿抖音上下滑切歌手势：滑屏直接呈现下一首/上一首歌曲页面
 	const panGesture = useMemo(() => {
@@ -438,12 +458,14 @@ const PlayerMainTab = memo(function PlayerMainTab({
 				const threshold = 70
 				const velocityThreshold = 450
 				const targetDistance = Math.max(1, viewportHeightSV.value)
+				const wantsNext =
+					e.translationY < -threshold ||
+					(e.translationY < -20 && e.velocityY < -velocityThreshold)
+				const wantsPrev =
+					e.translationY > threshold ||
+					(e.translationY > 20 && e.velocityY > velocityThreshold)
 
-				if (
-					(e.translationY < -threshold ||
-						(e.translationY < -20 && e.velocityY < -velocityThreshold)) &&
-					hasNext
-				) {
+				if (wantsNext && hasNext) {
 					isTransitioning.set(true)
 					swipeTranslateY.set(
 						withTiming(
@@ -456,11 +478,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 							},
 						),
 					)
-				} else if (
-					(e.translationY > threshold ||
-						(e.translationY > 20 && e.velocityY > velocityThreshold)) &&
-					hasPrev
-				) {
+				} else if (wantsPrev && hasPrev) {
 					isTransitioning.set(true)
 					swipeTranslateY.set(
 						withTiming(
@@ -474,6 +492,11 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						),
 					)
 				} else {
+					if (wantsNext && !hasNext) {
+						scheduleOnRN(triggerBoundaryToast, 'next')
+					} else if (wantsPrev && !hasPrev) {
+						scheduleOnRN(triggerBoundaryToast, 'prev')
+					}
 					swipeTranslateY.set(withSpring(0, { damping: 16, stiffness: 160 }))
 				}
 			})
@@ -492,6 +515,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		viewportHeightSV,
 		triggerSkipNext,
 		triggerSkipPrevious,
+		triggerBoundaryToast,
 		swipeTranslateY,
 		isTransitioning,
 	])

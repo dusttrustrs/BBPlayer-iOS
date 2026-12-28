@@ -33,6 +33,7 @@ import {
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import useTrackDuration from '@/hooks/player/useTrackProgress'
 import { seekWithinTrack } from '@/lib/player/seek'
+import { skipTrackWithBoundaryCheck } from '@/lib/player/skipTrack'
 import { analyticsService } from '@/lib/services/analyticsService'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
@@ -140,11 +141,11 @@ export function MainPlaybackControls({
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 		if (dir === 'prev') {
 			prevLottieRef.current?.play(0, 60)
-			void Orpheus.skipToPrevious()
+			void skipTrackWithBoundaryCheck('prev')
 			void analyticsService.logPlayerAction('skip_prev')
 		} else {
 			nextLottieRef.current?.play(0, 60)
-			void Orpheus.skipToNext()
+			void skipTrackWithBoundaryCheck('next')
 			void analyticsService.logPlayerAction('skip_next')
 		}
 	}

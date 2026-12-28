@@ -27,6 +27,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { LyricsChristmasDecor } from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { getPlayerHeaderMoreButtonMetrics } from '@/features/player/components/main/PlayerHeader'
 import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
 import useLyricSync from '@/features/player/hooks/useLyricSync'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -73,6 +74,8 @@ function buildNativeLines(
 	})
 }
 
+const LYRIC_SOURCE_PICKER_FAB_SIZE = 46
+
 const Lyrics = memo(function Lyrics({
 	currentIndex,
 	onPressBackground,
@@ -82,6 +85,8 @@ const Lyrics = memo(function Lyrics({
 	bottomInset,
 	sourcePickerBottomOffset,
 	sourcePickerRightOffset,
+	contentPaddingLeft = 0,
+	contentPaddingRight = 0,
 	immersiveMode = false,
 	immersiveProgress,
 }: {
@@ -93,6 +98,8 @@ const Lyrics = memo(function Lyrics({
 	bottomInset?: number
 	sourcePickerBottomOffset?: number
 	sourcePickerRightOffset?: number
+	contentPaddingLeft?: number
+	contentPaddingRight?: number
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
 }) {
@@ -102,6 +109,11 @@ const Lyrics = memo(function Lyrics({
 	const isLandscape = dimensions.width > dimensions.height
 	const isTabletPortrait = dimensions.width >= 600 && !isLandscape && !splitMode
 	const isPortraitSplit = splitMode && dimensions.height >= dimensions.width
+	const headerMoreMetrics = getPlayerHeaderMoreButtonMetrics(
+		dimensions.width,
+		dimensions.height,
+		insets.right,
+	)
 	const isPortraitImmersive = immersiveMode && !isLandscape
 	const useSimpleFade = isLandscape || splitMode || isPortraitImmersive
 	const portraitControlsPaddingBottom = Math.max(insets.bottom + 14, 24)
@@ -376,6 +388,10 @@ const Lyrics = memo(function Lyrics({
 		isPortraitSplit && Math.min(dimensions.width, dimensions.height) < 600
 	const isIPadPortraitSplit =
 		isPortraitSplit && Math.min(dimensions.width, dimensions.height) >= 600
+	const iPadFabRightOffset = Math.max(
+		4,
+		headerMoreMetrics.centerFromScreenRight - LYRIC_SOURCE_PICKER_FAB_SIZE / 2,
+	)
 	const sourcePickerNode = (
 		<LyricSourcePicker
 			track={track}
@@ -405,17 +421,16 @@ const Lyrics = memo(function Lyrics({
 				sourcePickerRightOffset ??
 				(isPortraitSplit
 					? isIPadPortraitSplit
-						? 4
+						? iPadFabRightOffset
 						: 0
 					: isLandscape
 						? isPhoneLandscape
 							? 6
-							: 12
+							: headerMoreMetrics.isTablet
+								? iPadFabRightOffset
+								: 12
 						: isTabletPortrait
-							? Math.max(
-									(dimensions.width - Math.min(dimensions.width - 96, 620)) / 2,
-									24,
-								)
+							? iPadFabRightOffset
 							: 16)
 			}
 			compact={
@@ -629,7 +644,15 @@ const Lyrics = memo(function Lyrics({
 			style={styles.lyricsContainer}
 			testID='player-lyrics-view'
 		>
-			<View style={styles.lyricsContent}>
+			<View
+				style={[
+					styles.lyricsContent,
+					{
+						paddingLeft: contentPaddingLeft,
+						paddingRight: contentPaddingRight,
+					},
+				]}
+			>
 				{showNativeLyrics ? (
 					renderNativeLyrics()
 				) : (

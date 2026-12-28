@@ -11,6 +11,8 @@ const SF_SYMBOL_TO_MDI: Record<string, string> = {
 	'doc.text': 'file-document-outline',
 	ellipsis: 'dots-horizontal',
 	'ellipsis.circle': 'dots-horizontal-circle-outline',
+	eye: 'eye-outline',
+	'eye.slash': 'eye-off-outline',
 	headphones: 'headphones',
 	link: 'link-variant',
 	magnifyingglass: 'magnify',

@@ -87,8 +87,9 @@ export default function SearchResultsPage() {
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
 	)
 	const [refreshing, setRefreshing] = useState(false)
 	const [listHeight, setListHeight] = useState(0)

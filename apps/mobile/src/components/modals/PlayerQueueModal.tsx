@@ -71,6 +71,10 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { useDeferredSheetAction } from '@/hooks/ui/useDeferredSheetAction'
+import {
+	type BatchSelectPaintMode,
+	useDragBatchSelect,
+} from '@/hooks/ui/useDragBatchSelect'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { clearPlaybackQueue } from '@/lib/player/playbackSession'
 import { analyticsService } from '@/lib/services/analyticsService'
@@ -150,6 +154,9 @@ const TrackItem = memo(
 		groupMeta,
 		enableQueueGrouping,
 		onPressGroupBadge,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 	}: {
 		track: OrpheusTrack
 		onSwitchTrack: (index: number) => void
@@ -166,6 +173,12 @@ const TrackItem = memo(
 		groupMeta?: QueueGroupMeta
 		enableQueueGrouping: boolean
 		onPressGroupBadge: (meta: QueueGroupMeta) => void
+		onBatchSelectStart: (
+			absoluteY: number,
+			options?: { mode?: BatchSelectPaintMode },
+		) => void
+		onBatchSelectUpdate: (absoluteY: number) => void
+		onBatchSelectEnd: () => void
 	}) => {
 		const colors = useTheme().colors
 		const isCurrentTrack = useIsCurrentTrack(track.id)
@@ -181,6 +194,8 @@ const TrackItem = memo(
 		const rowOpacity = useSharedValue(1)
 		const didActivateRowDrag = useSharedValue(false)
 		const didActivateHandleDrag = useSharedValue(false)
+		const didBatchDragRef = useRef(false)
+		const lastBatchDragEndAtRef = useRef(0)
 
 		useEffect(() => {
 			cancelAnimation(translateX)
@@ -228,6 +243,12 @@ const TrackItem = memo(
 		)
 
 		const handleItemPress = useCallback(() => {
+			if (
+				didBatchDragRef.current ||
+				Date.now() - lastBatchDragEndAtRef.current < 160
+			) {
+				return
+			}
 			if (selectMode) {
 				onToggleSelect(index)
 			} else {
@@ -447,7 +468,60 @@ const TrackItem = memo(
 
 		const handleDragPan = usePanGesture(handleDragConfig)
 
-		const composedGesture = useCompetingGestures(swipePan, dragPan)
+		const checkboxBatchConfig = useMemo(
+			() => ({
+				enabled: selectMode,
+				activeOffsetY: [-8, 8] as [number, number],
+				failOffsetX: [-24, 24] as [number, number],
+				runOnJS: true,
+				onActivate: (event: { absoluteY: number }) => {
+					didBatchDragRef.current = true
+					onBatchSelectStart(event.absoluteY)
+				},
+				onUpdate: (event: { absoluteY: number }) => {
+					if (didBatchDragRef.current) onBatchSelectUpdate(event.absoluteY)
+				},
+				onFinalize: () => {
+					if (!didBatchDragRef.current) return
+					didBatchDragRef.current = false
+					lastBatchDragEndAtRef.current = Date.now()
+					onBatchSelectEnd()
+				},
+			}),
+			[selectMode, onBatchSelectStart, onBatchSelectUpdate, onBatchSelectEnd],
+		)
+		const checkboxBatchPan = usePanGesture(checkboxBatchConfig)
+
+		const rowBatchConfig = useMemo(
+			() => ({
+				enabled: selectMode && isSelected,
+				activateAfterLongPress: 220,
+				runOnJS: true,
+				onActivate: (event: { absoluteY: number }) => {
+					didBatchDragRef.current = true
+					onBatchSelectStart(event.absoluteY, { mode: 'select' })
+				},
+				onUpdate: (event: { absoluteY: number }) => {
+					if (didBatchDragRef.current) onBatchSelectUpdate(event.absoluteY)
+				},
+				onFinalize: () => {
+					if (!didBatchDragRef.current) return
+					didBatchDragRef.current = false
+					lastBatchDragEndAtRef.current = Date.now()
+					onBatchSelectEnd()
+				},
+			}),
+			[
+				selectMode,
+				isSelected,
+				onBatchSelectStart,
+				onBatchSelectUpdate,
+				onBatchSelectEnd,
+			],
+		)
+		const rowBatchPan = usePanGesture(rowBatchConfig)
+
+		const composedGesture = useCompetingGestures(swipePan, dragPan, rowBatchPan)
 
 		const rContainerStyle = useAnimatedStyle(() => ({
 			height: rowHeight.value,
@@ -663,18 +737,21 @@ const TrackItem = memo(
 										}}
 									>
 										{selectMode && (
-											<View
-												style={{
-													width: 32,
-													alignItems: 'center',
-													justifyContent: 'center',
-													marginRight: 8,
-												}}
-											>
-												<UniversalCheckbox
-													status={isSelected ? 'checked' : 'unchecked'}
-												/>
-											</View>
+											<GestureDetector gesture={checkboxBatchPan}>
+												<View
+													style={{
+														width: 32,
+														height: ROW_HEIGHT,
+														alignItems: 'center',
+														justifyContent: 'center',
+														marginRight: 8,
+													}}
+												>
+													<UniversalCheckbox
+														status={isSelected ? 'checked' : 'unchecked'}
+													/>
+												</View>
+											</GestureDetector>
 										)}
 										<View
 											style={{
@@ -787,7 +864,7 @@ const TrackItem = memo(
 											]}
 										>
 											{groupMeta.isMultiPageGroup
-												? `分P组 · ${groupMeta.memberCount}首`
+												? `分P · ${groupMeta.memberCount}首`
 												: `${groupMeta.groupTitle} · ${groupMeta.memberCount}首`}
 										</Text>
 									</Pressable>
@@ -836,6 +913,10 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	const enableQueueGrouping = useAppStore(
 		(state) => state.settings.enableQueueGrouping ?? true,
 	)
+	const enableIntraGroupShuffle = useAppStore(
+		(state) => state.settings.enableIntraGroupShuffle ?? false,
+	)
+	const setSettings = useAppStore((state) => state.setSettings)
 
 	const [selectMode, setSelectMode] = useState(false)
 	const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
@@ -925,7 +1006,7 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		return matched
 	}, [queue, isFiltering, normalizedSearchQuery])
 
-	const { groupMetaMap, hasActiveGroup, groupMetaVersion } = useMemo(() => {
+	const { groupMetaMap, groupMetaVersion } = useMemo(() => {
 		const counts = new Map<string, number>()
 		for (const track of queue) {
 			const gid = track.groupId
@@ -936,8 +1017,6 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		const seenPerGroup = new Map<string, number>()
 		const map = new Map<number, QueueGroupMeta>()
 		const versionParts: string[] = []
-		let hasCustomGroup = false
-		let hasMultiPageGroup = false
 
 		for (let i = 0; i < queue.length; i++) {
 			const track = queue[i]
@@ -950,11 +1029,6 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			const prevGid = i > 0 ? queue[i - 1]?.groupId : undefined
 			const nextGid = i < queue.length - 1 ? queue[i + 1]?.groupId : undefined
 			const isMultiPageGroup = gid.startsWith('bvid::')
-			if (isMultiPageGroup) {
-				hasMultiPageGroup = true
-			} else {
-				hasCustomGroup = true
-			}
 			const groupTitle =
 				track.groupTitle?.trim() ||
 				(isMultiPageGroup ? '分P合集' : '自定义分组')
@@ -974,11 +1048,9 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 
 		return {
 			groupMetaMap: map,
-			hasActiveGroup:
-				hasCustomGroup || (enableQueueGrouping && hasMultiPageGroup),
 			groupMetaVersion: versionParts.join('|'),
 		}
-	}, [queue, enableQueueGrouping])
+	}, [queue])
 
 	const hasSelectedGroupedTrack = useMemo(() => {
 		for (const idx of selectedIndices) {
@@ -1074,12 +1146,21 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		}
 	}, [selectedIndices, exitSelectMode])
 
+	const handleToggleIntraGroupShuffle = useCallback(() => {
+		const next = !enableIntraGroupShuffle
+		setSettings({ enableIntraGroupShuffle: next })
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		toast.info(next ? '已开启组内随机播放' : '已关闭组内随机播放', {
+			id: 'intra-group-shuffle-toast',
+		})
+	}, [enableIntraGroupShuffle, setSettings])
+
 	const handlePressGroupBadge = useCallback(
 		(meta: QueueGroupMeta) => {
 			const isActive = !meta.isMultiPageGroup || enableQueueGrouping
 			useModalStore.getState().close('Alert')
 			Alert.alert(
-				meta.isMultiPageGroup ? '分P曲目分组' : `分组「${meta.groupTitle}」`,
+				meta.isMultiPageGroup ? '分P曲目' : `分组「${meta.groupTitle}」`,
 				meta.isMultiPageGroup
 					? isActive
 						? `包含 ${meta.memberCount} 首分P曲目，随机播放时将捆绑在一起不被拆散。`
@@ -1108,6 +1189,47 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 									toast.success('已解散分组')
 								} catch (e) {
 									toastAndLogError('解散分组失败', e, 'Player.Queue')
+								} finally {
+									setClearing(false)
+								}
+							})()
+						},
+					},
+					{
+						text: '从队列移除整组曲目',
+						style: 'destructive',
+						onPress: () => {
+							void (async () => {
+								const indicesToRemove: number[] = []
+								const latestQueue = queueRef.current
+								for (let i = latestQueue.length - 1; i >= 0; i--) {
+									if (latestQueue[i]?.groupId === meta.groupId) {
+										indicesToRemove.push(i)
+									}
+								}
+								if (indicesToRemove.length === 0) return
+								setClearing(true)
+								try {
+									await removeQueueIndicesBatch(indicesToRemove)
+									await usePlayerQueueStore.getState().sync()
+									setSelectedIndices((prev) => {
+										if (prev.size === 0) return prev
+										const removedSet = new Set(indicesToRemove)
+										const next = new Set<number>()
+										for (const idx of prev) {
+											if (removedSet.has(idx)) continue
+											let shift = 0
+											for (const r of indicesToRemove) {
+												if (r < idx) shift += 1
+											}
+											next.add(idx - shift)
+										}
+										return next
+									})
+									void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
+									toast.success(`已移除整组 ${indicesToRemove.length} 首曲目`)
+								} catch (e) {
+									toastAndLogError('移除整组曲目失败', e, 'Player.Queue')
 								} finally {
 									setClearing(false)
 								}
@@ -1257,6 +1379,29 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 		onCommitReorder: handleCommitReorder,
 	})
 
+	const listContainerRef = useRef<View | null>(null)
+	const batchItemIds = useMemo(
+		() => displayItems.map((d) => d.queueIndex),
+		[displayItems],
+	)
+	const {
+		isBatchSelecting,
+		startBatchSelect,
+		updateBatchSelect,
+		endBatchSelect,
+		handleBatchScroll,
+		handleBatchLayout,
+		handleBatchContentSizeChange,
+	} = useDragBatchSelect({
+		enabled: selectMode,
+		rowHeight: ROW_HEIGHT,
+		itemIds: batchItemIds,
+		selected: selectedIndices,
+		onSetSelected: setSelectedIndices,
+		scrollToOffset,
+		containerRef: listContainerRef,
+	})
+
 	const { data: shuffleMode } = useShuffleMode()
 
 	const currentIndex = useMemo(() => {
@@ -1308,7 +1453,13 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 	const canReorder = queue.length >= 2 && !isFiltering
 
 	const renderItem = useCallback(
-		({ item }: { item: { track: OrpheusTrack; queueIndex: number } }) => (
+		({
+			item,
+			index: displayIdx,
+		}: {
+			item: { track: OrpheusTrack; queueIndex: number }
+			index: number
+		}) => (
 			<TrackItem
 				track={item.track}
 				onSwitchTrack={switchTrackHandler}
@@ -1325,6 +1476,11 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 				groupMeta={groupMetaMap.get(item.queueIndex)}
 				enableQueueGrouping={enableQueueGrouping}
 				onPressGroupBadge={handlePressGroupBadge}
+				onBatchSelectStart={(absY, opts) =>
+					startBatchSelect(displayIdx, absY, opts)
+				}
+				onBatchSelectUpdate={updateBatchSelect}
+				onBatchSelectEnd={endBatchSelect}
 			/>
 		),
 		[
@@ -1341,6 +1497,9 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			groupMetaMap,
 			enableQueueGrouping,
 			handlePressGroupBadge,
+			startBatchSelect,
+			updateBatchSelect,
+			endBatchSelect,
 		],
 	)
 
@@ -1508,28 +1667,53 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
 							>
 								<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
-								{shuffleMode && hasActiveGroup && (
-									<View
+								<Pressable
+									onPress={handleToggleIntraGroupShuffle}
+									hitSlop={6}
+									accessibilityRole='switch'
+									accessibilityState={{ checked: enableIntraGroupShuffle }}
+									accessibilityLabel='组内随机播放'
+									testID='player-queue-intra-group-shuffle'
+									style={({ pressed }) => [
+										styles.intraGroupShuffleBtn,
+										{
+											backgroundColor: enableIntraGroupShuffle
+												? theme.colors.secondaryContainer
+												: theme.colors.surfaceVariant,
+											borderColor: Color(
+												enableIntraGroupShuffle
+													? theme.colors.primary
+													: theme.colors.outlineVariant,
+											)
+												.alpha(enableIntraGroupShuffle ? 0.36 : 0.6)
+												.rgb()
+												.string(),
+											opacity: pressed ? 0.72 : 1,
+										},
+									]}
+								>
+									<PaperIcon
+										source='shuffle-variant'
+										size={12}
+										color={
+											enableIntraGroupShuffle
+												? theme.colors.onSecondaryContainer
+												: theme.colors.onSurfaceVariant
+										}
+									/>
+									<Text
 										style={[
-											styles.shuffleGroupPill,
-											{ backgroundColor: theme.colors.secondaryContainer },
+											styles.intraGroupShuffleBtnText,
+											{
+												color: enableIntraGroupShuffle
+													? theme.colors.onSecondaryContainer
+													: theme.colors.onSurfaceVariant,
+											},
 										]}
 									>
-										<PaperIcon
-											source='link-variant'
-											size={11}
-											color={theme.colors.onSecondaryContainer}
-										/>
-										<Text
-											style={[
-												styles.shuffleGroupPillText,
-												{ color: theme.colors.onSecondaryContainer },
-											]}
-										>
-											分组防打乱
-										</Text>
-									</View>
-								)}
+										组内随机播放
+									</Text>
+								</Pressable>
 							</View>
 						)}
 						<View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -1698,9 +1882,12 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 						</Animated.View>
 					)}
 					<View
+						ref={listContainerRef}
 						style={{ flex: 1, minHeight: 2, overflow: 'hidden' }}
 						onLayout={(event) => {
-							handleLayout(event.nativeEvent.layout.height)
+							const h = event.nativeEvent.layout.height
+							handleLayout(h)
+							handleBatchLayout(h)
 						}}
 					>
 						<ReorderableListProvider value={contextValue}>
@@ -1713,13 +1900,16 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 								recycleItems
 								showsVerticalScrollIndicator={false}
 								nestedScrollEnabled
-								scrollEnabled={!isDragging}
+								scrollEnabled={!isDragging && !isBatchSelecting}
 								keyboardShouldPersistTaps='handled'
 								onScroll={(event) => {
-									handleScroll(event.nativeEvent.contentOffset.y)
+									const y = event.nativeEvent.contentOffset.y
+									handleScroll(y)
+									handleBatchScroll(y)
 								}}
 								onContentSizeChange={(_width, height) => {
 									handleContentSizeChange(height)
+									handleBatchContentSizeChange(height)
 								}}
 								ListEmptyComponent={
 									isFiltering ? (
@@ -1863,16 +2053,17 @@ const styles = StyleSheet.create({
 		fontWeight: '600',
 		flexShrink: 1,
 	},
-	shuffleGroupPill: {
+	intraGroupShuffleBtn: {
 		flexDirection: 'row',
 		alignItems: 'center',
-		gap: 3,
-		paddingHorizontal: 7,
-		paddingVertical: 2,
+		gap: 4,
+		paddingHorizontal: 8,
+		paddingVertical: 4,
 		borderRadius: 999,
+		borderWidth: StyleSheet.hairlineWidth,
 	},
-	shuffleGroupPillText: {
-		fontSize: 10,
+	intraGroupShuffleBtnText: {
+		fontSize: 11,
 		fontWeight: '600',
 	},
 	editorBar: {

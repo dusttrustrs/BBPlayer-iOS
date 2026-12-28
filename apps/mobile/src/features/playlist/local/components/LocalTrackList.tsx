@@ -5,7 +5,7 @@ import type {
 } from '@legendapp/list/react-native'
 import { LegendList } from '@legendapp/list/react-native'
 import type { RefObject } from 'react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Divider, Text, useTheme } from 'react-native-paper'
 import type { MD3Theme } from 'react-native-paper'
@@ -24,6 +24,10 @@ import {
 import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useBatchDownloadStatus } from '@/hooks/queries/orpheus'
+import {
+	type BatchSelectPaintMode,
+	useDragBatchSelect,
+} from '@/hooks/ui/useDragBatchSelect'
 import type { BilibiliTrack, Playlist, Track } from '@/types/core/media'
 import type {
 	ListRenderItemInfoWithExtraData,
@@ -40,6 +44,7 @@ const EMPTY_IDS: string[] = []
 const EMPTY_SET: Set<string> = new Set()
 const EMPTY_COUNT_MAP: Record<string, number> = {}
 const EMPTY_PARTS_MAP: Record<string, BilibiliTrack[]> = {}
+const LOCAL_BATCH_ROW_HEIGHT = 68 + StyleSheet.hairlineWidth
 
 const ListDivider = () => <Divider />
 
@@ -65,6 +70,7 @@ interface LocalTrackListProps extends Omit<
 	trackMenuItems: (
 		track: Track,
 		downloadState?: DownloadState,
+		blockTargetKeys?: string[],
 	) => TrackMenuItem[]
 	/** 多选状态管理 */
 	selection: SelectionState
@@ -80,6 +86,8 @@ interface LocalTrackListProps extends Omit<
 	isOffline?: boolean
 	/** 在离线状态下，哪些歌曲的 uniqueKey 是被完整缓存可以播放的 */
 	playableOfflineKeys?: Set<string>
+	/** 当前歌单被屏蔽的曲目 uniqueKey 集合 */
+	blockedTrackKeys?: Set<string>
 	/** 是否处于搜索状态 */
 	isSearching?: boolean
 	/** 外部预取的下载状态映射（可选） */
@@ -128,6 +136,7 @@ interface ExtraData {
 	trackMenuItems: (
 		track: Track,
 		downloadState?: DownloadState,
+		blockTargetKeys?: string[],
 	) => TrackMenuItem[]
 	selection: SelectionState
 	playlist: Playlist
@@ -135,6 +144,7 @@ interface ExtraData {
 	isStale?: boolean
 	isOffline?: boolean
 	playableOfflineKeys?: Set<string>
+	blockedTrackKeys?: Set<string>
 	isSearching?: boolean
 	onDeleteTrack?: (trackId: number) => void
 	onDeleteTracks?: (trackIds: number[]) => void
@@ -154,6 +164,13 @@ interface ExtraData {
 	onDragStart?: (trackIndex: number, trackId: number, absoluteY: number) => void
 	onDragUpdate?: (absoluteY: number) => void
 	onDragEnd?: () => void
+	onBatchSelectStart: (
+		rowIndex: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onBatchSelectUpdate: (absoluteY: number) => void
+	onBatchSelectEnd: () => void
 	insertAfterIndex: number | null
 	colors: MD3Theme['colors']
 	isReadOnly: boolean
@@ -161,6 +178,7 @@ interface ExtraData {
 
 const renderItem = ({
 	item: row,
+	index: rowIndex,
 	extraData,
 }: ListRenderItemInfoWithExtraData<LocalDisplayRow, ExtraData>) => {
 	if (!extraData) throw new Error('Extradata 不存在')
@@ -173,6 +191,7 @@ const renderItem = ({
 		isStale,
 		isOffline,
 		playableOfflineKeys,
+		blockedTrackKeys,
 		isSearching,
 		onDeleteTrack,
 		onDeleteTracks,
@@ -183,6 +202,9 @@ const renderItem = ({
 		onDragStart,
 		onDragUpdate,
 		onDragEnd,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 		insertAfterIndex,
 		colors,
 		isReadOnly,
@@ -198,6 +220,7 @@ const renderItem = ({
 			isOffline &&
 			playableOfflineKeys &&
 			!playableOfflineKeys.has(row.track.uniqueKey)
+		const isPartBlocked = blockedTrackKeys?.has(row.track.uniqueKey) ?? false
 		return (
 			<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
 				<MultiPageSubRow
@@ -205,6 +228,7 @@ const renderItem = ({
 					track={row.track}
 					isLastPart={row.isLastPart}
 					downloadState={partDownloadState}
+					isBlocked={isPartBlocked}
 					onPress={() => {
 						if (onPlayMultiPageGroup) {
 							onPlayMultiPageGroup(
@@ -241,6 +265,10 @@ const renderItem = ({
 		const isHighlighted = Boolean(
 			currentTrackKey && row.parts.some((p) => p.uniqueKey === currentTrackKey),
 		)
+		const partKeys = row.parts.map((p) => p.uniqueKey)
+		const isGroupBlocked =
+			partKeys.length > 0 &&
+			partKeys.every((k) => blockedTrackKeys?.has(k) ?? false)
 
 		const groupNode = (
 			<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
@@ -253,7 +281,7 @@ const renderItem = ({
 							handleTrackPress(firstPart)
 						}
 					}}
-					menuItems={trackMenuItems(firstPart, downloadState)}
+					menuItems={trackMenuItems(firstPart, downloadState, partKeys)}
 					onDragStart={
 						isReadOnly || !onDragStart
 							? undefined
@@ -290,6 +318,12 @@ const renderItem = ({
 							: undefined
 					}
 					highlightedOverride={isHighlighted}
+					isBlocked={isGroupBlocked}
+					onBatchSelectStart={(absY, opts) =>
+						onBatchSelectStart(rowIndex, absY, opts)
+					}
+					onBatchSelectUpdate={onBatchSelectUpdate}
+					onBatchSelectEnd={onBatchSelectEnd}
 				/>
 			</View>
 		)
@@ -353,6 +387,7 @@ const renderItem = ({
 		bvid &&
 		currentTrackKey.startsWith(`bilibili::${bvid}::`),
 	)
+	const isItemBlocked = blockedTrackKeys?.has(item.uniqueKey) ?? false
 
 	const itemNode = (
 		<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
@@ -400,6 +435,12 @@ const renderItem = ({
 						: undefined
 				}
 				highlightedOverride={isHighlighted}
+				isBlocked={isItemBlocked}
+				onBatchSelectStart={(absY, opts) =>
+					onBatchSelectStart(rowIndex, absY, opts)
+				}
+				onBatchSelectUpdate={onBatchSelectUpdate}
+				onBatchSelectEnd={onBatchSelectEnd}
 			/>
 		</View>
 	)
@@ -458,6 +499,7 @@ export function LocalTrackList({
 	isStale,
 	isOffline,
 	playableOfflineKeys,
+	blockedTrackKeys,
 	isSearching,
 	downloadStatus: downloadStatusProp,
 	onDeleteTrack,
@@ -475,11 +517,17 @@ export function LocalTrackList({
 	onDragUpdate,
 	onDragEnd,
 	insertAfterIndex,
+	onScroll,
+	onContentSizeChange,
+	scrollEnabled,
 	...flashListProps
 }: LocalTrackListProps) {
 	const haveTrack = useCurrentTrack()
 	const insets = useSafeAreaInsets()
 	const theme = useTheme()
+	const containerRef = useRef<View | null>(null)
+	const internalListRef = useRef<LegendListRef | null>(null)
+	const activeListRef = listRef ?? internalListRef
 	const isReadOnly =
 		playlist.shareRole === 'subscriber' || playlist.type === 'dynamic'
 	const ids = useMemo(
@@ -513,6 +561,43 @@ export function LocalTrackList({
 		],
 	)
 
+	const batchItemIds = useMemo(
+		() =>
+			displayRows.map((row) =>
+				row.kind === 'multipage-group'
+					? row.parentTrack.id
+					: row.kind === 'track'
+						? row.track.id
+						: null,
+			),
+		[displayRows],
+	)
+
+	const scrollToOffset = useCallback(
+		(offset: number) => {
+			void activeListRef.current?.scrollToOffset({ offset, animated: false })
+		},
+		[activeListRef],
+	)
+
+	const {
+		isBatchSelecting,
+		startBatchSelect,
+		updateBatchSelect,
+		endBatchSelect,
+		handleBatchScroll,
+		handleBatchLayout,
+		handleBatchContentSizeChange,
+	} = useDragBatchSelect({
+		enabled: selection.active && !isReadOnly && Boolean(selection.setSelected),
+		rowHeight: LOCAL_BATCH_ROW_HEIGHT,
+		itemIds: batchItemIds,
+		selected: selection.selected,
+		onSetSelected: selection.setSelected,
+		scrollToOffset,
+		containerRef,
+	})
+
 	const handleViewableItemsChanged = useCallback(
 		({ viewableItems }: { viewableItems: { item: LocalDisplayRow }[] }) => {
 			if (!onViewableTrackKeysChange) return
@@ -541,6 +626,7 @@ export function LocalTrackList({
 			isStale,
 			isOffline,
 			playableOfflineKeys,
+			blockedTrackKeys,
 			isSearching,
 			onDeleteTrack,
 			onDeleteTracks,
@@ -551,6 +637,9 @@ export function LocalTrackList({
 			onDragStart,
 			onDragUpdate,
 			onDragEnd,
+			onBatchSelectStart: startBatchSelect,
+			onBatchSelectUpdate: updateBatchSelect,
+			onBatchSelectEnd: endBatchSelect,
 			insertAfterIndex: insertAfterIndex ?? null,
 			colors: theme.colors,
 			isReadOnly,
@@ -564,6 +653,7 @@ export function LocalTrackList({
 			isStale,
 			isOffline,
 			playableOfflineKeys,
+			blockedTrackKeys,
 			isSearching,
 			onDeleteTrack,
 			onDeleteTracks,
@@ -574,6 +664,9 @@ export function LocalTrackList({
 			onDragStart,
 			onDragUpdate,
 			onDragEnd,
+			startBatchSelect,
+			updateBatchSelect,
+			endBatchSelect,
 			insertAfterIndex,
 			theme.colors,
 			isReadOnly,
@@ -581,45 +674,63 @@ export function LocalTrackList({
 	)
 
 	return (
-		<LegendList
-			ref={listRef}
-			data={displayRows}
-			renderItem={renderItem}
-			getItemType={getItemType}
-			extraData={extraData}
-			recycleItems
-			ItemSeparatorComponent={ListDivider}
-			ListHeaderComponent={ListHeaderComponent}
-			keyExtractor={keyExtractor}
-			onViewableItemsChanged={
-				onViewableTrackKeysChange ? handleViewableItemsChanged : undefined
-			}
-			contentContainerStyle={{
-				paddingBottom: haveTrack ? 70 + insets.bottom : insets.bottom,
-			}}
-			showsVerticalScrollIndicator={false}
-			ListFooterComponent={
-				(isFetchingNextPage ? (
-					<View style={styles.footerLoadingContainer}>
-						<ActivityIndicator size='small' />
-					</View>
-				) : hasNextPage ? (
-					<Text
-						variant='titleMedium'
-						style={styles.footerReachedEnd}
-					>
-						•
-					</Text>
-				) : null) ?? flashListProps.ListFooterComponent
-			}
-			onEndReached={onEndReached}
-			onEndReachedThreshold={0.8}
-			{...flashListProps}
-		/>
+		<View
+			ref={containerRef}
+			style={styles.listContainer}
+			onLayout={(event) => handleBatchLayout(event.nativeEvent.layout.height)}
+		>
+			<LegendList
+				ref={activeListRef}
+				data={displayRows}
+				renderItem={renderItem}
+				getItemType={getItemType}
+				extraData={extraData}
+				recycleItems
+				ItemSeparatorComponent={ListDivider}
+				ListHeaderComponent={ListHeaderComponent}
+				keyExtractor={keyExtractor}
+				onViewableItemsChanged={
+					onViewableTrackKeysChange ? handleViewableItemsChanged : undefined
+				}
+				contentContainerStyle={{
+					paddingBottom: haveTrack ? 70 + insets.bottom : insets.bottom,
+				}}
+				showsVerticalScrollIndicator={false}
+				ListFooterComponent={
+					(isFetchingNextPage ? (
+						<View style={styles.footerLoadingContainer}>
+							<ActivityIndicator size='small' />
+						</View>
+					) : hasNextPage ? (
+						<Text
+							variant='titleMedium'
+							style={styles.footerReachedEnd}
+						>
+							•
+						</Text>
+					) : null) ?? flashListProps.ListFooterComponent
+				}
+				onEndReached={onEndReached}
+				onEndReachedThreshold={0.8}
+				scrollEnabled={!isBatchSelecting && (scrollEnabled ?? true)}
+				onScroll={(event) => {
+					handleBatchScroll(event.nativeEvent.contentOffset.y)
+					onScroll?.(event)
+				}}
+				onContentSizeChange={(width, height) => {
+					handleBatchContentSizeChange(height)
+					onContentSizeChange?.(width, height)
+				}}
+				{...flashListProps}
+			/>
+		</View>
 	)
 }
 
 const styles = StyleSheet.create({
+	listContainer: {
+		flex: 1,
+	},
 	footerLoadingContainer: {
 		flexDirection: 'row',
 		alignItems: 'center',

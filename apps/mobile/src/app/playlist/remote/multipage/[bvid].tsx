@@ -94,8 +94,9 @@ export default function MultipagePage() {
 			selected,
 			toggle,
 			enter: enterSelectMode,
+			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode],
+		[selectMode, selected, toggle, enterSelectMode, setSelected],
 	)
 	const openModal = useModalStore((state) => state.open)
 
@@ -229,6 +230,9 @@ export default function MultipagePage() {
 				trackMenuItems: _trackMenuItems,
 				selection: _selection,
 				showItemCover,
+				onBatchSelectStart,
+				onBatchSelectUpdate,
+				onBatchSelectEnd,
 			} = extraData
 
 			const itemId = String(item.id)
@@ -262,6 +266,11 @@ export default function MultipagePage() {
 						void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
 						selection.enter(item.id)
 					}}
+					onBatchSelectStart={(absY, opts) =>
+						onBatchSelectStart(index, absY, opts)
+					}
+					onBatchSelectUpdate={onBatchSelectUpdate}
+					onBatchSelectEnd={onBatchSelectEnd}
 				/>
 			)
 		},

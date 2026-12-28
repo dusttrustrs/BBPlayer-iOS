@@ -11,6 +11,12 @@ import {
 	Text,
 	useTheme,
 } from 'react-native-paper'
+import Animated, {
+	Extrapolation,
+	interpolate,
+	useAnimatedStyle,
+	type SharedValue,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import Button from '@/components/common/Button'
@@ -33,9 +39,15 @@ import {
 export function PodcastSubtitles({
 	active,
 	embedded = false,
+	immersiveMode = false,
+	immersiveProgress,
+	topInset,
 }: {
 	active: boolean
 	embedded?: boolean
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
+	topInset?: number
 }) {
 	const data = usePlayerSubtitles(active)
 	const { lines, trackId } = data
@@ -47,6 +59,7 @@ export function PodcastSubtitles({
 	const [exporting, setExporting] = useState(false)
 	const exportingRef = useRef(false)
 	const [height, setHeight] = useState(0)
+	const [controlsHeight, setControlsHeight] = useState(0)
 	const hasBilibiliCookie = useAppStore((state) => state.hasBilibiliCookie())
 	const sourceKey = `${data.key}:${data.selected?.id_str ?? data.selected?.id}`
 
@@ -59,7 +72,75 @@ export function PodcastSubtitles({
 	const playbackReady = useValue(store.state$.ready)
 	const showControls =
 		!embedded && !isLandscape && height - insets.bottom >= 520
+	const controlsPaddingBottom = Math.max(insets.bottom + 14, 24)
+	const effectiveControlsHeight = showControls
+		? controlsHeight > 0
+			? controlsHeight
+			: controlsPaddingBottom + 148
+		: 0
+	const collapsedBottomPadding = Math.max(insets.bottom + 8, 16)
 	const openPicker = useCallback(() => setPickerVisible(true), [])
+
+	const containerAnimStyle = useAnimatedStyle(() => {
+		if (topInset === undefined || topInset <= 0) {
+			return {}
+		}
+		const p = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		const targetTop = Math.max(insets.top + 44, topInset - 8)
+		return {
+			paddingTop: interpolate(
+				p,
+				[0, 1],
+				[topInset, targetTop],
+				Extrapolation.CLAMP,
+			),
+		}
+	}, [topInset, insets.top, immersiveProgress, immersiveMode])
+
+	const transcriptAnimStyle = useAnimatedStyle(() => {
+		if (!showControls) {
+			return {}
+		}
+		const p = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			paddingBottom: interpolate(
+				p,
+				[0, 1],
+				[effectiveControlsHeight, collapsedBottomPadding],
+				Extrapolation.CLAMP,
+			),
+		}
+	}, [
+		showControls,
+		effectiveControlsHeight,
+		collapsedBottomPadding,
+		immersiveProgress,
+		immersiveMode,
+	])
+
+	const controlsAnimStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			opacity: interpolate(p, [0, 1], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateY: interpolate(p, [0, 1], [0, 32], Extrapolation.CLAMP),
+				},
+			],
+		}
+	}, [immersiveProgress, immersiveMode])
 
 	useEffect(() => {
 		setPickerVisible(false)
@@ -85,8 +166,8 @@ export function PodcastSubtitles({
 	}
 
 	return (
-		<View
-			style={styles.container}
+		<Animated.View
+			style={[styles.container, containerAnimStyle]}
 			onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
 			testID='player-subtitles-view'
 		>
@@ -97,7 +178,7 @@ export function PodcastSubtitles({
 				canSearch={!!data.lines.length}
 				onSelect={openPicker}
 			/>
-			<View style={styles.transcript}>
+			<Animated.View style={[styles.transcript, transcriptAnimStyle]}>
 				{data.isLoading || (data.lines.length > 0 && !playbackReady) ? (
 					<View style={styles.message}>
 						<ActivityIndicator />
@@ -168,20 +249,28 @@ export function PodcastSubtitles({
 					!data.isLoading &&
 					!data.isError &&
 					data.lines.length > 0 && <SubtitleLocateButton store={store} />}
-			</View>
+			</Animated.View>
 			{showControls && (
-				<View
-					style={{
-						paddingHorizontal: 24,
-						paddingBottom: Math.max(insets.bottom + 14, 24),
+				<Animated.View
+					pointerEvents={immersiveMode ? 'none' : 'auto'}
+					onLayout={(event) => {
+						const h = Math.round(event.nativeEvent.layout.height)
+						if (h > 0) {
+							setControlsHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev))
+						}
 					}}
+					style={[
+						styles.controlsOverlay,
+						{ paddingBottom: controlsPaddingBottom },
+						controlsAnimStyle,
+					]}
 				>
 					<PlayerSlider showChapterTitle={false} />
 					<MainPlaybackControls
 						podcast
 						size='compact'
 					/>
-				</View>
+				</Animated.View>
 			)}
 			<Portal>
 				<Dialog
@@ -248,13 +337,21 @@ export function PodcastSubtitles({
 					</Dialog.Actions>
 				</Dialog>
 			</Portal>
-		</View>
+		</Animated.View>
 	)
 }
 
 const styles = StyleSheet.create({
 	container: { flex: 1 },
 	transcript: { flex: 1 },
+	controlsOverlay: {
+		position: 'absolute',
+		bottom: 0,
+		left: 0,
+		right: 0,
+		paddingHorizontal: 24,
+		zIndex: 2,
+	},
 	edgeFade: { height: 60 },
 	maskSolid: { flex: 1, backgroundColor: '#000' },
 	message: {

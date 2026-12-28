@@ -87,7 +87,6 @@ import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
 import * as Haptics from '@/utils/haptics'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 import log, { reportErrorToSentry } from '@/utils/log'
-import toast from '@/utils/toast'
 
 const AnimatedPagerView = createAnimatedComponent(PagerView)
 
@@ -955,13 +954,6 @@ export default function PlayerPage() {
 	}, [triggerTogglePlayerLayout])
 
 	const handleKeyboardToggleImmersive = useCallback(() => {
-		if (
-			!effectiveSplitMode &&
-			playbackContextStore$.context.mode.peek() === 'podcast'
-		) {
-			toast.show('播客模式不支持沉浸式播放')
-			return
-		}
 		if (canUseImmersive) {
 			handleToggleImmersive()
 			return
@@ -1151,16 +1143,12 @@ export default function PlayerPage() {
 													>
 														{playbackContextStore$.context.mode.get() ===
 														'podcast' ? (
-															<View
-																style={[
-																	styles.tabView,
-																	{ paddingTop: headerTotalTop },
-																]}
-															>
-																<PodcastSubtitles
-																	active={index === 1 && isFocused}
-																/>
-															</View>
+															<PodcastSubtitles
+																active={index === 1 && isFocused}
+																topInset={headerTotalTop}
+																immersiveMode={isImmersiveActive}
+																immersiveProgress={immersiveProgress}
+															/>
 														) : (
 															<Lyrics
 																currentIndex={index}

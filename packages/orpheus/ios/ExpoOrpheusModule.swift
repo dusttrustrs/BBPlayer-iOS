@@ -611,6 +611,14 @@ public class ExpoOrpheusModule: Module {
         return OrpheusQueueManager.isQueueGroupingEnabled
     }
 
+    AsyncFunction("setIntraGroupShuffleEnabled") { (enabled: Bool) in
+        OrpheusQueueManager.setIntraGroupShuffleEnabledGlobal(enabled)
+    }
+
+    AsyncFunction("getIntraGroupShuffleEnabled") { () -> Bool in
+        return OrpheusQueueManager.isIntraGroupShuffleEnabled
+    }
+
     AsyncFunction("groupQueueTracks") { (indices: [Int], groupTitle: String) -> String in
         let normalizedTitle = groupTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return OrpheusQueueManager.groupTracksGlobal(at: indices, title: normalizedTitle.isEmpty ? nil : normalizedTitle)

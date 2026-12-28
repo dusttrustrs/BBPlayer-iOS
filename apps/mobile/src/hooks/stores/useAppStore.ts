@@ -169,6 +169,8 @@ export const useAppStore = create<AppState>()(
 					enableSystemMediaControl: true,
 					clearQueueKeepPlaying: false,
 					enableQueueGrouping: true,
+					enableIntraGroupShuffle: false,
+					blockedPlaylistTracks: {},
 					playEntirePlaylistOnTrackTap: false,
 					likedPlaylistId: null,
 					rotatePlayerCover: false,
@@ -295,6 +297,13 @@ export const useAppStore = create<AppState>()(
 							updates.enableQueueGrouping,
 						).catch((e) => {
 							logger.warning('设置播放队列分组捆绑失败', { error: e })
+						})
+					}
+					if (updates.enableIntraGroupShuffle !== undefined) {
+						void Orpheus.setIntraGroupShuffleEnabled?.(
+							updates.enableIntraGroupShuffle,
+						).catch((e) => {
+							logger.warning('设置组内随机播放失败', { error: e })
 						})
 					}
 				},

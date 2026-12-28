@@ -3,6 +3,7 @@ import Foundation
 // 队列中所有有关 index 的操作都是以 backingQueue 为准的
 class OrpheusQueueManager {
     private static let queueGroupingKey = "orpheus.queue.groupBundleShuffleEnabled"
+    private static let intraGroupShuffleKey = "orpheus.queue.intraGroupShuffleEnabled"
     static weak var sharedActive: OrpheusQueueManager?
 
     static var isQueueGroupingEnabled: Bool {
@@ -17,11 +18,22 @@ class OrpheusQueueManager {
         }
     }
 
+    static var isIntraGroupShuffleEnabled: Bool {
+        get {
+            return UserDefaults.standard.bool(forKey: intraGroupShuffleKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: intraGroupShuffleKey)
+        }
+    }
+
     private let lock = NSRecursiveLock()
     private var backingQueue: [Track] = []
     private var shuffleIndices: [Int]?
     private var currentIndex: Int = -1 // This is ALWAYS the index in backingQueue
     private var pendingShuffleInit: Bool = false
+    private var intraGroupBagId: String?
+    private var intraGroupBag: [Int] = []
 
     init() {
         Self.sharedActive = self
@@ -54,6 +66,14 @@ class OrpheusQueueManager {
             Self.isQueueGroupingEnabled = enabled
         }
         notifyQueueChanged()
+    }
+
+    static func setIntraGroupShuffleEnabledGlobal(_ enabled: Bool) {
+        if let mgr = ensureActive() {
+            mgr.setIntraGroupShuffleEnabled(enabled)
+        } else {
+            Self.isIntraGroupShuffleEnabled = enabled
+        }
     }
 
     static func groupTracksGlobal(at indices: [Int], title: String?) -> String {
@@ -151,6 +171,7 @@ class OrpheusQueueManager {
         lock.lock()
         defer { lock.unlock() }
         backingQueue = tracks
+        resetIntraGroupBagLocked()
 
         if inputShuffleMode {
             let anchor: Int? = (startFromIndex >= 0 && startFromIndex < tracks.count) ? startFromIndex : nil
@@ -199,6 +220,58 @@ class OrpheusQueueManager {
             let anchor: Int? = (currentIndex >= 0 && currentIndex < backingQueue.count) ? currentIndex : nil
             shuffleIndices = buildShuffledIndices(anchorBackingIndex: anchor)
         }
+    }
+
+    func setIntraGroupShuffleEnabled(_ enabled: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        Self.isIntraGroupShuffleEnabled = enabled
+        resetIntraGroupBagLocked()
+    }
+
+    private func resetIntraGroupBagLocked() {
+        intraGroupBagId = nil
+        intraGroupBag.removeAll()
+    }
+
+    private func ensureIntraGroupBagLocked(groupId: String, anchorIndex: Int) -> [Int] {
+        var members: [Int] = []
+        for i in 0..<backingQueue.count {
+            if backingQueue[i].groupId == groupId {
+                members.append(i)
+            }
+        }
+        guard members.count >= 2 else {
+            resetIntraGroupBagLocked()
+            return []
+        }
+
+        if intraGroupBagId == groupId &&
+            intraGroupBag.count == members.count &&
+            Set(intraGroupBag) == Set(members) &&
+            intraGroupBag.contains(anchorIndex) {
+            return intraGroupBag
+        }
+
+        let others = members.filter { $0 != anchorIndex }.shuffled()
+        let bag = [anchorIndex] + others
+        intraGroupBagId = groupId
+        intraGroupBag = bag
+        return bag
+    }
+
+    private func peekIntraGroupIndexLocked(step: Int) -> Int? {
+        guard Self.isIntraGroupShuffleEnabled,
+              let gid = currentGroupIdIfGroupedLocked() else {
+            return nil
+        }
+        let bag = ensureIntraGroupBagLocked(groupId: gid, anchorIndex: currentIndex)
+        guard bag.count >= 2,
+              let pos = bag.firstIndex(of: currentIndex) else {
+            return nil
+        }
+        let nextPos = ((pos + step) % bag.count + bag.count) % bag.count
+        return bag[nextPos]
     }
 
     private func generateShuffleIndices() {
@@ -283,6 +356,7 @@ class OrpheusQueueManager {
 
         backingQueue = reordered.map { $0.track }
         cleanupOrphanCustomGroups()
+        resetIntraGroupBagLocked()
 
         if oldCurrentIndex >= 0 {
             currentIndex = reordered.firstIndex(where: { $0.orig == oldCurrentIndex }) ?? (backingQueue.isEmpty ? -1 : 0)
@@ -309,6 +383,7 @@ class OrpheusQueueManager {
             }
         }
         guard changed else { return false }
+        resetIntraGroupBagLocked()
 
         if shuffleIndices != nil && !backingQueue.isEmpty {
             let anchor: Int? = (currentIndex >= 0 && currentIndex < backingQueue.count) ? currentIndex : nil
@@ -335,6 +410,7 @@ class OrpheusQueueManager {
             changed = true
         }
         guard changed else { return false }
+        resetIntraGroupBagLocked()
 
         if shuffleIndices != nil && !backingQueue.isEmpty {
             let anchor: Int? = (currentIndex >= 0 && currentIndex < backingQueue.count) ? currentIndex : nil
@@ -384,6 +460,10 @@ class OrpheusQueueManager {
         defer { lock.unlock() }
         guard !backingQueue.isEmpty else { return nil }
 
+        if let intraNext = peekIntraGroupIndexLocked(step: 1) {
+            return intraNext
+        }
+
         let playbackIndex = getPlaybackIndex(for: currentIndex)
         var nextPlaybackIndex = playbackIndex + 1
 
@@ -402,6 +482,10 @@ class OrpheusQueueManager {
         lock.lock()
         defer { lock.unlock() }
         guard !backingQueue.isEmpty else { return nil }
+
+        if let intraPrev = peekIntraGroupIndexLocked(step: -1) {
+            return intraPrev
+        }
 
         let playbackIndex = getPlaybackIndex(for: currentIndex)
         var prevPlaybackIndex = playbackIndex - 1
@@ -488,7 +572,25 @@ class OrpheusQueueManager {
         lock.lock()
         defer { lock.unlock() }
         if backingIndex >= 0 && backingIndex < backingQueue.count {
+            let wrappedIntraCycle = Self.isIntraGroupShuffleEnabled &&
+                intraGroupBagId != nil &&
+                intraGroupBag.count > 2 &&
+                currentIndex == intraGroupBag.last &&
+                backingIndex == intraGroupBag.first
+
+            if wrappedIntraCycle {
+                intraGroupBag = [backingIndex] + intraGroupBag.dropFirst().shuffled()
+            }
+
             currentIndex = backingIndex
+
+            if Self.isIntraGroupShuffleEnabled, let gid = currentGroupIdIfGroupedLocked() {
+                if gid != intraGroupBagId {
+                    _ = ensureIntraGroupBagLocked(groupId: gid, anchorIndex: backingIndex)
+                }
+            } else {
+                resetIntraGroupBagLocked()
+            }
         }
     }
 
@@ -508,6 +610,7 @@ class OrpheusQueueManager {
             remainingRange,
             with: backingQueue[remainingRange].reversed()
         )
+        resetIntraGroupBagLocked()
         return true
     }
 
@@ -532,6 +635,7 @@ class OrpheusQueueManager {
 
         currentIndex = shiftedIndex(currentIndex)
         shuffleIndices = shuffleIndices?.map(shiftedIndex)
+        resetIntraGroupBagLocked()
         return true
     }
 
@@ -576,6 +680,7 @@ class OrpheusQueueManager {
         }
 
         cleanupOrphanCustomGroups()
+        resetIntraGroupBagLocked()
         return wasCurrent
     }
 
@@ -620,6 +725,7 @@ class OrpheusQueueManager {
 
         let startIndex = backingQueue.count
         backingQueue.append(contentsOf: uniqueNewTracks)
+        resetIntraGroupBagLocked()
 
         if pendingShuffleInit {
             generateShuffleIndices()
@@ -670,11 +776,13 @@ class OrpheusQueueManager {
         if backingQueue.isEmpty {
             backingQueue = [track]
             currentIndex = 0
+            resetIntraGroupBagLocked()
             return
         }
 
         let insertIndex = currentIndex + 1
         backingQueue.insert(track, at: insertIndex)
+        resetIntraGroupBagLocked()
 
         if var indices = shuffleIndices {
             for i in 0..<indices.count {
@@ -697,6 +805,7 @@ class OrpheusQueueManager {
         shuffleIndices = nil
         currentIndex = -1
         pendingShuffleInit = false
+        resetIntraGroupBagLocked()
     }
 
     // MARK: - Helpers

@@ -66,6 +66,10 @@ import {
 } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
+import {
+	checkSequentialBoundaryAndToast,
+	skipTrackWithBoundaryCheck,
+} from '@/lib/player/skipTrack'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
 import {
 	getTabSavedBackground,
@@ -292,6 +296,21 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 
 	const dragOffset = useSharedValue(0)
 	const hapticFired = useSharedValue(0)
+	const boundarySwipeDir = useSharedValue(0)
+
+	const handleSwipeSkipPrev = useCallback(() => {
+		triggerSwipeSnowShake()
+		void skipTrackWithBoundaryCheck('prev')
+	}, [triggerSwipeSnowShake])
+
+	const handleSwipeSkipNext = useCallback(() => {
+		triggerSwipeSnowShake()
+		void skipTrackWithBoundaryCheck('next')
+	}, [triggerSwipeSnowShake])
+
+	const handleBoundarySwipeToast = useCallback((dir: 'prev' | 'next') => {
+		void checkSequentialBoundaryAndToast(dir)
+	}, [])
 
 	const normalOpacity = useAnimatedStyle(() => ({
 		opacity: 1 - Math.min(Math.abs(dragOffset.value) / 40, 1),
@@ -319,12 +338,15 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		failOffsetY: [-20, 20],
 		onUpdate: (e) => {
 			'worklet'
-			if (
-				(e.translationX > 0 && !hasPrevSv.value) ||
-				(e.translationX < 0 && !hasNextSv.value)
-			) {
+			if (e.translationX > 0 && !hasPrevSv.value) {
+				boundarySwipeDir.set(e.translationX > SWIPE_THRESHOLD ? 1 : 0)
 				return
 			}
+			if (e.translationX < 0 && !hasNextSv.value) {
+				boundarySwipeDir.set(e.translationX < -SWIPE_THRESHOLD ? -1 : 0)
+				return
+			}
+			boundarySwipeDir.set(0)
 			dragOffset.set(e.translationX)
 			if (
 				e.translationX > SWIPE_THRESHOLD &&
@@ -351,14 +373,17 @@ const NowPlayingBarContent = memo(function NowPlayingBarContent({
 		onDeactivate: () => {
 			'worklet'
 			if (dragOffset.value > SWIPE_THRESHOLD && hasPrevSv.value) {
-				scheduleOnRN(triggerSwipeSnowShake)
-				scheduleOnRN(() => void Orpheus.skipToPrevious())
+				scheduleOnRN(handleSwipeSkipPrev)
 			} else if (dragOffset.value < -SWIPE_THRESHOLD && hasNextSv.value) {
-				scheduleOnRN(triggerSwipeSnowShake)
-				scheduleOnRN(() => void Orpheus.skipToNext())
+				scheduleOnRN(handleSwipeSkipNext)
+			} else if (boundarySwipeDir.value === 1 && !hasPrevSv.value) {
+				scheduleOnRN(handleBoundarySwipeToast, 'prev')
+			} else if (boundarySwipeDir.value === -1 && !hasNextSv.value) {
+				scheduleOnRN(handleBoundarySwipeToast, 'next')
 			}
 			dragOffset.set(withSpring(0, SPRING_SNAPPY))
 			hapticFired.set(0)
+			boundarySwipeDir.set(0)
 		},
 	})
 
