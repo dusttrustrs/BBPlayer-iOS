@@ -44,6 +44,8 @@ import { AppVolumeSlider } from '@/features/player/components/controls/AppVolume
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
+import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
+import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
@@ -55,6 +57,7 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
+import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import {
 	checkSequentialBoundaryAndToast,
 	skipTrackWithBoundaryCheck,
@@ -166,6 +169,9 @@ export function LandscapePlayer({
 	externalTrackSwitchSignal,
 	externalThumbUpBurstSignal,
 	onLongPressCover,
+	onDoublePressCover,
+	isVideoMode = false,
+	isVideoPaused = false,
 	coverAnchorRef,
 	coverHidden = false,
 	immersiveMode = false,
@@ -183,6 +189,9 @@ export function LandscapePlayer({
 	externalTrackSwitchSignal?: TrackSwitchRequest | null
 	externalThumbUpBurstSignal?: number
 	onLongPressCover?: () => void
+	onDoublePressCover?: () => void
+	isVideoMode?: boolean
+	isVideoPaused?: boolean
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	immersiveMode?: boolean
@@ -190,6 +199,8 @@ export function LandscapePlayer({
 	suppressEntranceAnimation?: boolean
 	suspendVisuals?: boolean
 }) {
+	const videoCtx = usePlayerVideoContext()
+	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const currentTrack = useCurrentTrack()
@@ -661,24 +672,47 @@ export function LandscapePlayer({
 						onLayout={handleLeftLayout}
 					>
 						<Animated.View style={[styles.leftInner, coverStyle]}>
-							<TrackInfo
-								part='cover'
-								coverMaxSize={coverSize}
-								spectrumVisibleHeight={availHeight}
-								onArtistPress={() => void 0}
-								onPressCover={() => {
-									void Haptics.performHaptics(
-										Haptics.AndroidHaptics.Context_Click,
-									)
-									jumpTo(index === 1 ? 'main' : 'lyrics')
-								}}
-								onLongPressCover={onLongPressCover}
-								coverAnchorRef={coverAnchorRef}
-								coverHidden={coverHidden}
-								coverRef={imageRef}
-								coverAnimatedStyle={outgoingCoverFadeStyle}
-								suspendVisuals={suspendVisuals}
-							/>
+							{isVideoMode ? (
+								<PlayerSyncedVideoCard
+									width={Math.max(180, availWidth)}
+									height={Math.max(
+										130,
+										Math.min(
+											Math.max(180, availWidth) / videoAspectRatio,
+											availHeight * 0.86,
+										),
+									)}
+									active={!suspendVisuals}
+									paused={isVideoPaused || suspendVisuals}
+									onRequestClose={() =>
+										usePlayerVideoStore.getState().closeVideo()
+									}
+									onRequestFullscreen={() =>
+										usePlayerVideoStore.getState().setFullscreen(true)
+									}
+									compact={!isTabletScreen}
+								/>
+							) : (
+								<TrackInfo
+									part='cover'
+									coverMaxSize={coverSize}
+									spectrumVisibleHeight={availHeight}
+									onArtistPress={() => void 0}
+									onPressCover={() => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										jumpTo(index === 1 ? 'main' : 'lyrics')
+									}}
+									onDoublePressCover={onDoublePressCover}
+									onLongPressCover={onLongPressCover}
+									coverAnchorRef={coverAnchorRef}
+									coverHidden={coverHidden}
+									coverRef={imageRef}
+									coverAnimatedStyle={outgoingCoverFadeStyle}
+									suspendVisuals={suspendVisuals}
+								/>
+							)}
 						</Animated.View>
 
 						{hasNext && (

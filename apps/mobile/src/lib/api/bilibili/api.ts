@@ -43,6 +43,7 @@ import {
 	type BilibiliFollowingGroup,
 	type BilibiliUserUploadedVideosResponse,
 	type BilibiliVideoDetails,
+	type BilibiliVideoStreamResponse,
 	type BilibiliHotSong,
 	type BilibiliHotSongsResponse,
 	type BilibiliMusicFeedItem,
@@ -447,6 +448,73 @@ export class BilibiliApi {
 
 		return wbiParams.andThen((encodedParams) => {
 			return bilibiliApiClient.get<BilibiliAudioStreamResponse>({
+				endpoint: '/x/player/wbi/playurl',
+				params: encodedParams,
+				headers: { 'User-Agent': BILIBILI_WEB_USER_AGENT },
+				signal,
+			})
+		})
+	}
+
+	/**
+	 * 获取完整视频流信息（DASH），保留主地址和备用地址供同步视频播放使用。
+	 */
+	getVideoStreamInfo({
+		bvid,
+		cid,
+		qn = 80,
+		signal,
+	}: {
+		bvid: string
+		cid: number
+		qn?: number
+		signal?: AbortSignal
+	}): ResultAsync<BilibiliVideoStreamResponse, BilibiliApiError> {
+		const wbiParams = getWbiEncodedParams({
+			bvid,
+			cid: String(cid),
+			qn: String(qn),
+			fnval: '4048',
+			fnver: '0',
+			fourk: '1',
+		})
+
+		return wbiParams.andThen((encodedParams) => {
+			return bilibiliApiClient.get<BilibiliVideoStreamResponse>({
+				endpoint: '/x/player/wbi/playurl',
+				params: encodedParams,
+				headers: { 'User-Agent': BILIBILI_WEB_USER_AGENT },
+				signal,
+			})
+		})
+	}
+
+	/**
+	 * 获取单段渐进式 MP4 视频流（fnval=1），作为 DASH 不可用时的兜底。
+	 */
+	getProgressiveMp4StreamInfo({
+		bvid,
+		cid,
+		qn = 64,
+		signal,
+	}: {
+		bvid: string
+		cid: number
+		qn?: number
+		signal?: AbortSignal
+	}): ResultAsync<BilibiliVideoStreamResponse, BilibiliApiError> {
+		const wbiParams = getWbiEncodedParams({
+			bvid,
+			cid: String(cid),
+			qn: String(qn),
+			fnval: '1',
+			fnver: '0',
+			platform: 'html5',
+			high_quality: '1',
+		})
+
+		return wbiParams.andThen((encodedParams) => {
+			return bilibiliApiClient.get<BilibiliVideoStreamResponse>({
 				endpoint: '/x/player/wbi/playurl',
 				params: encodedParams,
 				headers: { 'User-Agent': BILIBILI_WEB_USER_AGENT },

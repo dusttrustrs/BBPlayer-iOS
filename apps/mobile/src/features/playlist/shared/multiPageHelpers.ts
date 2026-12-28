@@ -318,9 +318,10 @@ export function buildLocalDisplayRows(
 	multiPageCountMap: Record<string, number>,
 	fetchedPartsByBvid: Record<string, BilibiliTrack[]>,
 	loadingBvids: Set<string>,
-	options: { collapseEnabled: boolean },
+	options: { collapseEnabled: boolean; disableMultiPageBadges?: boolean },
 ): LocalDisplayRow[] {
 	if (!options.collapseEnabled) {
+		const hideBadges = Boolean(options.disableMultiPageBadges)
 		return tracks.map((track, idx) => ({
 			kind: 'track',
 			key: `track-${track.id}-${idx}`,
@@ -328,13 +329,14 @@ export function buildLocalDisplayRows(
 			displayIndex: idx,
 			originalIndex: idx,
 			isMultiPageParent:
+				!hideBadges &&
 				track.source === 'bilibili' &&
 				(track.bilibiliMetadata.isMultiPage ||
 					(track.bilibiliMetadata.pageCount ??
 						multiPageCountMap[track.bilibiliMetadata.bvid] ??
 						0) > 1),
 			pageCount:
-				track.source === 'bilibili'
+				!hideBadges && track.source === 'bilibili'
 					? (track.bilibiliMetadata.pageCount ??
 						multiPageCountMap[track.bilibiliMetadata.bvid])
 					: undefined,

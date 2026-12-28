@@ -538,8 +538,9 @@ export function LocalTrackList({
 	const downloadStatus = downloadStatusProp ?? fetchedDownloadStatus
 
 	const resolvedPartsByBvid = fetchedPartsByBvid ?? EMPTY_PARTS_MAP
+	const isMultiPagePlaylist = playlist.type === 'multi_page'
 	const collapseEnabled =
-		!selection.active && !isSearching && playlist.type !== 'multi_page'
+		!selection.active && !isSearching && !isMultiPagePlaylist
 
 	const displayRows = useMemo(
 		() =>
@@ -549,7 +550,7 @@ export function LocalTrackList({
 				multiPageCountMap ?? EMPTY_COUNT_MAP,
 				resolvedPartsByBvid,
 				loadingBvids ?? EMPTY_SET,
-				{ collapseEnabled },
+				{ collapseEnabled, disableMultiPageBadges: isMultiPagePlaylist },
 			),
 		[
 			tracks,
@@ -558,6 +559,7 @@ export function LocalTrackList({
 			resolvedPartsByBvid,
 			loadingBvids,
 			collapseEnabled,
+			isMultiPagePlaylist,
 		],
 	)
 

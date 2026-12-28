@@ -59,3 +59,12 @@ export {
 	type NativeLyricsViewProps,
 	type PlayerKeyboardShortcutAction,
 } from './AppleLyricsView'
+
+export {
+	isNativeSyncedVideoSupported,
+	NativeSyncedVideoView,
+	type NativeSyncedVideoViewProps,
+	type SyncedVideoBufferingEvent,
+	type SyncedVideoErrorEvent,
+	type SyncedVideoReadyEvent,
+} from './SyncedVideoView'
