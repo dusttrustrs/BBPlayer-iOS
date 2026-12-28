@@ -6,14 +6,15 @@ import { LinearGradient } from 'expo-linear-gradient'
 import {
 	type ComponentProps,
 	type RefObject,
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from 'react'
 import type { ColorSchemeName } from 'react-native'
 import {
-	Pressable,
 	StyleSheet,
 	TouchableOpacity,
 	useColorScheme,
@@ -54,6 +55,7 @@ import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 export function TrackInfo({
 	onArtistPress,
 	onPressCover,
+	onDoublePressCover,
 	onLongPressCover,
 	coverAnchorRef,
 	coverHidden = false,
@@ -70,6 +72,7 @@ export function TrackInfo({
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
+	onDoublePressCover?: () => void
 	onLongPressCover?: () => void
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
@@ -228,6 +231,63 @@ export function TrackInfo({
 		setIsTitleExpanded(false)
 	}, [currentTrack?.uniqueKey])
 
+	const lastCoverTapAtRef = useRef(0)
+	const singleCoverTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
+	)
+	const longPressHandledRef = useRef(false)
+
+	useEffect(() => {
+		return () => {
+			if (singleCoverTapTimerRef.current) {
+				clearTimeout(singleCoverTapTimerRef.current)
+				singleCoverTapTimerRef.current = null
+			}
+		}
+	}, [])
+
+	const handleCoverPress = useCallback(() => {
+		if (longPressHandledRef.current) {
+			longPressHandledRef.current = false
+			return
+		}
+		if (!onDoublePressCover) {
+			onPressCover()
+			return
+		}
+		const now = Date.now()
+		if (now - lastCoverTapAtRef.current <= 260) {
+			lastCoverTapAtRef.current = 0
+			if (singleCoverTapTimerRef.current) {
+				clearTimeout(singleCoverTapTimerRef.current)
+				singleCoverTapTimerRef.current = null
+			}
+			onDoublePressCover()
+			return
+		}
+		lastCoverTapAtRef.current = now
+		if (singleCoverTapTimerRef.current) {
+			clearTimeout(singleCoverTapTimerRef.current)
+		}
+		singleCoverTapTimerRef.current = setTimeout(() => {
+			singleCoverTapTimerRef.current = null
+			onPressCover()
+		}, 240)
+	}, [onDoublePressCover, onPressCover])
+
+	const handleCoverLongPress = useMemo(() => {
+		if (!onLongPressCover) return undefined
+		return () => {
+			longPressHandledRef.current = true
+			if (singleCoverTapTimerRef.current) {
+				clearTimeout(singleCoverTapTimerRef.current)
+				singleCoverTapTimerRef.current = null
+			}
+			lastCoverTapAtRef.current = 0
+			onLongPressCover()
+		}
+	}, [onLongPressCover])
+
 	if (!currentTrack) return null
 
 	const shortSide = Math.min(screenWidth, screenHeight)
@@ -308,7 +368,7 @@ export function TrackInfo({
 			]}
 		>
 			{part !== 'info' && (
-				<Pressable
+				<View
 					style={[
 						styles.coverContainer,
 						{ height: portraitSlotHeight, overflow: 'visible' },
@@ -323,7 +383,6 @@ export function TrackInfo({
 								}
 							: null,
 					]}
-					onPress={onPressCover}
 				>
 					{hasCoverHalo && (
 						<View
@@ -387,11 +446,14 @@ export function TrackInfo({
 						>
 							<TouchableOpacity
 								activeOpacity={0.8}
-								onPress={onPressCover}
-								onLongPress={onLongPressCover}
+								onPress={handleCoverPress}
+								onLongPress={handleCoverLongPress}
 								delayLongPress={360}
 								accessibilityRole='button'
 								accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
+								accessibilityHint={
+									onDoublePressCover ? '双击切换同步视频播放' : undefined
+								}
 								style={{ width: coverSize, height: coverSize }}
 								testID='player-cover'
 							>
@@ -462,7 +524,7 @@ export function TrackInfo({
 							</TouchableOpacity>
 						</View>
 					</Animated.View>
-				</Pressable>
+				</View>
 			)}
 
 			{part !== 'cover' && (

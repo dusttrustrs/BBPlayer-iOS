@@ -596,7 +596,10 @@ function LocalPlaylistContent({
 				multiPageCountMap,
 				fetchedPartsByBvid,
 				loadingBvids,
-				{ collapseEnabled: !selectMode && !startSearch && !isMultiPage },
+				{
+					collapseEnabled: !selectMode && !startSearch && !isMultiPage,
+					disableMultiPageBadges: isMultiPage,
+				},
 			)
 			const targetRowIndex = rows.findIndex((row) => {
 				if (row.kind === 'track' || row.kind === 'multipage-part') {

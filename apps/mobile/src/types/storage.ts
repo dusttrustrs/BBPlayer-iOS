@@ -46,6 +46,7 @@ export interface AppStorageSchema {
 	toast_shown_thumb_up: boolean
 	bilibili_search_history: string
 	bilibili_multipage_meta_v1: string
+	player_video_preferred_quality: number
 }
 
 export type StorageKey = keyof AppStorageSchema

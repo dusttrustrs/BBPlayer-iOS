@@ -41,6 +41,8 @@ import {
 	PLAYER_CHRISTMAS_GOLD,
 	usePlayerChristmasThemeEnabled,
 } from '@/features/player/components/visuals/playerChristmasTheme'
+import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
+import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
@@ -55,6 +57,7 @@ import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
+import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import useActiveSkin from '@/hooks/theme/useActiveSkin'
 import { skipTrackWithBoundaryCheck } from '@/lib/player/skipTrack'
 import { analyticsService } from '@/lib/services/analyticsService'
@@ -73,6 +76,9 @@ export function SplitLyricsPlayer({
 	externalThumbUpBurstSignal,
 	externalOpenOffsetSignal,
 	onLongPressCover,
+	onDoublePressCover,
+	isVideoMode = false,
+	isVideoPaused = false,
 	coverAnchorRef,
 	coverHidden = false,
 	suppressEntranceAnimation = false,
@@ -87,6 +93,9 @@ export function SplitLyricsPlayer({
 	externalThumbUpBurstSignal?: number
 	externalOpenOffsetSignal?: number
 	onLongPressCover?: () => void
+	onDoublePressCover?: () => void
+	isVideoMode?: boolean
+	isVideoPaused?: boolean
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suppressEntranceAnimation?: boolean
@@ -95,6 +104,8 @@ export function SplitLyricsPlayer({
 	immersiveProgress?: SharedValue<number>
 	suspendVisuals?: boolean
 }) {
+	const videoCtx = usePlayerVideoContext()
+	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const { colors } = useTheme()
@@ -813,6 +824,15 @@ export function SplitLyricsPlayer({
 			? coverSize + (isIPadPortrait ? 38 : 28)
 			: coverSize
 
+		const portraitContentWidth = Math.max(200, width - contentPadH * 2)
+		const portraitVideoHeight = Math.max(
+			128,
+			Math.min(
+				portraitContentWidth / videoAspectRatio,
+				isIPadPortrait ? height * 0.3 : height * 0.25,
+			),
+		)
+
 		return (
 			<Show if={playbackContextStore$.ready}>
 				<View
@@ -855,7 +875,6 @@ export function SplitLyricsPlayer({
 								right: contentPadH,
 							},
 							isIPadPortrait && {
-								gap: 16,
 								paddingTop: 8,
 								paddingBottom: 14,
 							},
@@ -863,76 +882,105 @@ export function SplitLyricsPlayer({
 						]}
 					>
 						<View
-							style={{
-								width: coverSlotSize,
-								height: coverSlotSize,
-								alignItems: 'center',
-								justifyContent: 'center',
-							}}
+							style={[
+								styles.phonePortraitHeaderRow,
+								isIPadPortrait && { gap: 16 },
+							]}
 						>
-							<TrackInfo
-								part='cover'
-								forceCircle
-								spectrumMaxBarHeight={isIPadPortrait ? 14 : 10}
-								coverMaxSize={coverSize}
-								onArtistPress={() => void 0}
-								onPressCover={() => void 0}
-								onLongPressCover={onLongPressCover}
-								coverAnchorRef={coverAnchorRef}
-								coverHidden={coverHidden}
-								coverRef={imageRef}
-								coverAnimatedStyle={coverSwipeStyle}
-								suspendVisuals={suspendVisuals}
-							/>
-						</View>
-						<View style={styles.phonePortraitInfoCol}>
-							<TouchableRipple
-								onPress={() => setIsTitleExpanded((prev) => !prev)}
+							<View
+								style={{
+									width: coverSlotSize,
+									height: coverSlotSize,
+									alignItems: 'center',
+									justifyContent: 'center',
+								}}
 							>
-								<Text
-									variant={isIPadPortrait ? 'titleLarge' : 'titleMedium'}
-									style={[
-										styles.trackTitle,
-										isLargeIPadPortrait && { fontSize: 24, lineHeight: 30 },
-										isIPadPortrait &&
-											!isLargeIPadPortrait && { fontSize: 21, lineHeight: 27 },
-									]}
-									numberOfLines={isTitleExpanded ? 2 : 1}
-									ellipsizeMode='tail'
-								>
-									{currentTrack.title}
-								</Text>
-							</TouchableRipple>
-							{currentTrack.artist?.name && (
+								<TrackInfo
+									part='cover'
+									forceCircle
+									spectrumMaxBarHeight={isIPadPortrait ? 14 : 10}
+									coverMaxSize={coverSize}
+									onArtistPress={() => void 0}
+									onPressCover={() => void 0}
+									onDoublePressCover={onDoublePressCover}
+									onLongPressCover={onLongPressCover}
+									coverAnchorRef={coverAnchorRef}
+									coverHidden={coverHidden}
+									coverRef={imageRef}
+									coverAnimatedStyle={coverSwipeStyle}
+									suspendVisuals={suspendVisuals}
+								/>
+							</View>
+							<View style={styles.phonePortraitInfoCol}>
 								<TouchableRipple
-									onPress={() =>
-										currentTrack.artist?.remoteId
-											? router.navigate({
-													pathname: '/playlist/remote/uploader/[mid]',
-													params: { mid: currentTrack.artist.remoteId },
-												})
-											: void 0
-									}
+									onPress={() => setIsTitleExpanded((prev) => !prev)}
 								>
 									<Text
-										variant={isIPadPortrait ? 'bodyMedium' : 'bodySmall'}
+										variant={isIPadPortrait ? 'titleLarge' : 'titleMedium'}
 										style={[
-											{ color: colors.onSurfaceVariant },
-											isLargeIPadPortrait && { fontSize: 16, lineHeight: 22 },
+											styles.trackTitle,
+											isLargeIPadPortrait && { fontSize: 24, lineHeight: 30 },
+											isIPadPortrait &&
+												!isLargeIPadPortrait && {
+													fontSize: 21,
+													lineHeight: 27,
+												},
 										]}
-										numberOfLines={1}
+										numberOfLines={isTitleExpanded ? 2 : 1}
+										ellipsizeMode='tail'
 									>
-										{currentTrack.artist.name}
+										{currentTrack.title}
 									</Text>
 								</TouchableRipple>
-							)}
+								{currentTrack.artist?.name && (
+									<TouchableRipple
+										onPress={() =>
+											currentTrack.artist?.remoteId
+												? router.navigate({
+														pathname: '/playlist/remote/uploader/[mid]',
+														params: { mid: currentTrack.artist.remoteId },
+													})
+												: void 0
+										}
+									>
+										<Text
+											variant={isIPadPortrait ? 'bodyMedium' : 'bodySmall'}
+											style={[
+												{ color: colors.onSurfaceVariant },
+												isLargeIPadPortrait && { fontSize: 16, lineHeight: 22 },
+											]}
+											numberOfLines={1}
+										>
+											{currentTrack.artist.name}
+										</Text>
+									</TouchableRipple>
+								)}
+							</View>
+							{isIPadPortrait
+								? renderActionButtons(
+										isLargeIPadPortrait ? 46 : 42,
+										isLargeIPadPortrait ? 23 : 21,
+									)
+								: renderActionButtons(36, 19)}
 						</View>
-						{isIPadPortrait
-							? renderActionButtons(
-									isLargeIPadPortrait ? 46 : 42,
-									isLargeIPadPortrait ? 23 : 21,
-								)
-							: renderActionButtons(36, 19)}
+						{isVideoMode && (
+							<View style={styles.phonePortraitVideoWrap}>
+								<PlayerSyncedVideoCard
+									width={portraitContentWidth}
+									height={portraitVideoHeight}
+									borderRadius={isIPadPortrait ? 18 : 14}
+									active={isFocused && !suspendVisuals}
+									paused={isVideoPaused || suspendVisuals || !isFocused}
+									onRequestClose={() =>
+										usePlayerVideoStore.getState().closeVideo()
+									}
+									onRequestFullscreen={() =>
+										usePlayerVideoStore.getState().setFullscreen(true)
+									}
+									compact={!isIPadPortrait}
+								/>
+							</View>
+						)}
 					</Animated.View>
 
 					<Animated.View
@@ -1031,95 +1079,119 @@ export function SplitLyricsPlayer({
 							leftAnimStyle,
 						]}
 					>
-						<Animated.View
-							onLayout={(e) => {
-								const h = e.nativeEvent.layout.height
-								if (h > 0) phoneLandscapeTopHeightSV.set(h)
-							}}
-							style={[
-								styles.phoneLandscapeTopRow,
-								phoneLandscapeTopRowImmersiveStyle,
-							]}
-						>
+						{isVideoMode ? (
+							<PlayerSyncedVideoCard
+								width={leftColumnWidth}
+								height={Math.max(
+									116,
+									Math.min(
+										leftColumnWidth / videoAspectRatio,
+										availHeight - (availHeight < 310 ? 118 : 154),
+									),
+								)}
+								borderRadius={14}
+								active={isFocused && !suspendVisuals}
+								paused={isVideoPaused || suspendVisuals || !isFocused}
+								onRequestClose={() =>
+									usePlayerVideoStore.getState().closeVideo()
+								}
+								onRequestFullscreen={() =>
+									usePlayerVideoStore.getState().setFullscreen(true)
+								}
+								compact
+							/>
+						) : (
 							<Animated.View
+								onLayout={(e) => {
+									const h = e.nativeEvent.layout.height
+									if (h > 0) phoneLandscapeTopHeightSV.set(h)
+								}}
 								style={[
-									{
-										width: coverSlotSize,
-										height: coverSlotSize,
-										alignItems: 'center',
-										justifyContent: 'center',
-									},
-									phoneLandscapeCoverScaleStyle,
+									styles.phoneLandscapeTopRow,
+									phoneLandscapeTopRowImmersiveStyle,
 								]}
 							>
-								<TrackInfo
-									part='cover'
-									forceCircle
-									spectrumMaxBarHeight={10}
-									coverMaxSize={coverSize}
-									onArtistPress={() => void 0}
-									onPressCover={() => void 0}
-									onLongPressCover={onLongPressCover}
-									coverAnchorRef={coverAnchorRef}
-									coverHidden={coverHidden}
-									coverRef={imageRef}
-									coverAnimatedStyle={coverSwipeStyle}
-									suspendVisuals={suspendVisuals}
-								/>
-							</Animated.View>
-							<View style={styles.phoneLandscapeMetaCol}>
 								<Animated.View
 									style={[
-										styles.phoneLandscapeTextCol,
-										phoneLandscapeTextShiftStyle,
+										{
+											width: coverSlotSize,
+											height: coverSlotSize,
+											alignItems: 'center',
+											justifyContent: 'center',
+										},
+										phoneLandscapeCoverScaleStyle,
 									]}
 								>
-									<TouchableRipple
-										onPress={() => setIsTitleExpanded((prev) => !prev)}
+									<TrackInfo
+										part='cover'
+										forceCircle
+										spectrumMaxBarHeight={10}
+										coverMaxSize={coverSize}
+										onArtistPress={() => void 0}
+										onPressCover={() => void 0}
+										onDoublePressCover={onDoublePressCover}
+										onLongPressCover={onLongPressCover}
+										coverAnchorRef={coverAnchorRef}
+										coverHidden={coverHidden}
+										coverRef={imageRef}
+										coverAnimatedStyle={coverSwipeStyle}
+										suspendVisuals={suspendVisuals}
+									/>
+								</Animated.View>
+								<View style={styles.phoneLandscapeMetaCol}>
+									<Animated.View
+										style={[
+											styles.phoneLandscapeTextCol,
+											phoneLandscapeTextShiftStyle,
+										]}
 									>
-										<Text
-											variant='titleLarge'
-											style={[
-												styles.trackTitle,
-												styles.phoneLandscapeTitleText,
-											]}
-											numberOfLines={isTitleExpanded ? 2 : 1}
-											ellipsizeMode='tail'
-										>
-											{currentTrack.title}
-										</Text>
-									</TouchableRipple>
-									{currentTrack.artist?.name && (
 										<TouchableRipple
-											onPress={() =>
-												currentTrack.artist?.remoteId
-													? router.navigate({
-															pathname: '/playlist/remote/uploader/[mid]',
-															params: { mid: currentTrack.artist.remoteId },
-														})
-													: void 0
-											}
+											onPress={() => setIsTitleExpanded((prev) => !prev)}
 										>
 											<Text
-												variant='bodyMedium'
-												style={{ color: colors.onSurfaceVariant }}
-												numberOfLines={1}
+												variant='titleLarge'
+												style={[
+													styles.trackTitle,
+													styles.phoneLandscapeTitleText,
+												]}
+												numberOfLines={isTitleExpanded ? 2 : 1}
+												ellipsizeMode='tail'
 											>
-												{currentTrack.artist.name}
+												{currentTrack.title}
 											</Text>
 										</TouchableRipple>
-									)}
-								</Animated.View>
-								{isBilibiliVideo && (
-									<Animated.View
-										pointerEvents={immersiveMode ? 'none' : 'auto'}
-										style={phoneLandscapeActionFadeStyle}
-									>
-										{renderActionButtons(38, 20)}
+										{currentTrack.artist?.name && (
+											<TouchableRipple
+												onPress={() =>
+													currentTrack.artist?.remoteId
+														? router.navigate({
+																pathname: '/playlist/remote/uploader/[mid]',
+																params: { mid: currentTrack.artist.remoteId },
+															})
+														: void 0
+												}
+											>
+												<Text
+													variant='bodyMedium'
+													style={{ color: colors.onSurfaceVariant }}
+													numberOfLines={1}
+												>
+													{currentTrack.artist.name}
+												</Text>
+											</TouchableRipple>
+										)}
 									</Animated.View>
-								)}
-							</View>
-						</Animated.View>
+									{isBilibiliVideo && (
+										<Animated.View
+											pointerEvents={immersiveMode ? 'none' : 'auto'}
+											style={phoneLandscapeActionFadeStyle}
+										>
+											{renderActionButtons(38, 20)}
+										</Animated.View>
+									)}
+								</View>
+							</Animated.View>
+						)}
 
 						<Animated.View
 							pointerEvents={immersiveMode ? 'none' : 'auto'}
@@ -1136,9 +1208,11 @@ export function SplitLyricsPlayer({
 								mainControlsGap: 18,
 								compactSize: false,
 							})}
-							<View style={styles.phoneVolumeSection}>
-								<AppVolumeSlider />
-							</View>
+							{(!isVideoMode || availHeight >= 310) && (
+								<View style={styles.phoneVolumeSection}>
+									<AppVolumeSlider />
+								</View>
+							)}
 						</Animated.View>
 					</Animated.View>
 
@@ -1555,12 +1629,20 @@ const styles = StyleSheet.create({
 	},
 	phonePortraitHeader: {
 		position: 'absolute',
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 12,
+		flexDirection: 'column',
+		alignItems: 'stretch',
 		paddingTop: 4,
 		paddingBottom: 10,
 		zIndex: 10,
+	},
+	phonePortraitHeaderRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 12,
+	},
+	phonePortraitVideoWrap: {
+		marginTop: 10,
+		width: '100%',
 	},
 	phonePortraitInfoCol: {
 		flex: 1,

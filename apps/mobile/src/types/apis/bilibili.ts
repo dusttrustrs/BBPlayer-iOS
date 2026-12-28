@@ -57,6 +57,42 @@ interface BilibiliAudioStreamResponse {
 		| undefined
 }
 
+interface BilibiliVideoDashItem {
+	id: number
+	baseUrl?: string
+	base_url?: string
+	backupUrl?: string[] | null
+	backup_url?: string[] | null
+	bandwidth?: number
+	mimeType?: string
+	mime_type?: string
+	codecs?: string
+	width?: number
+	height?: number
+	frameRate?: string
+	frame_rate?: string
+	codecid?: number
+}
+
+interface BilibiliVideoStreamResponse extends BilibiliAudioStreamResponse {
+	quality?: number
+	accept_quality?: number[]
+	accept_description?: string[]
+	dash?: {
+		duration?: number
+		video?: BilibiliVideoDashItem[] | null
+		audio: BilibiliAudioStreamItem[] | null
+		dolby?: {
+			type: number
+			audio: BilibiliAudioStreamItem[] | null
+		} | null
+		flac?: {
+			display: boolean
+			audio: BilibiliAudioStreamItem | null
+		} | null
+	}
+}
+
 /**
  * 历史记录获得的视频信息
  */
@@ -725,7 +761,9 @@ export type {
 	BilibiliToViewVideoList,
 	BilibiliUserInfo,
 	BilibiliUserUploadedVideosResponse,
+	BilibiliVideoDashItem,
 	BilibiliVideoDetails,
+	BilibiliVideoStreamResponse,
 	BilibiliWebPlayerInfo,
 }
 

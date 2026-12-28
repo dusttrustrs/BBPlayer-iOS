@@ -39,6 +39,8 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
+import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
+import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
@@ -47,6 +49,7 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
+import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import {
 	checkSequentialBoundaryAndToast,
 	skipTrackWithBoundaryCheck,
@@ -67,6 +70,9 @@ interface PlayerMainTabProps {
 	externalTrackSwitchSignal?: TrackSwitchRequest | null
 	externalThumbUpBurstSignal?: number
 	onLongPressCover?: () => void
+	onDoublePressCover?: () => void
+	isVideoMode?: boolean
+	isVideoPaused?: boolean
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suspendVisuals?: boolean
@@ -134,10 +140,15 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	externalTrackSwitchSignal,
 	externalThumbUpBurstSignal,
 	onLongPressCover,
+	onDoublePressCover,
+	isVideoMode = false,
+	isVideoPaused = false,
 	coverAnchorRef,
 	coverHidden = false,
 	suspendVisuals = false,
 }: PlayerMainTabProps) {
+	const videoCtx = usePlayerVideoContext()
+	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const { colors } = useTheme()
@@ -606,28 +617,49 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		const padH = Math.max(insets.left, insets.right, 24)
 		const availHeight = height - 56 - 24
 		const coverSize = Math.min(width * 0.42, availHeight)
+		const videoWidth = Math.max(200, width * 0.42 - padH * 0.5)
+		const videoHeight = Math.max(
+			140,
+			Math.min(videoWidth / videoAspectRatio, availHeight * 0.86),
+		)
 		return (
 			<Show if={playbackContextStore$.ready}>
 				<View style={[styles.landscapeRow, { paddingHorizontal: padH }]}>
 					<GestureDetector gesture={panGesture}>
 						<Animated.View style={[styles.landscapeLeft, coverStyle]}>
-							<TrackInfo
-								part='cover'
-								coverMaxSize={coverSize}
-								spectrumVisibleHeight={availHeight}
-								onArtistPress={() => void 0}
-								onPressCover={() => {
-									void Haptics.performHaptics(
-										Haptics.AndroidHaptics.Context_Click,
-									)
-									jumpTo('lyrics')
-								}}
-								onLongPressCover={onLongPressCover}
-								coverAnchorRef={coverAnchorRef}
-								coverHidden={coverHidden}
-								coverRef={imageRef}
-								suspendVisuals={suspendVisuals}
-							/>
+							{isVideoMode ? (
+								<PlayerSyncedVideoCard
+									width={videoWidth}
+									height={videoHeight}
+									active={!suspendVisuals}
+									paused={isVideoPaused || suspendVisuals}
+									onRequestClose={() =>
+										usePlayerVideoStore.getState().closeVideo()
+									}
+									onRequestFullscreen={() =>
+										usePlayerVideoStore.getState().setFullscreen(true)
+									}
+								/>
+							) : (
+								<TrackInfo
+									part='cover'
+									coverMaxSize={coverSize}
+									spectrumVisibleHeight={availHeight}
+									onArtistPress={() => void 0}
+									onPressCover={() => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										jumpTo('lyrics')
+									}}
+									onDoublePressCover={onDoublePressCover}
+									onLongPressCover={onLongPressCover}
+									coverAnchorRef={coverAnchorRef}
+									coverHidden={coverHidden}
+									coverRef={imageRef}
+									suspendVisuals={suspendVisuals}
+								/>
+							)}
 						</Animated.View>
 					</GestureDetector>
 
@@ -675,6 +707,17 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		)
 	}
 
+	const portraitVideoWidth = isTabletPortrait
+		? tabletStageMaxWidth
+		: Math.min(width - 36, 460)
+	const portraitVideoHeight = Math.max(
+		180,
+		Math.min(
+			portraitVideoWidth / videoAspectRatio,
+			Math.max(220, height - 430),
+		),
+	)
+
 	// 竖屏布局：仿抖音垂直滑屏切歌 + 底部上滑开启卡片式评论区
 	return (
 		<Show if={playbackContextStore$.ready}>
@@ -696,29 +739,64 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								isLargeTabletPortrait && styles.trackInfoWrapperLargeTablet,
 							]}
 						>
-							<TrackInfo
-								onArtistPress={() =>
-									currentTrack.artist?.remoteId
-										? router.navigate({
-												pathname: '/playlist/remote/uploader/[mid]',
-												params: { mid: currentTrack.artist?.remoteId },
-											})
-										: void 0
-								}
-								onPressCover={() => {
-									void Haptics.performHaptics(
-										Haptics.AndroidHaptics.Context_Click,
-									)
-									jumpTo('lyrics')
-								}}
-								onLongPressCover={onLongPressCover}
-								coverAnchorRef={coverAnchorRef}
-								coverHidden={coverHidden}
-								coverRef={imageRef}
-								coverAnimatedStyle={outgoingCoverFadeStyle}
-								externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-								suspendVisuals={suspendVisuals}
-							/>
+							{isVideoMode ? (
+								<View style={styles.portraitVideoContainer}>
+									<PlayerSyncedVideoCard
+										width={portraitVideoWidth}
+										height={portraitVideoHeight}
+										active={!suspendVisuals}
+										paused={isVideoPaused || suspendVisuals}
+										onRequestClose={() =>
+											usePlayerVideoStore.getState().closeVideo()
+										}
+										onRequestFullscreen={() =>
+											usePlayerVideoStore.getState().setFullscreen(true)
+										}
+										style={styles.portraitVideoCard}
+									/>
+									<View style={styles.portraitVideoInfoWrap}>
+										<TrackInfo
+											part='info'
+											onArtistPress={() =>
+												currentTrack.artist?.remoteId
+													? router.navigate({
+															pathname: '/playlist/remote/uploader/[mid]',
+															params: { mid: currentTrack.artist?.remoteId },
+														})
+													: void 0
+											}
+											onPressCover={() => void 0}
+											coverRef={imageRef}
+											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+										/>
+									</View>
+								</View>
+							) : (
+								<TrackInfo
+									onArtistPress={() =>
+										currentTrack.artist?.remoteId
+											? router.navigate({
+													pathname: '/playlist/remote/uploader/[mid]',
+													params: { mid: currentTrack.artist?.remoteId },
+												})
+											: void 0
+									}
+									onPressCover={() => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										jumpTo('lyrics')
+									}}
+									onDoublePressCover={onDoublePressCover}
+									onLongPressCover={onLongPressCover}
+									coverAnchorRef={coverAnchorRef}
+									coverHidden={coverHidden}
+									coverRef={imageRef}
+									coverAnimatedStyle={outgoingCoverFadeStyle}
+									externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+									suspendVisuals={suspendVisuals}
+								/>
+							)}
 						</View>
 					</GestureDetector>
 
@@ -846,6 +924,18 @@ const styles = StyleSheet.create({
 	trackInfoWrapperLargeTablet: {
 		flex: 0,
 		marginBottom: 28,
+	},
+	portraitVideoContainer: {
+		alignItems: 'center',
+		justifyContent: 'center',
+		width: '100%',
+		gap: 20,
+	},
+	portraitVideoCard: {
+		alignSelf: 'center',
+	},
+	portraitVideoInfoWrap: {
+		width: '100%',
 	},
 	previewContainer: {
 		position: 'absolute',

@@ -68,3 +68,12 @@ export {
 	type LiquidGlassStyle,
 	type NativeLiquidGlassViewProps,
 } from './LiquidGlassView'
+
+export {
+	isNativeSyncedVideoSupported,
+	NativeSyncedVideoView,
+	type NativeSyncedVideoViewProps,
+	type SyncedVideoBufferingEvent,
+	type SyncedVideoErrorEvent,
+	type SyncedVideoReadyEvent,
+} from './SyncedVideoView'
