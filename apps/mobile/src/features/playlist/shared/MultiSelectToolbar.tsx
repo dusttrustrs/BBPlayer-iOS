@@ -82,6 +82,7 @@ const ToolbarActionButton = memo(function ToolbarActionButton({
 	index,
 	handler,
 	isCustomizing,
+	useInstantDrag,
 	isDraggedFromToolbar,
 	shiftX,
 	btnWidth,
@@ -96,6 +97,7 @@ const ToolbarActionButton = memo(function ToolbarActionButton({
 	index: number
 	handler: MultiSelectActionHandler
 	isCustomizing: boolean
+	useInstantDrag: boolean
 	isDraggedFromToolbar: boolean
 	shiftX: number
 	btnWidth: number
@@ -148,8 +150,9 @@ const ToolbarActionButton = memo(function ToolbarActionButton({
 	const panConfig = useMemo(
 		() => ({
 			enabled: true,
-			activateAfterLongPress: isCustomizing ? 0 : 260,
-			minDistance: isCustomizing ? 4 : 0,
+			...(useInstantDrag
+				? { minDistance: 4 }
+				: { activateAfterLongPress: 260 }),
 			runOnJS: true,
 			onActivate: (e: { absoluteX: number; absoluteY: number }) => {
 				callbacksRef.current.didDrag = true
@@ -172,7 +175,7 @@ const ToolbarActionButton = memo(function ToolbarActionButton({
 				callbacksRef.current.onEndDrag()
 			},
 		}),
-		[isCustomizing],
+		[useInstantDrag],
 	)
 	const panGesture = usePanGesture(panConfig)
 
@@ -441,6 +444,7 @@ export const MultiSelectToolbar = memo(function MultiSelectToolbar({
 	const step = btnWidth + btnGap
 
 	const [isCustomizing, setIsCustomizing] = useState(false)
+	const [isEditGestureReady, setIsEditGestureReady] = useState(false)
 	const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null)
 	const [toolbarRect, setToolbarRect] = useState<Rect>({
 		x: 0,
@@ -507,6 +511,7 @@ export const MultiSelectToolbar = memo(function MultiSelectToolbar({
 
 	const closeTray = useCallback(() => {
 		setIsCustomizing(false)
+		setIsEditGestureReady(false)
 		setActiveDrag(null)
 		ghostVisible.set(0)
 	}, [ghostVisible])
@@ -602,6 +607,7 @@ export const MultiSelectToolbar = memo(function MultiSelectToolbar({
 		ghostVisible.set(0)
 		ghostScale.set(1)
 		setActiveDrag(null)
+		setIsEditGestureReady(true)
 		if (!curDrag || curDrag.source !== 'toolbar') return
 		if (curDrag.overRemoveZone) {
 			if (curVisible.length <= 1) {
@@ -780,12 +786,14 @@ export const MultiSelectToolbar = memo(function MultiSelectToolbar({
 						onPress={() => {
 							void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
 							setIsCustomizing(true)
+							setIsEditGestureReady(true)
 							measureToolbar()
 							measureOverlay()
 						}}
 						onLongPress={() => {
 							void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
 							setIsCustomizing(true)
+							setIsEditGestureReady(true)
 							measureToolbar()
 							measureOverlay()
 						}}
@@ -810,6 +818,7 @@ export const MultiSelectToolbar = memo(function MultiSelectToolbar({
 								index={idx}
 								handler={handler}
 								isCustomizing={isCustomizing}
+								useInstantDrag={isEditGestureReady}
 								isDraggedFromToolbar={
 									activeDrag?.source === 'toolbar' &&
 									activeDrag.actionId === actionId
