@@ -46,6 +46,7 @@ import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import { usePlayerSwipeDismissGesture } from '@/features/player/hooks/PlayerDismissContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
@@ -543,21 +544,11 @@ export function LandscapePlayer({
 		usePlayerCommentsStore.getState().open()
 	}, [])
 
-	const bottomCommentsGesture = useMemo(() => {
-		return Gesture.Pan()
-			.enabled(enableSwipeToOpenComments && !isScrubbing)
-			.activeOffsetY([-15, 15])
-			.failOffsetX([-25, 25])
-			.onEnd((e) => {
-				'worklet'
-				if (
-					e.translationY < -30 ||
-					(e.translationY < -15 && e.velocityY < -350)
-				) {
-					scheduleOnRN(handleOpenCommentsCard)
-				}
-			})
-	}, [enableSwipeToOpenComments, isScrubbing, handleOpenCommentsCard])
+	const bottomControlsGesture = usePlayerSwipeDismissGesture({
+		enabled: !isScrubbing,
+		enableSwipeUpComments: enableSwipeToOpenComments,
+		onOpenComments: handleOpenCommentsCard,
+	})
 
 	// 进入横屏平滑动画
 	const p = useSharedValue(suppressEntranceAnimation ? 1 : 0)
@@ -874,7 +865,7 @@ export function LandscapePlayer({
 												</View>
 											</GestureDetector>
 
-											<GestureDetector gesture={bottomCommentsGesture}>
+											<GestureDetector gesture={bottomControlsGesture}>
 												<View>
 													<View
 														style={[
