@@ -216,6 +216,29 @@ function DownloadedItem({
 	const didDragRef = useRef(false)
 	const didBatchDragRef = useRef(false)
 	const lastBatchDragEndAtRef = useRef(0)
+	const hasBatchSelect = Boolean(onBatchSelectStart)
+	const batchHandlersRef = useRef({
+		index,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
+	})
+
+	useEffect(() => {
+		batchHandlersRef.current = {
+			index,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		}
+	}, [index, onBatchSelectStart, onBatchSelectUpdate, onBatchSelectEnd])
+
+	useEffect(() => {
+		if (!selectMode) {
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = 0
+		}
+	}, [selectMode])
 
 	const translateX = useSharedValue(0)
 	const hasTriggeredThreshold = useSharedValue(false)
@@ -343,63 +366,29 @@ function DownloadedItem({
 
 	const rowDragPan = usePanGesture(rowDragPanConfig)
 
-	const checkboxBatchPanConfig = useMemo(
-		() => ({
-			enabled: selectMode && Boolean(onBatchSelectStart),
-			activeOffsetY: [-8, 8] as [number, number],
-			failOffsetX: [-24, 24] as [number, number],
-			runOnJS: true,
-			onActivate: (e: { absoluteY: number }) => {
-				didBatchDragRef.current = true
-				onBatchSelectStart?.(index, e.absoluteY)
-			},
-			onUpdate: (e: { absoluteY: number }) => {
-				if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
-			},
-			onFinalize: () => {
-				if (!didBatchDragRef.current) return
-				didBatchDragRef.current = false
-				lastBatchDragEndAtRef.current = Date.now()
-				onBatchSelectEnd?.()
-			},
-		}),
-		[
-			selectMode,
-			index,
-			onBatchSelectStart,
-			onBatchSelectUpdate,
-			onBatchSelectEnd,
-		],
-	)
-	const checkboxBatchPan = usePanGesture(checkboxBatchPanConfig)
-
 	const rowBatchPanConfig = useMemo(
 		() => ({
-			enabled: selectMode && isSelected && Boolean(onBatchSelectStart),
-			activateAfterLongPress: 220,
+			enabled: selectMode && hasBatchSelect,
+			activateAfterLongPress: 250,
 			runOnJS: true,
 			onActivate: (e: { absoluteY: number }) => {
 				didBatchDragRef.current = true
-				onBatchSelectStart?.(index, e.absoluteY, { mode: 'select' })
+				const handlers = batchHandlersRef.current
+				handlers.onBatchSelectStart?.(handlers.index, e.absoluteY)
 			},
 			onUpdate: (e: { absoluteY: number }) => {
-				if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
+				if (didBatchDragRef.current) {
+					batchHandlersRef.current.onBatchSelectUpdate?.(e.absoluteY)
+				}
 			},
 			onFinalize: () => {
 				if (!didBatchDragRef.current) return
 				didBatchDragRef.current = false
 				lastBatchDragEndAtRef.current = Date.now()
-				onBatchSelectEnd?.()
+				batchHandlersRef.current.onBatchSelectEnd?.()
 			},
 		}),
-		[
-			selectMode,
-			isSelected,
-			index,
-			onBatchSelectStart,
-			onBatchSelectUpdate,
-			onBatchSelectEnd,
-		],
+		[selectMode, hasBatchSelect],
 	)
 	const rowBatchPan = usePanGesture(rowBatchPanConfig)
 
@@ -566,7 +555,7 @@ function DownloadedItem({
 										if (
 											didDragRef.current ||
 											didBatchDragRef.current ||
-											Date.now() - lastBatchDragEndAtRef.current < 160
+											Date.now() - lastBatchDragEndAtRef.current < 120
 										) {
 											return
 										}
@@ -577,30 +566,28 @@ function DownloadedItem({
 										onItemPress(item)
 									}}
 								>
-									<GestureDetector gesture={checkboxBatchPan}>
-										<View
-											style={[
-												styles.indexContainer,
-												selectMode && styles.indexContainerSelectMode,
-											]}
-										>
-											{selectMode && (
-												<View style={styles.checkboxContainer}>
-													<UniversalCheckbox
-														status={isSelected ? 'checked' : 'unchecked'}
-													/>
-												</View>
-											)}
-											<View style={{ opacity: selectMode ? 0 : 1 }}>
-												<Text
-													variant='bodyMedium'
-													style={{ color: theme.colors.onSurfaceVariant }}
-												>
-													{index + 1}
-												</Text>
+									<View
+										style={[
+											styles.indexContainer,
+											selectMode && styles.indexContainerSelectMode,
+										]}
+									>
+										{selectMode && (
+											<View style={styles.checkboxContainer}>
+												<UniversalCheckbox
+													status={isSelected ? 'checked' : 'unchecked'}
+												/>
 											</View>
+										)}
+										<View style={{ opacity: selectMode ? 0 : 1 }}>
+											<Text
+												variant='bodyMedium'
+												style={{ color: theme.colors.onSurfaceVariant }}
+											>
+												{index + 1}
+											</Text>
 										</View>
-									</GestureDetector>
+									</View>
 
 									<CoverWithPlaceHolder
 										id={item.id}

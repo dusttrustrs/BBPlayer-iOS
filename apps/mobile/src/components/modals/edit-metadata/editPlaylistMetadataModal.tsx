@@ -1,4 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system'
 import { useCallback, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -9,6 +8,7 @@ import IconButton from '@/components/common/IconButton'
 import { useEditPlaylistMetadata } from '@/hooks/mutations/db/playlist'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { bilibiliFacade } from '@/lib/facades/bilibili'
+import { pickImageFromAlbum } from '@/lib/theme/customBackground'
 import type { Playlist } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
 import log from '@/utils/log'
@@ -73,25 +73,28 @@ export default function EditPlaylistMetadataModal({
 	}, [close, coverUrl, description, editPlaylistMetadata, playlist.id, title])
 
 	const handleImagePicker = useCallback(async () => {
-		const result = await DocumentPicker.getDocumentAsync({
-			type: 'image/*',
-			copyToCacheDirectory: true,
-			multiple: false,
-		})
-		if (result.canceled || result.assets.length === 0) return
-		const assetFile = new FileSystem.File(result.assets[0].uri)
+		const pickedUri = await pickImageFromAlbum()
+		if (!pickedUri) return
+		const assetFile = new FileSystem.File(pickedUri)
 		const coverDir = new FileSystem.Directory(
 			FileSystem.Paths.document,
 			'covers',
 		)
 		if (!coverDir.exists) {
-			coverDir.create({ intermediates: true })
+			coverDir.create({ intermediates: true, idempotent: true })
 		}
-		const coverFile = new FileSystem.File(coverDir, assetFile.name)
+		const rawExt = pickedUri.split('?')[0]?.split('.').pop()?.toLowerCase()
+		const ext =
+			rawExt && ['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(rawExt)
+				? rawExt
+				: 'jpg'
+		const baseName = assetFile.name || `playlist_cover_${Date.now()}.${ext}`
+		const finalName = baseName.includes('.') ? baseName : `${baseName}.${ext}`
+		const coverFile = new FileSystem.File(coverDir, finalName)
 		if (coverFile.exists) {
 			coverFile.delete()
 		}
-		await assetFile.copy(coverFile)
+		await Promise.resolve(assetFile.copy(coverFile))
 		setCoverUrl(coverFile.uri)
 	}, [])
 

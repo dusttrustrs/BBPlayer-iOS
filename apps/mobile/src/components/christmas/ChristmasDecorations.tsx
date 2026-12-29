@@ -394,7 +394,8 @@ export const NativeTabBarChristmasOverlay = memo(
 		const isOnTabs = segments[0] === '(tabs)'
 		const shouldShow =
 			Platform.OS === 'ios' && enabled && !enableFloatingTabBar && isOnTabs
-		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}`
+		const isLandscape = windowWidth > windowHeight
+		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}:${Math.round(tabBarHeight)}`
 
 		useEffect(() => {
 			if (!shouldShow || !Orpheus.getNativeTabBarPillFrame) {
@@ -414,8 +415,8 @@ export const NativeTabBarChristmasOverlay = memo(
 						if (cancelled) return
 						if (
 							frame &&
-							frame.width >= 180 &&
-							frame.height >= 48 &&
+							frame.width >= 140 &&
+							frame.height >= 32 &&
 							frame.height <= 80
 						) {
 							setMeasuredEntry((prev) =>
@@ -439,14 +440,16 @@ export const NativeTabBarChristmasOverlay = memo(
 			}
 
 			measure(false)
-			const t1 = setTimeout(() => measure(true), 400)
+			const t0 = setTimeout(() => measure(false), 200)
+			const t1 = setTimeout(() => measure(true), 500)
 			const t2 = setTimeout(() => {
 				if (lockedLayoutKeyRef.current !== layoutKey) {
 					measure(true)
 				}
-			}, 900)
+			}, 1000)
 			return () => {
 				cancelled = true
+				clearTimeout(t0)
 				clearTimeout(t1)
 				clearTimeout(t2)
 			}
@@ -460,13 +463,16 @@ export const NativeTabBarChristmasOverlay = memo(
 			measuredEntry?.key === layoutKey ? measuredEntry.frame : null
 
 		const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
-		const fallbackHeight = 62
-		const fallbackWidth =
-			availWidth >= 500
+		const fallbackHeight = isLandscape ? 46 : 62
+		const fallbackWidth = isLandscape
+			? Math.min(Math.max(availWidth * 0.34, 210), 258)
+			: availWidth >= 500
 				? Math.min(availWidth - 140, 290)
 				: Math.min(Math.max(availWidth - 126, 256), 278)
 		const effectiveTop = tabBarHeight > 0 ? tabBarHeight : insets.bottom + 50
-		const fallbackBottom = Math.max(12, effectiveTop - fallbackHeight - 2)
+		const fallbackBottom = isLandscape
+			? Math.max(8, insets.bottom > 0 ? insets.bottom - 6 : 10)
+			: Math.max(12, effectiveTop - fallbackHeight - 2)
 		const fallbackLeft = (windowWidth - fallbackWidth) / 2
 
 		const pillX = measuredFrame?.x ?? fallbackLeft

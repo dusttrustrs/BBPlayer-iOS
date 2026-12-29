@@ -401,8 +401,8 @@ final class OrpheusKeyboardShortcutManager: @unchecked Sendable {
             ("下载歌曲", "d", .alternate, "downloadTrack"),
             ("调整倍速", "t", [], "playbackSpeed"),
             ("调整时间轴偏移", "y", [], "lyricsOffset"),
-            ("切换播放器样式", "n", [], "togglePlayerLayout"),
-            ("开关沉浸式模式", "b", [], "toggleImmersive"),
+            ("切换播放器样式", "b", [], "togglePlayerLayout"),
+            ("开关沉浸式模式", "n", [], "toggleImmersive"),
         ])
 
         cachedPlayerCommands = commands

@@ -23,6 +23,17 @@ export interface VideoQualityCandidate {
 	isProgressive: boolean
 }
 
+interface CachedVideoStream {
+	cid: number
+	candidates: VideoQualityCandidate[]
+	expiresAt: number
+}
+
+const MAX_CACHE_ENTRIES = 24
+const DEFAULT_CACHE_TTL_MS = 40 * 60 * 1000
+const streamCache = new Map<string, CachedVideoStream>()
+const inFlightResolves = new Map<string, Promise<CachedVideoStream>>()
+
 const QUALITY_LABELS: Record<number, string> = {
 	127: '8K',
 	126: '杜比视界',
@@ -41,6 +52,61 @@ const MAX_AUTO_QN = 116 // 上限 1080P60，兼顾移动端硬解与流量
 
 function qualityLabel(qn: number, height: number): string {
 	return QUALITY_LABELS[qn] ?? (height > 0 ? `${height}P` : `${qn}P`)
+}
+
+function hashCookie(cookie: string): string {
+	if (!cookie) return 'guest'
+	let h = 5381
+	for (let i = 0; i < cookie.length; i++) {
+		h = (h * 33) ^ cookie.charCodeAt(i)
+	}
+	return (h >>> 0).toString(36)
+}
+
+function buildCacheKey(
+	bvid: string,
+	cid: number | undefined,
+	cookieHash: string,
+): string {
+	return `${bvid}::${typeof cid === 'number' && cid > 0 ? cid : 'auto'}::${cookieHash}`
+}
+
+function extractUrlDeadlineMs(url: string | undefined): number | null {
+	if (!url) return null
+	try {
+		const raw = new URL(url).searchParams.get('deadline')
+		if (!raw) return null
+		const sec = Number(raw)
+		if (Number.isFinite(sec) && sec > 1_000_000_000) {
+			return sec * 1000 - 60_000
+		}
+		return null
+	} catch {
+		return null
+	}
+}
+
+function readCachedStream(key: string): CachedVideoStream | null {
+	const entry = streamCache.get(key)
+	if (!entry) return null
+	if (entry.expiresAt <= Date.now()) {
+		streamCache.delete(key)
+		return null
+	}
+	// LRU refresh
+	streamCache.delete(key)
+	streamCache.set(key, entry)
+	return entry
+}
+
+function writeCachedStream(key: string, entry: CachedVideoStream): void {
+	streamCache.delete(key)
+	streamCache.set(key, entry)
+	while (streamCache.size > MAX_CACHE_ENTRIES) {
+		const oldestKey = streamCache.keys().next().value
+		if (oldestKey === undefined) break
+		streamCache.delete(oldestKey)
+	}
 }
 
 function isMcdnUrl(url: string): boolean {
@@ -224,6 +290,113 @@ function pickBestCandidate(
 	return lowerOrEqual ?? candidates[candidates.length - 1]
 }
 
+function resolveVideoStreamCached(
+	bvid: string,
+	trackCid: number | undefined,
+	cookieHash: string,
+	preferredQn: number,
+): Promise<CachedVideoStream> {
+	const key = buildCacheKey(bvid, trackCid, cookieHash)
+	const cached = readCachedStream(key)
+	if (cached) {
+		return Promise.resolve(cached)
+	}
+
+	const existing = inFlightResolves.get(key)
+	if (existing) {
+		return existing
+	}
+
+	const reqQn = Math.min(preferredQn, MAX_AUTO_QN)
+	const promise = (async (): Promise<CachedVideoStream> => {
+		let cid =
+			typeof trackCid === 'number' && trackCid > 0 ? trackCid : undefined
+		if (!cid) {
+			const pageRes = await bilibiliApi.getPageList({ bvid })
+			if (pageRes.isErr() || !pageRes.value[0]?.cid) {
+				throw new Error('未能获取视频分 P 信息')
+			}
+			cid = pageRes.value[0].cid
+		}
+
+		const dashRes = await bilibiliApi.getVideoStreamInfo({
+			bvid,
+			cid,
+			qn: reqQn,
+		})
+
+		let candidates: VideoQualityCandidate[] = []
+		if (dashRes.isOk()) {
+			candidates = parseDashCandidates(dashRes.value)
+			if (candidates.length === 0) {
+				candidates = parseProgressiveCandidates(dashRes.value, reqQn)
+			}
+		}
+
+		if (candidates.length === 0) {
+			const mp4Res = await bilibiliApi.getProgressiveMp4StreamInfo({
+				bvid,
+				cid,
+				qn: Math.min(reqQn, 64),
+			})
+			if (mp4Res.isOk()) {
+				candidates = parseProgressiveCandidates(mp4Res.value, reqQn)
+			}
+		}
+
+		if (candidates.length === 0) {
+			throw new Error('暂无可用的 B 站视频流')
+		}
+
+		const primaryUrl = candidates[0]?.urls[0]
+		const deadlineMs = extractUrlDeadlineMs(primaryUrl)
+		const defaultExpiry = Date.now() + DEFAULT_CACHE_TTL_MS
+		const expiresAt =
+			deadlineMs !== null ? Math.min(defaultExpiry, deadlineMs) : defaultExpiry
+
+		const result: CachedVideoStream = { cid, candidates, expiresAt }
+		writeCachedStream(key, result)
+		return result
+	})()
+
+	inFlightResolves.set(key, promise)
+	void promise.then(
+		() => {
+			if (inFlightResolves.get(key) === promise) {
+				inFlightResolves.delete(key)
+			}
+		},
+		() => {
+			if (inFlightResolves.get(key) === promise) {
+				inFlightResolves.delete(key)
+			}
+		},
+	)
+	return promise
+}
+
+export function prefetchSyncedVideoStream(
+	track: Track | null | undefined,
+): void {
+	if (track?.source !== 'bilibili') return
+	const bvid = track.bilibiliMetadata.bvid
+	if (!bvid) return
+	const trackCid = track.bilibiliMetadata.cid ?? undefined
+	const cookieObj = useAppStore.getState().bilibiliCookie
+	const cookie = cookieObj ? serializeCookieObject(cookieObj) : ''
+	const key = buildCacheKey(bvid, trackCid, hashCookie(cookie))
+	if (readCachedStream(key) || inFlightResolves.has(key)) return
+	const preferredQn = usePlayerVideoStore.getState().preferredQuality
+	void resolveVideoStreamCached(
+		bvid,
+		trackCid,
+		hashCookie(cookie),
+		preferredQn,
+	).catch(() => {
+		// 后台预热失败静默忽略，实际双击切视频时会重试并反馈错误
+	})
+}
+
 export interface SyncedVideoStreamState {
 	trackKey: string | null
 	sourceUrl: string | null
@@ -265,7 +438,6 @@ export function useSyncedVideoStream({
 	const [fetchTrigger, setFetchTrigger] = useState(0)
 
 	const generationRef = useRef(0)
-	const abortRef = useRef<AbortController | null>(null)
 	const triedProgressiveRef = useRef(false)
 	const resolvedCidRef = useRef<number | null>(null)
 	const activeQualityRef = useRef<VideoQualityCandidate | null>(null)
@@ -281,25 +453,30 @@ export function useSyncedVideoStream({
 	const bvid =
 		track?.source === 'bilibili' ? track.bilibiliMetadata.bvid : undefined
 	const trackCid =
-		track?.source === 'bilibili' ? track.bilibiliMetadata.cid : undefined
+		track?.source === 'bilibili'
+			? (track.bilibiliMetadata.cid ?? undefined)
+			: undefined
 	const trackKey = track?.uniqueKey ?? null
 
+	const cookieString = useMemo(
+		() => (bilibiliCookie ? serializeCookieObject(bilibiliCookie) : ''),
+		[bilibiliCookie],
+	)
+	const cookieHash = useMemo(() => hashCookie(cookieString), [cookieString])
+
 	const headers = useMemo<Record<string, string>>(() => {
-		const cookie = bilibiliCookie ? serializeCookieObject(bilibiliCookie) : ''
 		const result: Record<string, string> = {
 			Referer: 'https://www.bilibili.com/',
 			'User-Agent': BILIBILI_WEB_USER_AGENT,
 		}
-		if (cookie) {
-			result.Cookie = cookie
+		if (cookieString) {
+			result.Cookie = cookieString
 		}
 		return result
-	}, [bilibiliCookie])
+	}, [cookieString])
 
 	useEffect(() => {
 		if (!enabled || !bvid) {
-			abortRef.current?.abort()
-			abortRef.current = null
 			generationRef.current += 1
 			triedProgressiveRef.current = false
 			resolvedCidRef.current = null
@@ -311,15 +488,25 @@ export function useSyncedVideoStream({
 			return
 		}
 
-		const controller = new AbortController()
-		abortRef.current?.abort()
-		abortRef.current = controller
 		const generation = ++generationRef.current
 		triedProgressiveRef.current = false
 		resolvedCidRef.current = null
-
-		const isCurrent = () =>
-			generationRef.current === generation && !controller.signal.aborted
+		const cacheKey = buildCacheKey(bvid, trackCid, cookieHash)
+		const cached = readCachedStream(cacheKey)
+		if (cached) {
+			resolvedCidRef.current = cached.cid
+			const selected = pickBestCandidate(
+				cached.candidates,
+				preferredQualityRef.current,
+			)
+			setLoading(false)
+			setError(null)
+			setAvailableQualities(cached.candidates)
+			setActiveQuality(selected)
+			setUrlIndex(0)
+			setReloadNonce((n) => n + 1)
+			return
+		}
 
 		setLoading(true)
 		setError(null)
@@ -327,64 +514,23 @@ export function useSyncedVideoStream({
 		setActiveQuality(null)
 		setUrlIndex(0)
 
-		const resolveAndFetch = async () => {
+		const isCurrent = () => generationRef.current === generation
+
+		void (async () => {
 			try {
-				let cid =
-					typeof trackCid === 'number' && trackCid > 0 ? trackCid : undefined
-				if (!cid) {
-					const pageRes = await bilibiliApi.getPageList({
-						bvid,
-						signal: controller.signal,
-					})
-					if (!isCurrent()) return
-					if (pageRes.isErr() || !pageRes.value[0]?.cid) {
-						throw new Error('未能获取视频分 P 信息')
-					}
-					cid = pageRes.value[0].cid
-				}
-				resolvedCidRef.current = cid
-
-				const reqQn = Math.min(preferredQualityRef.current, MAX_AUTO_QN)
-				const dashRes = await bilibiliApi.getVideoStreamInfo({
+				const resolved = await resolveVideoStreamCached(
 					bvid,
-					cid,
-					qn: reqQn,
-					signal: controller.signal,
-				})
-				if (!isCurrent()) return
-
-				let candidates: VideoQualityCandidate[] = []
-				if (dashRes.isOk()) {
-					candidates = parseDashCandidates(dashRes.value)
-					if (candidates.length === 0) {
-						candidates = parseProgressiveCandidates(dashRes.value, reqQn)
-					}
-				}
-
-				if (candidates.length === 0) {
-					triedProgressiveRef.current = true
-					const mp4Res = await bilibiliApi.getProgressiveMp4StreamInfo({
-						bvid,
-						cid,
-						qn: Math.min(reqQn, 64),
-						signal: controller.signal,
-					})
-					if (!isCurrent()) return
-					if (mp4Res.isOk()) {
-						candidates = parseProgressiveCandidates(mp4Res.value, reqQn)
-					}
-				}
-
-				if (!isCurrent()) return
-				if (candidates.length === 0) {
-					throw new Error('暂无可用的 B 站视频流')
-				}
-
-				const selected = pickBestCandidate(
-					candidates,
+					trackCid,
+					cookieHash,
 					preferredQualityRef.current,
 				)
-				setAvailableQualities(candidates)
+				if (!isCurrent()) return
+				resolvedCidRef.current = resolved.cid
+				const selected = pickBestCandidate(
+					resolved.candidates,
+					preferredQualityRef.current,
+				)
+				setAvailableQualities(resolved.candidates)
 				setActiveQuality(selected)
 				setUrlIndex(0)
 				setReloadNonce((n) => n + 1)
@@ -397,14 +543,8 @@ export function useSyncedVideoStream({
 				setError(message)
 				setLoading(false)
 			}
-		}
-
-		void resolveAndFetch()
-
-		return () => {
-			controller.abort()
-		}
-	}, [enabled, bvid, trackCid, trackKey, fetchTrigger])
+		})()
+	}, [enabled, bvid, trackCid, trackKey, cookieHash, fetchTrigger])
 
 	const selectQuality = useCallback(
 		(qn: number) => {
@@ -420,9 +560,12 @@ export function useSyncedVideoStream({
 	)
 
 	const retry = useCallback(() => {
+		if (bvid) {
+			streamCache.delete(buildCacheKey(bvid, trackCid, cookieHash))
+		}
 		setError(null)
 		setFetchTrigger((n) => n + 1)
-	}, [])
+	}, [bvid, trackCid, cookieHash])
 
 	const handleNativeError = useCallback(
 		(code: number, message: string) => {
@@ -444,24 +587,22 @@ export function useSyncedVideoStream({
 				return
 			}
 
-			// 2. DASH 全部失败时自动回退到渐进式 MP4 (fnval=1)
+			// 2. DASH 全部失败时自动回退到渐进式 MP4 (fnval=1)，并清除可能过期的缓存
+			if (bvid) {
+				streamCache.delete(buildCacheKey(bvid, trackCid, cookieHash))
+			}
 			const cid = resolvedCidRef.current
 			if (enabled && bvid && cid && !triedProgressiveRef.current) {
 				triedProgressiveRef.current = true
 				const generation = generationRef.current
-				const controller = abortRef.current
 				void (async () => {
 					try {
 						const mp4Res = await bilibiliApi.getProgressiveMp4StreamInfo({
 							bvid,
 							cid,
 							qn: Math.min(preferredQualityRef.current, 64),
-							signal: controller?.signal,
 						})
-						if (
-							generationRef.current !== generation ||
-							controller?.signal.aborted
-						) {
+						if (generationRef.current !== generation) {
 							return
 						}
 						const fallbackCandidates = mp4Res.isOk()
@@ -489,7 +630,7 @@ export function useSyncedVideoStream({
 
 			setError('视频加载失败，请检查网络后重试')
 		},
-		[enabled, bvid],
+		[enabled, bvid, trackCid, cookieHash],
 	)
 
 	const sourceUrl = activeQuality?.urls[urlIndex] ?? null

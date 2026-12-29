@@ -1034,22 +1034,29 @@ public class ExpoOrpheusModule: Module {
       in root: UIView,
       window: UIWindow,
       depth: Int,
-      best: inout (rect: CGRect, width: CGFloat)?
+      best: inout (rect: CGRect, score: CGFloat)?
   ) {
-      if depth > 6 { return }
+      if depth > 7 { return }
       let winWidth = window.bounds.width
+      let winHeight = window.bounds.height
 
       for subview in root.subviews {
           if subview.isHidden || subview.alpha <= 0.01 || !subview.transform.isIdentity { continue }
           let rect = subview.convert(subview.bounds, to: window)
-          let cr = subview.layer.cornerRadius
-          if rect.width >= 180,
-             rect.width <= winWidth - 28,
-             rect.height >= 50,
-             rect.height <= 76,
-             cr >= 24 {
-              if best == nil || rect.width > best!.width {
-                  best = (rect: rect, width: rect.width)
+          let cr = max(subview.layer.cornerRadius, subview.layer.sublayers?.first?.cornerRadius ?? 0)
+          let minCorner = min(16.0, rect.height * 0.35)
+          let centerOffset = abs(rect.midX - winWidth / 2.0)
+          if rect.width >= 140,
+             rect.width <= winWidth - 24,
+             rect.height >= 34,
+             rect.height <= 78,
+             rect.minY > winHeight * 0.5,
+             cr >= minCorner,
+             centerOffset <= 80 {
+              // 优先贴合居中的胶囊主体（高度接近常规胶囊且水平偏移小）
+              let score = rect.width - centerOffset * 2.0
+              if best == nil || score > best!.score {
+                  best = (rect: rect, score: score)
               }
           }
           findLiquidGlassPillFrame(in: subview, window: window, depth: depth + 1, best: &best)
@@ -1058,13 +1065,13 @@ public class ExpoOrpheusModule: Module {
 
   @MainActor
   private static func collectTabBarButtonUnion(in root: UIView, window: UIWindow, depth: Int, unionRect: inout CGRect?) {
-      if depth > 6 { return }
+      if depth > 7 { return }
       for subview in root.subviews {
           if subview.isHidden || subview.alpha <= 0.01 { continue }
           let className = NSStringFromClass(type(of: subview))
           let isButtonLike = (subview is UIControl) || className.contains("TabBarButton")
           let rect = subview.convert(subview.bounds, to: window)
-          if isButtonLike && rect.width >= 36 && rect.height >= 36 && rect.height <= 72 {
+          if isButtonLike && rect.width >= 28 && rect.height >= 26 && rect.height <= 72 {
               unionRect = unionRect.map { $0.union(rect) } ?? rect
           } else {
               collectTabBarButtonUnion(in: subview, window: window, depth: depth + 1, unionRect: &unionRect)
@@ -1086,7 +1093,7 @@ public class ExpoOrpheusModule: Module {
       guard let tabBar = findVisibleTabBar(in: window) else { return nil }
       if isTabBarInteracting(in: tabBar, depth: 0) { return nil }
 
-      var best: (rect: CGRect, width: CGFloat)?
+      var best: (rect: CGRect, score: CGFloat)?
       findLiquidGlassPillFrame(in: tabBar, window: window, depth: 0, best: &best)
 
       let pillRect: CGRect
@@ -1096,7 +1103,7 @@ public class ExpoOrpheusModule: Module {
           var buttonUnion: CGRect?
           collectTabBarButtonUnion(in: tabBar, window: window, depth: 0, unionRect: &buttonUnion)
           guard let union = buttonUnion else { return nil }
-          pillRect = union.insetBy(dx: -4, dy: -4)
+          pillRect = union.insetBy(dx: -6, dy: -4)
       }
 
       let winHeight = window.bounds.height

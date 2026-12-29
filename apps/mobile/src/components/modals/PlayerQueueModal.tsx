@@ -154,6 +154,7 @@ const TrackItem = memo(
 		groupMeta,
 		enableQueueGrouping,
 		onPressGroupBadge,
+		batchRowIndex,
 		onBatchSelectStart,
 		onBatchSelectUpdate,
 		onBatchSelectEnd,
@@ -166,6 +167,7 @@ const TrackItem = memo(
 		onDragEnd: () => void
 		canReorder: boolean
 		index: number
+		batchRowIndex: number
 		selectMode: boolean
 		isSelected: boolean
 		onToggleSelect: (index: number) => void
@@ -174,6 +176,7 @@ const TrackItem = memo(
 		enableQueueGrouping: boolean
 		onPressGroupBadge: (meta: QueueGroupMeta) => void
 		onBatchSelectStart: (
+			rowIndex: number,
 			absoluteY: number,
 			options?: { mode?: BatchSelectPaintMode },
 		) => void
@@ -196,6 +199,33 @@ const TrackItem = memo(
 		const didActivateHandleDrag = useSharedValue(false)
 		const didBatchDragRef = useRef(false)
 		const lastBatchDragEndAtRef = useRef(0)
+		const batchHandlersRef = useRef({
+			rowIndex: batchRowIndex,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		})
+
+		useEffect(() => {
+			batchHandlersRef.current = {
+				rowIndex: batchRowIndex,
+				onBatchSelectStart,
+				onBatchSelectUpdate,
+				onBatchSelectEnd,
+			}
+		}, [
+			batchRowIndex,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		])
+
+		useEffect(() => {
+			if (!selectMode) {
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = 0
+			}
+		}, [selectMode])
 
 		useEffect(() => {
 			cancelAnimation(translateX)
@@ -245,7 +275,7 @@ const TrackItem = memo(
 		const handleItemPress = useCallback(() => {
 			if (
 				didBatchDragRef.current ||
-				Date.now() - lastBatchDragEndAtRef.current < 160
+				Date.now() - lastBatchDragEndAtRef.current < 120
 			) {
 				return
 			}
@@ -468,56 +498,29 @@ const TrackItem = memo(
 
 		const handleDragPan = usePanGesture(handleDragConfig)
 
-		const checkboxBatchConfig = useMemo(
-			() => ({
-				enabled: selectMode,
-				activeOffsetY: [-8, 8] as [number, number],
-				failOffsetX: [-24, 24] as [number, number],
-				runOnJS: true,
-				onActivate: (event: { absoluteY: number }) => {
-					didBatchDragRef.current = true
-					onBatchSelectStart(event.absoluteY)
-				},
-				onUpdate: (event: { absoluteY: number }) => {
-					if (didBatchDragRef.current) onBatchSelectUpdate(event.absoluteY)
-				},
-				onFinalize: () => {
-					if (!didBatchDragRef.current) return
-					didBatchDragRef.current = false
-					lastBatchDragEndAtRef.current = Date.now()
-					onBatchSelectEnd()
-				},
-			}),
-			[selectMode, onBatchSelectStart, onBatchSelectUpdate, onBatchSelectEnd],
-		)
-		const checkboxBatchPan = usePanGesture(checkboxBatchConfig)
-
 		const rowBatchConfig = useMemo(
 			() => ({
-				enabled: selectMode && isSelected,
-				activateAfterLongPress: 220,
+				enabled: selectMode,
+				activateAfterLongPress: 250,
 				runOnJS: true,
 				onActivate: (event: { absoluteY: number }) => {
 					didBatchDragRef.current = true
-					onBatchSelectStart(event.absoluteY, { mode: 'select' })
+					const handlers = batchHandlersRef.current
+					handlers.onBatchSelectStart(handlers.rowIndex, event.absoluteY)
 				},
 				onUpdate: (event: { absoluteY: number }) => {
-					if (didBatchDragRef.current) onBatchSelectUpdate(event.absoluteY)
+					if (didBatchDragRef.current) {
+						batchHandlersRef.current.onBatchSelectUpdate(event.absoluteY)
+					}
 				},
 				onFinalize: () => {
 					if (!didBatchDragRef.current) return
 					didBatchDragRef.current = false
 					lastBatchDragEndAtRef.current = Date.now()
-					onBatchSelectEnd()
+					batchHandlersRef.current.onBatchSelectEnd()
 				},
 			}),
-			[
-				selectMode,
-				isSelected,
-				onBatchSelectStart,
-				onBatchSelectUpdate,
-				onBatchSelectEnd,
-			],
+			[selectMode],
 		)
 		const rowBatchPan = usePanGesture(rowBatchConfig)
 
@@ -737,21 +740,19 @@ const TrackItem = memo(
 										}}
 									>
 										{selectMode && (
-											<GestureDetector gesture={checkboxBatchPan}>
-												<View
-													style={{
-														width: 32,
-														height: ROW_HEIGHT,
-														alignItems: 'center',
-														justifyContent: 'center',
-														marginRight: 8,
-													}}
-												>
-													<UniversalCheckbox
-														status={isSelected ? 'checked' : 'unchecked'}
-													/>
-												</View>
-											</GestureDetector>
+											<View
+												style={{
+													width: 32,
+													height: ROW_HEIGHT,
+													alignItems: 'center',
+													justifyContent: 'center',
+													marginRight: 8,
+												}}
+											>
+												<UniversalCheckbox
+													status={isSelected ? 'checked' : 'unchecked'}
+												/>
+											</View>
 										)}
 										<View
 											style={{
@@ -1476,9 +1477,8 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 				groupMeta={groupMetaMap.get(item.queueIndex)}
 				enableQueueGrouping={enableQueueGrouping}
 				onPressGroupBadge={handlePressGroupBadge}
-				onBatchSelectStart={(absY, opts) =>
-					startBatchSelect(displayIdx, absY, opts)
-				}
+				batchRowIndex={displayIdx}
+				onBatchSelectStart={startBatchSelect}
 				onBatchSelectUpdate={updateBatchSelect}
 				onBatchSelectEnd={endBatchSelect}
 			/>

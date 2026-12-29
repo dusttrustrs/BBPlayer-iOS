@@ -1,4 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system'
 import { useCallback, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -8,6 +7,7 @@ import Button from '@/components/common/Button'
 import IconButton from '@/components/common/IconButton'
 import { useEditTrackMetadata } from '@/hooks/mutations/db/track'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { pickImageFromAlbum } from '@/lib/theme/customBackground'
 import type { Track } from '@/types/core/media'
 import toast from '@/utils/toast'
 
@@ -39,32 +39,34 @@ export default function EditTrackMetadataModal({ track }: { track: Track }) {
 	}
 
 	const handleImagePicker = useCallback(async () => {
-		const result = await DocumentPicker.getDocumentAsync({
-			type: 'image/*',
-			copyToCacheDirectory: true,
-			multiple: false,
-		})
-		if (result.canceled || result.assets.length === 0) return
+		const pickedUri = await pickImageFromAlbum()
+		if (!pickedUri) return
 
-		const asset = result.assets[0]
-		const assetFile = new FileSystem.File(asset.uri)
+		const assetFile = new FileSystem.File(pickedUri)
 		const coverDir = new FileSystem.Directory(
 			FileSystem.Paths.document,
 			'covers',
 			'tracks',
 		)
 		if (!coverDir.exists) {
-			coverDir.create({ intermediates: true })
+			coverDir.create({ intermediates: true, idempotent: true })
 		}
 
+		const rawExt = pickedUri.split('?')[0]?.split('.').pop()?.toLowerCase()
+		const ext =
+			rawExt && ['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(rawExt)
+				? rawExt
+				: 'jpg'
+		const baseName = assetFile.name || `cover.${ext}`
+		const finalName = baseName.includes('.') ? baseName : `${baseName}.${ext}`
 		const fileName = sanitizeFileName(
-			`${track.uniqueKey}-${Date.now()}-${assetFile.name}`,
+			`${track.uniqueKey}-${Date.now()}-${finalName}`,
 		)
 		const coverFile = new FileSystem.File(coverDir, fileName)
 		if (coverFile.exists) {
 			coverFile.delete()
 		}
-		await assetFile.copy(coverFile)
+		await Promise.resolve(assetFile.copy(coverFile))
 		setCoverUrl(coverFile.uri)
 	}, [track.uniqueKey])
 

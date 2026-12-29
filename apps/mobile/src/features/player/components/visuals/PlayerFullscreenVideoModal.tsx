@@ -1,7 +1,7 @@
 import { NativeSyncedVideoView, useIsPlaying } from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { EASING_EMPHASIZED_DECEL } from '@/constants/motion'
 import { MainPlaybackControls } from '@/features/player/components/controls/PlayerControlContent'
 import { PlayerSlider } from '@/features/player/components/main/PlayerSlider'
