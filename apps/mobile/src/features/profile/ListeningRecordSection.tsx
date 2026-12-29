@@ -117,13 +117,17 @@ export default function ListeningRecordSection() {
 							color={colors.primary}
 						/>
 						<View style={styles.metricText}>
-							<Text
-								variant='titleLarge'
-								style={styles.bold}
-							>
-								{metric.value}
-								<Text variant='bodySmall'> {metric.unit}</Text>
-							</Text>
+							<View style={styles.metricValue}>
+								<Text
+									variant='titleLarge'
+									style={[styles.bold, styles.metricNumber]}
+									numberOfLines={1}
+									adjustsFontSizeToFit
+								>
+									{metric.value}
+								</Text>
+								<Text variant='bodySmall'>{metric.unit}</Text>
+							</View>
 							<Text
 								variant='bodySmall'
 								style={{ color: colors.onSurfaceVariant }}
@@ -262,6 +266,8 @@ const styles = StyleSheet.create({
 		gap: 8,
 	},
 	metricText: { flex: 1, gap: 4 },
+	metricValue: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+	metricNumber: { flexShrink: 1 },
 	collapseRow: {
 		flexDirection: 'row',
 		alignItems: 'center',

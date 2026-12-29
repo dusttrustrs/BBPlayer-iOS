@@ -415,11 +415,25 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	 */
 	setSleepTimer(durationMs: number): Promise<void>
 	/**
+	 * 启动或替换睡眠定时器，并在定时器到期时等待当前曲目播完后再停止播放。
+	 *
+	 * 非正数时长会取消定时器。
+	 */
+	setSleepTimerAfterTrack?(durationMs: number): Promise<void>
+	/**
 	 * 返回睡眠定时器结束的 wall-clock 时间戳，单位为毫秒。
 	 *
 	 * 没有仍在未来触发的定时器时返回 `null`。
 	 */
 	getSleepTimerEndTime(): Promise<number | null>
+	/**
+	 * 返回当前睡眠定时器完整状态（包含是否等待当前曲目播完）。
+	 */
+	getSleepTimerState?(): Promise<{
+		endAt: number | null
+		finishTrack: boolean
+		waiting: boolean
+	} | null>
 	/** 取消当前睡眠定时器；没有定时器时不做任何事。 */
 	cancelSleepTimer(): Promise<void>
 	/** 将单个曲目加入 Media3 离线下载队列。 */

@@ -1,4 +1,6 @@
-import { verify } from '@bbplayer/splash'
+import { splitSplLyrics, verify } from '@bbplayer/splash'
+import * as DocumentPicker from 'expo-document-picker'
+import { File } from 'expo-file-system'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -35,11 +37,48 @@ export default function EditLyricsModal({
 	const [romalrc, setRomalrc] = useState(lyrics.romalrc ?? '')
 
 	const [index, setIndex] = useState(0)
+	const [isImporting, setIsImporting] = useState(false)
 	const [routes] = useState([
 		{ key: 'lrc', title: '主歌词' },
 		{ key: 'tlyric', title: '翻译' },
 		{ key: 'romalrc', title: '罗马音' },
 	])
+
+	const importLyrics = async () => {
+		setIsImporting(true)
+
+		try {
+			const result = await DocumentPicker.getDocumentAsync({
+				type: '*/*',
+				copyToCacheDirectory: true,
+				multiple: false,
+			})
+
+			if (result.canceled) return
+
+			const content = await new File(result.assets[0].uri).text()
+			const imported = splitSplLyrics(content)
+
+			switch (routes[index].key) {
+				case 'lrc':
+					setLrc(imported.lrc)
+					if (imported.tlyric) setTlyric(imported.tlyric)
+					break
+				case 'tlyric':
+					setTlyric(imported.lrc)
+					break
+				case 'romalrc':
+					setRomalrc(imported.lrc)
+					break
+			}
+
+			toast.success('歌词文件已导入')
+		} catch (error) {
+			toastAndLogError('导入歌词失败', error, 'Components.EditLyricsModal')
+		} finally {
+			setIsImporting(false)
+		}
+	}
 
 	const renderScene = ({ route }: { route: { key: string } }) => {
 		switch (route.key) {
@@ -226,6 +265,16 @@ export default function EditLyricsModal({
 						</Text>
 					</View>
 				)}
+				<Button
+					testID='edit-lyrics-import'
+					icon='file-import-outline'
+					style={styles.importButton}
+					loading={isImporting}
+					disabled={isImporting}
+					onPress={importLyrics}
+				>
+					导入{routes[index].title}文件
+				</Button>
 				<TabView
 					navigationState={{ index, routes }}
 					renderTabBar={(props) => (
@@ -251,7 +300,12 @@ export default function EditLyricsModal({
 			>
 				<Button onPress={clearLyrics}>清除歌词</Button>
 				<Button onPress={() => close('EditLyrics')}>取消</Button>
-				<Button onPress={handleConfirm}>确定</Button>
+				<Button
+					disabled={isImporting}
+					onPress={handleConfirm}
+				>
+					确定
+				</Button>
 			</Dialog.Actions>
 		</>
 	)
@@ -278,6 +332,10 @@ const styles = StyleSheet.create({
 		paddingBottom: 12,
 		flexDirection: 'row',
 		flexWrap: 'wrap',
+	},
+	importButton: {
+		alignSelf: 'flex-start',
+		marginHorizontal: 16,
 	},
 	tabView: {
 		flex: 1,

@@ -7,7 +7,6 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 
 import { alert } from '@/components/modals/AlertModal'
-import { expoDb } from '@/lib/db/db'
 import { applyAppOrientation } from '@/lib/player/orientation'
 import { analyticsService } from '@/lib/services/analyticsService'
 import { clearPersistedAvatar } from '@/lib/storage/accountAvatarCache'
@@ -333,7 +332,6 @@ export const useAppStore = create<AppState>()(
 							{
 								text: '确定',
 								onPress: () => {
-									expoDb.closeSync()
 									void Expo.reloadAppAsync()
 								},
 							},

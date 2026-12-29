@@ -81,7 +81,7 @@ import {
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { favoriteListQueryKeys } from '@/hooks/queries/bilibili/favorite'
 import {
-	useAllPlaylistsContainingTrack,
+	usePlaylistContainsTrack,
 	usePlaylistContents,
 	usePlaylistContentsInfinite,
 	usePlaylistMetadata,
@@ -164,6 +164,11 @@ const UNPIN_ICON = Icon.select({
 const PREFERRED_ICON = Icon.select({
 	ios: 'headphones',
 	android: import('@expo/material-symbols/headphones.xml'),
+})
+
+const ADD_ICON = Icon.select({
+	ios: 'plus.circle',
+	android: import('@expo/material-symbols/add.xml'),
 })
 
 const SEARCHBAR_HEIGHT = 72
@@ -400,8 +405,10 @@ function LocalPlaylistContent({
 	)
 	const openModal = useModalStore((state) => state.open)
 
-	const { data: playlistsContainingCurrentTrack } =
-		useAllPlaylistsContainingTrack(currentTrack?.uniqueKey)
+	const { data: isCurrentTrackInPlaylist } = usePlaylistContainsTrack(
+		Number(id),
+		currentTrack?.uniqueKey,
+	)
 	const allLoadedTracks = useMemo(
 		() =>
 			(
@@ -639,9 +646,6 @@ function LocalPlaylistContent({
 	const [isLocatingCurrentTrack, setIsLocatingCurrentTrack] = useState(false)
 	const lastCurrentTrackLookupPageCountRef = useRef<number | null>(null)
 
-	const isCurrentTrackInPlaylist = playlistsContainingCurrentTrack?.some(
-		(playlist) => playlist.id === Number(id),
-	)
 	const isCurrentTrackVisible =
 		!currentTrackKey || visibleTrackKeys.includes(currentTrackKey)
 
@@ -1504,6 +1508,16 @@ function LocalPlaylistContent({
 						toast.info('已切换回自定义顺序')
 					}
 					enterSelectMode()
+				},
+			})
+		}
+
+		if (playlistMetadata.type === 'dynamic' && !isSharedSubscriber) {
+			menu.add({
+				title: '添加源歌单',
+				image: ADD_ICON,
+				onPress: () => {
+					openModal('MergePlaylists', { playlistId: playlistMetadata.id })
 				},
 			})
 		}

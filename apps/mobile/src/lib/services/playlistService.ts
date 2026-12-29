@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native'
 import type { SQL } from 'drizzle-orm'
-import { and, desc, eq, inArray, like, lt, ne, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, like, lt, ne, or, sql } from 'drizzle-orm'
 import { type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite'
 import { generateKeyBetween } from 'fractional-indexing'
 import { ResultAsync, errAsync, okAsync } from 'neverthrow'
@@ -1205,6 +1205,57 @@ export class PlaylistService {
 		).andThen((playlists) => {
 			return okAsync(playlists)
 		})
+	}
+
+	/**
+	 * 获取动态合并歌单的源歌单 ID 列表（按追加顺序）。
+	 */
+	public getDynamicPlaylistSourceIds(
+		playlistId: number,
+	): ResultAsync<number[], DatabaseError> {
+		return ResultAsync.fromPromise(
+			Sentry.startSpan(
+				{ name: 'db:query:dynamic_playlist_sources', op: 'db' },
+				() =>
+					this.db
+						.select({
+							sourcePlaylistId: schema.dynamicPlaylistSources.sourcePlaylistId,
+						})
+						.from(schema.dynamicPlaylistSources)
+						.where(eq(schema.dynamicPlaylistSources.playlistId, playlistId))
+						.orderBy(asc(schema.dynamicPlaylistSources.position)),
+			),
+			(e) => new DatabaseError('查询动态合并歌单来源失败', { cause: e }),
+		).andThen((rows) => okAsync(rows.map((row) => row.sourcePlaylistId)))
+	}
+
+	/**
+	 * 用单次 EXISTS 查询判断某首歌是否在指定歌单中（兼容普通歌单与动态合并歌单）。
+	 */
+	public containsTrack(
+		playlistId: number,
+		uniqueKey: string,
+	): ResultAsync<boolean, DatabaseError> {
+		return ResultAsync.fromPromise(
+			Sentry.startSpan(
+				{ name: 'db:query:playlist_contains_track', op: 'db' },
+				() =>
+					Promise.resolve().then(() => {
+						const rows = this.db.all<{ present: number }>(sql`
+							SELECT EXISTS (
+								SELECT 1 FROM ${schema.playlistTracks}
+								WHERE ${schema.playlistTracks.playlistId} = ${playlistId}
+								AND ${schema.playlistTracks.trackId} = (
+									SELECT ${schema.tracks.id} FROM ${schema.tracks}
+									WHERE ${schema.tracks.uniqueKey} = ${uniqueKey}
+								)
+							) AS present
+						`)
+						return rows[0]?.present === 1
+					}),
+			),
+			(cause) => new DatabaseError('判断歌单是否包含歌曲失败', { cause }),
+		)
 	}
 
 	/**

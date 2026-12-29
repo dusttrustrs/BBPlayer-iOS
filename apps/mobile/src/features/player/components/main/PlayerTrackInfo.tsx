@@ -4,6 +4,7 @@ import type { ImageRef } from 'expo-image'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
+	memo,
 	type ComponentProps,
 	type RefObject,
 	useCallback,
@@ -52,7 +53,7 @@ import {
 import { getGradientColors } from '@/utils/color'
 import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 
-export function TrackInfo({
+export const TrackInfo = memo(function TrackInfo({
 	onArtistPress,
 	onPressCover,
 	onDoublePressCover,
@@ -613,7 +614,7 @@ export function TrackInfo({
 			)}
 		</View>
 	)
-}
+})
 
 const styles = StyleSheet.create({
 	coverContainer: {

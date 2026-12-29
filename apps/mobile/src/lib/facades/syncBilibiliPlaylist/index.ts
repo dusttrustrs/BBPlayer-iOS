@@ -7,6 +7,13 @@ import { trackService as trackServiceInstance } from '@/lib/services/trackServic
 import { SyncBilibiliPlaylistFacade } from './facade'
 
 export { SyncBilibiliPlaylistFacade } from './facade'
+export {
+	selectBatchSyncTargets,
+	type BatchSyncProgress,
+	type BatchSyncReport,
+	type BatchSyncStopReason,
+	type BatchSyncTarget,
+} from './batch'
 export type { PlaylistSyncProgress } from './types'
 
 export const syncFacade = new SyncBilibiliPlaylistFacade(

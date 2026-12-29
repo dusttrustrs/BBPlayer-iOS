@@ -368,6 +368,219 @@ private final class LiveActivityCoverHelper: @unchecked Sendable {
     }
 }
 
+private final class SleepTimerAfterTrackCoordinator {
+    static let shared = SleepTimerAfterTrackCoordinator()
+
+    private let lock = NSLock()
+    private var endTimeMs: Double?
+    private var finishTrack: Bool = false
+    private var waitingForTrackEnd: Bool = false
+    private var suppressNextTrackStart: Bool = false
+    private var timer: Timer?
+    private var suppressResetWorkItem: DispatchWorkItem?
+    private var generation: Int = 0
+
+    func setAfterTrack(durationMs: Double) {
+        OrpheusPlayerManager.shared.cancelSleepTimer()
+
+        if durationMs <= 0 {
+            cancel()
+            return
+        }
+
+        let targetEndMs = Date().timeIntervalSince1970 * 1000.0 + durationMs
+        let currentGen: Int
+        lock.lock()
+        generation += 1
+        currentGen = generation
+        endTimeMs = targetEndMs
+        finishTrack = true
+        waitingForTrackEnd = false
+        suppressNextTrackStart = false
+        let oldTimer = timer
+        timer = nil
+        let oldReset = suppressResetWorkItem
+        suppressResetWorkItem = nil
+        lock.unlock()
+
+        oldReset?.cancel()
+        DispatchQueue.main.async { [weak self] in
+            oldTimer?.invalidate()
+            guard let self else { return }
+            let newTimer = Timer.scheduledTimer(withTimeInterval: durationMs / 1000.0, repeats: false) { [weak self] _ in
+                self?.handleTimerFired(expectedGeneration: currentGen)
+            }
+            self.lock.lock()
+            if self.generation == currentGen {
+                self.timer = newTimer
+                self.lock.unlock()
+            } else {
+                self.lock.unlock()
+                newTimer.invalidate()
+            }
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        generation += 1
+        endTimeMs = nil
+        finishTrack = false
+        waitingForTrackEnd = false
+        suppressNextTrackStart = false
+        let oldTimer = timer
+        timer = nil
+        let oldReset = suppressResetWorkItem
+        suppressResetWorkItem = nil
+        lock.unlock()
+
+        oldReset?.cancel()
+        DispatchQueue.main.async {
+            oldTimer?.invalidate()
+        }
+    }
+
+    func onUserPlaybackAction() {
+        lock.lock()
+        suppressNextTrackStart = false
+        let oldReset = suppressResetWorkItem
+        suppressResetWorkItem = nil
+        lock.unlock()
+        oldReset?.cancel()
+    }
+
+    func onTrackFinished() {
+        var resetItem: DispatchWorkItem?
+        var oldReset: DispatchWorkItem?
+
+        lock.lock()
+        if waitingForTrackEnd {
+            generation += 1
+            endTimeMs = nil
+            finishTrack = false
+            waitingForTrackEnd = false
+            suppressNextTrackStart = true
+            let oldTimer = timer
+            timer = nil
+            oldReset = suppressResetWorkItem
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                self.suppressNextTrackStart = false
+                self.suppressResetWorkItem = nil
+                self.lock.unlock()
+            }
+            suppressResetWorkItem = item
+            resetItem = item
+            lock.unlock()
+
+            oldReset?.cancel()
+            DispatchQueue.main.async {
+                oldTimer?.invalidate()
+                OrpheusPlayerManager.shared.pause()
+            }
+            if let resetItem {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: resetItem)
+            }
+        } else {
+            lock.unlock()
+        }
+    }
+
+    func onTrackStarted() {
+        var shouldPause = false
+        var oldReset: DispatchWorkItem?
+
+        lock.lock()
+        if suppressNextTrackStart {
+            suppressNextTrackStart = false
+            oldReset = suppressResetWorkItem
+            suppressResetWorkItem = nil
+            shouldPause = true
+        }
+        lock.unlock()
+
+        oldReset?.cancel()
+        if shouldPause {
+            DispatchQueue.main.async {
+                OrpheusPlayerManager.shared.pause()
+            }
+        }
+    }
+
+    func currentEndTimeMs() -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let endTimeMs, endTimeMs > Date().timeIntervalSince1970 * 1000.0 {
+            return endTimeMs
+        }
+        return nil
+    }
+
+    func getState() -> [String: Any]? {
+        lock.lock()
+        let end = endTimeMs
+        let finish = finishTrack
+        let waiting = waitingForTrackEnd
+        lock.unlock()
+
+        if waiting {
+            return [
+                "endAt": NSNull(),
+                "finishTrack": true,
+                "waiting": true
+            ]
+        }
+
+        if let end, end > Date().timeIntervalSince1970 * 1000.0 {
+            return [
+                "endAt": end,
+                "finishTrack": finish,
+                "waiting": false
+            ]
+        }
+
+        if let legacyEnd = OrpheusPlayerManager.shared.getSleepTimerEndTime() {
+            return [
+                "endAt": legacyEnd,
+                "finishTrack": false,
+                "waiting": false
+            ]
+        }
+
+        return nil
+    }
+
+    private func handleTimerFired(expectedGeneration: Int) {
+        let isCurrentlyPlaying = OrpheusPlayerManager.shared.isPlaying()
+        var shouldPauseNow = false
+
+        lock.lock()
+        guard generation == expectedGeneration else {
+            lock.unlock()
+            return
+        }
+        timer = nil
+        if isCurrentlyPlaying {
+            endTimeMs = nil
+            finishTrack = true
+            waitingForTrackEnd = true
+        } else {
+            endTimeMs = nil
+            finishTrack = false
+            waitingForTrackEnd = false
+            shouldPauseNow = true
+        }
+        lock.unlock()
+
+        if shouldPauseNow {
+            DispatchQueue.main.async {
+                OrpheusPlayerManager.shared.pause()
+            }
+        }
+    }
+}
+
 public class ExpoOrpheusModule: Module {
 
     private func setupEventListeners() {
@@ -378,6 +591,7 @@ public class ExpoOrpheusModule: Module {
         }
 
         manager.onTrackStarted = { [weak self] trackId, reason in
+            SleepTimerAfterTrackCoordinator.shared.onTrackStarted()
             self?.sendEvent("onTrackStarted", [
                 "trackId": trackId,
                 "reason": reason.rawValue
@@ -403,6 +617,7 @@ public class ExpoOrpheusModule: Module {
         }
 
         manager.onTrackFinished = { [weak self] trackId, finalPosition, duration in
+            SleepTimerAfterTrackCoordinator.shared.onTrackFinished()
             self?.sendEvent("onTrackFinished", [
                 "trackId": trackId,
                 "finalPosition": finalPosition,
@@ -549,6 +764,7 @@ public class ExpoOrpheusModule: Module {
     // MARK: - Controls
 
     AsyncFunction("play") {
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         OrpheusPlayerManager.shared.play()
     }
     AsyncFunction("pause") {
@@ -556,10 +772,12 @@ public class ExpoOrpheusModule: Module {
     }
 
     AsyncFunction("skipToNext") {
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         OrpheusPlayerManager.shared.playNext()
     }
 
     AsyncFunction("skipToPrevious") {
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         OrpheusPlayerManager.shared.skipToPrevious()
     }
 
@@ -576,6 +794,7 @@ public class ExpoOrpheusModule: Module {
     }
 
     AsyncFunction("skipTo") { (index: Int) in
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         OrpheusPlayerManager.shared.skipTo(index: index)
     }
 
@@ -596,6 +815,7 @@ public class ExpoOrpheusModule: Module {
     }
 
     AsyncFunction("clear") {
+         SleepTimerAfterTrackCoordinator.shared.cancel()
          OrpheusPlayerManager.shared.clearQueue()
     }
 
@@ -736,14 +956,25 @@ public class ExpoOrpheusModule: Module {
     }
 
     Function("setSleepTimer") { (durationMs: Double) in
+        SleepTimerAfterTrackCoordinator.shared.cancel()
         OrpheusPlayerManager.shared.setSleepTimer(durationMs: durationMs)
     }
 
+    AsyncFunction("setSleepTimerAfterTrack") { (durationMs: Double) in
+        SleepTimerAfterTrackCoordinator.shared.setAfterTrack(durationMs: durationMs)
+    }
+
     Function("getSleepTimerEndTime") { () -> Double? in
-        return OrpheusPlayerManager.shared.getSleepTimerEndTime()
+        return SleepTimerAfterTrackCoordinator.shared.currentEndTimeMs()
+            ?? OrpheusPlayerManager.shared.getSleepTimerEndTime()
+    }
+
+    AsyncFunction("getSleepTimerState") { () -> [String: Any]? in
+        return SleepTimerAfterTrackCoordinator.shared.getState()
     }
 
     Function("cancelSleepTimer") {
+        SleepTimerAfterTrackCoordinator.shared.cancel()
         OrpheusPlayerManager.shared.cancelSleepTimer()
     }
 

@@ -77,12 +77,37 @@ export function usePlayerQueue(enabled: boolean = true) {
 	})
 }
 
+export interface SleepTimerState {
+	endAt: number | null
+	finishTrack: boolean
+	waiting: boolean
+}
+
+export function useSleepTimer() {
+	return useQuery<SleepTimerState | null>({
+		queryFn: async () => {
+			if (Orpheus.getSleepTimerState) {
+				return await Orpheus.getSleepTimerState()
+			}
+			const endAt = await Orpheus.getSleepTimerEndTime()
+			return endAt ? { endAt, finishTrack: false, waiting: false } : null
+		},
+		queryKey: orpheusQueryKeys.sleepTimer(),
+		refetchInterval: (query) => {
+			const data = query.state.data
+			return data?.waiting ? 1000 : false
+		},
+		gcTime: 0,
+		staleTime: 0,
+	})
+}
+
 export function useSleepTimerEndTime() {
 	return useQuery({
 		queryFn: async () => {
 			return await Orpheus.getSleepTimerEndTime()
 		},
-		queryKey: orpheusQueryKeys.sleepTimer(),
+		queryKey: [...orpheusQueryKeys.sleepTimer(), 'endTime'] as const,
 		gcTime: 0,
 		staleTime: 0,
 	})

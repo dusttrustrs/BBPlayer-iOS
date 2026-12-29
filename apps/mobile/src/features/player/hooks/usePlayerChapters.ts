@@ -14,8 +14,9 @@ import playerProgressEmitter from '@/lib/player/progressListener'
 
 export function usePlayerChapters() {
 	const mode = useValue(playbackContextStore$.context.mode)
-	const nativeDuration = useTrackDuration()
-	const player = useBilibiliPlayerInfo(mode === 'podcast')
+	const isPodcast = mode === 'podcast'
+	const nativeDuration = useTrackDuration(false, isPodcast)
+	const player = useBilibiliPlayerInfo(isPodcast)
 	const { track, trackId, enabled, info } = player
 	const duration = nativeDuration > 0 ? nativeDuration : (track?.duration ?? 0)
 	const chapters = useMemo(
@@ -23,7 +24,7 @@ export function usePlayerChapters() {
 		[enabled, info.data?.view_points, duration],
 	)
 	return {
-		podcast: mode === 'podcast',
+		podcast: isPodcast,
 		trackId,
 		chapters,
 		isLoading: player.isLoading,

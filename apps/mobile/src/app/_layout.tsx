@@ -11,7 +11,7 @@ import * as Sentry from '@sentry/react-native'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import * as Application from 'expo-application'
 import { Observe, ObserveRoot } from 'expo-observe'
-import { router, Stack, useSegments } from 'expo-router'
+import { router, Stack, useRouter, useSegments } from 'expo-router'
 import * as Updates from 'expo-updates'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppStateStatus } from 'react-native'
@@ -32,7 +32,6 @@ import AppProviders from '@/components/providers'
 import { useFeatureTracking } from '@/hooks/analytics/useFeatureTracking'
 import useCheckUpdate from '@/hooks/app/useCheckUpdate'
 import { useFastMigrations } from '@/hooks/app/useFastMigrations'
-import usePendingUpdatePrompt from '@/hooks/app/usePendingUpdatePrompt'
 import {
 	nowPlayingBarStore$,
 	shouldHideNowPlayingBar,
@@ -48,7 +47,10 @@ import {
 } from '@/hooks/stores/useAppVolumeStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
-import { useModalStore } from '@/hooks/stores/useModalStore'
+import {
+	registerModalHostNavigation,
+	useModalStore,
+} from '@/hooks/stores/useModalStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { initPlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
@@ -220,6 +222,7 @@ function RootLayout() {
 		segmentsRef.current = segments
 	}, [segments])
 
+	const modalRouter = useRouter()
 	const topModal = useModalStore(
 		(state) => state.modals[state.modals.length - 1],
 	)
@@ -229,8 +232,12 @@ function RootLayout() {
 	const { success: migrationsSuccess, error: migrationsError } =
 		useFastMigrations(drizzleDb, migrations)
 	useCheckUpdate()
-	usePendingUpdatePrompt()
 	useFeatureTracking()
+
+	useEffect(() => {
+		if (!isReady || !migrationsSuccess) return
+		return registerModalHostNavigation(() => modalRouter.navigate('/modal'))
+	}, [isReady, migrationsSuccess, modalRouter])
 
 	useEffect(() => {
 		applyAppOrientation(enableIPadMode)
