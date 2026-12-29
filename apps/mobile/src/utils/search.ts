@@ -241,7 +241,21 @@ export async function matchSearchStrategies(
 export function navigateWithSearchStrategy(
 	strategy: SearchStrategy,
 	router: Router,
+	options: { replace?: boolean } = {},
 ) {
+	const navigateToSearchResults = (query: string) => {
+		const href = {
+			pathname: '/playlist/remote/search-result/global/[query]',
+			params: { query },
+		} as const
+
+		if (options.replace) {
+			router.replace(href)
+		} else {
+			router.navigate(href)
+		}
+	}
+
 	switch (strategy.type) {
 		case 'BVID':
 			logger.debug('Navigating to PlaylistMultipage with bvid', {
@@ -281,20 +295,14 @@ export function navigateWithSearchStrategy(
 			return 0
 		case 'SEARCH':
 			logger.debug('Navigating to SearchResult', { query: strategy.query })
-			router.navigate({
-				pathname: '/playlist/remote/search-result/global/[query]',
-				params: { query: strategy.query },
-			})
+			navigateToSearchResults(strategy.query)
 			return 1
 		case 'INVALID_URL_NO_CTYPE':
 			toast.error('链接中未找到 ctype 参数，你确定复制全了吗？')
 			return 0
 		case 'B23_RESOLVE_ERROR':
 			toastAndLogError('解析 b23.tv 短链接失败', strategy.error, 'Utils.Search')
-			router.navigate({
-				pathname: '/playlist/remote/search-result/global/[query]',
-				params: { query: strategy.query },
-			})
+			navigateToSearchResults(strategy.query)
 			return 1
 		case 'B23_NO_BVID_ERROR':
 			toastAndLogError(
@@ -302,10 +310,7 @@ export function navigateWithSearchStrategy(
 				new Error(strategy.resolvedUrl),
 				'Utils.Search',
 			)
-			router.navigate({
-				pathname: '/playlist/remote/search-result/global/[query]',
-				params: { query: strategy.query },
-			})
+			navigateToSearchResults(strategy.query)
 			return 1
 		case 'AV_PARSE_ERROR':
 			toastAndLogError(
@@ -313,10 +318,7 @@ export function navigateWithSearchStrategy(
 				new Error(strategy.query),
 				'Utils.Search',
 			)
-			router.navigate({
-				pathname: '/playlist/remote/search-result/global/[query]',
-				params: { query: strategy.query },
-			})
+			navigateToSearchResults(strategy.query)
 			return 1
 	}
 }

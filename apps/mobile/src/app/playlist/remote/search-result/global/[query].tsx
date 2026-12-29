@@ -9,7 +9,6 @@ import {
 	useState,
 } from 'react'
 import { Pressable, RefreshControl, StyleSheet, View } from 'react-native'
-import { useMMKVObject } from 'react-native-mmkv'
 import { Text, useTheme } from 'react-native-paper'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
@@ -28,8 +27,8 @@ import {
 	PlaylistTrackListSkeleton,
 	TrackListItemSkeletonGroup,
 } from '@/features/playlist/skeletons/PlaylistSkeleton'
-import type { SearchHistoryItem } from '@/features/search/SearchHistory'
 import SearchSuggestions from '@/features/search/SearchSuggestions'
+import { useSearchHistory } from '@/features/search/useSearchHistory'
 import { useSearchResults } from '@/hooks/queries/bilibili/search'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
 import { useModalStore } from '@/hooks/stores/useModalStore'
@@ -38,16 +37,12 @@ import { analyticsService } from '@/lib/services/analyticsService'
 import type { BilibiliSearchVideo } from '@/types/apis/bilibili'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
-import { mmkv } from '@/utils/mmkv-instance'
 import {
 	matchSearchStrategies,
 	navigateWithSearchStrategy,
 } from '@/utils/search'
 import { formatMMSSToSeconds } from '@/utils/time'
 import toast from '@/utils/toast'
-
-const SEARCH_HISTORY_KEY = 'bilibili_search_history'
-const MAX_SEARCH_HISTORY = 10
 
 const mapApiItemToTrack = (apiItem: BilibiliSearchVideo): BilibiliTrack => {
 	return {
@@ -91,15 +86,28 @@ export default function SearchResultsPage() {
 		exitSelectMode,
 		setSelected,
 	} = useTrackSelection()
+
+	// 只让最后一次提交生效，避免先提交但解析较慢的关键词覆盖后提交的
+	const latestSubmitIdRef = useRef(0)
+
+	// 进入多选会拦截 router.replace，作废还在解析中的提交，避免只写了历史却没跳转
+	const handleEnterSelectMode = useCallback(
+		(id: number) => {
+			latestSubmitIdRef.current++
+			enterSelectMode(id)
+		},
+		[enterSelectMode],
+	)
+
 	const selection = useMemo(
 		() => ({
 			active: selectMode,
 			selected,
 			toggle,
-			enter: enterSelectMode,
+			enter: handleEnterSelectMode,
 			setSelected,
 		}),
-		[selectMode, selected, toggle, enterSelectMode, setSelected],
+		[selectMode, selected, toggle, handleEnterSelectMode, setSelected],
 	)
 	const [refreshing, setRefreshing] = useState(false)
 	const [isSearching, setIsSearching] = useState(false)
@@ -116,10 +124,7 @@ export default function SearchResultsPage() {
 		searchOverlayState.showSuggestions &&
 		searchOverlayState.query.trim().length > 0 &&
 		deferredSuggestionQuery.trim().length > 0
-	const [searchHistory, setSearchHistory] = useMMKVObject<SearchHistoryItem[]>(
-		SEARCH_HISTORY_KEY,
-		mmkv,
-	)
+	const { addSearchHistory } = useSearchHistory()
 	const openModal = useModalStore((state) => state.open)
 
 	const { listRef, handleDoubleTap } = useDoubleTapScrollToTop()
@@ -142,51 +147,33 @@ export default function SearchResultsPage() {
 
 	const { trackMenuItems, playTrack } = useSearchInteractions()
 
-	const addSearchHistory = useCallback(
-		(nextQuery: string) => {
-			if (!nextQuery.trim()) return
-			try {
-				const newItem: SearchHistoryItem = {
-					id: `history_${Date.now()}`,
-					text: nextQuery,
-					timestamp: Date.now(),
-				}
-				const currentHistory = searchHistory ?? []
-				const filtered = currentHistory.filter(
-					(item) => item.text.toLowerCase() !== nextQuery.toLowerCase(),
-				)
-				const newHistory = [newItem, ...filtered].slice(0, MAX_SEARCH_HISTORY)
-				setSearchHistory(newHistory)
-			} catch (error) {
-				toastAndLogError('保存搜索历史失败', error, 'UI.Search')
-			}
-		},
-		[searchHistory, setSearchHistory],
-	)
-
 	const handleSubmitSearch = useCallback(
 		async (nextQuery: string) => {
 			const trimmed = nextQuery.trim()
 			if (!trimmed) return
+			const submitId = ++latestSubmitIdRef.current
+			if (trimmed === (query ?? '').trim()) {
+				void refetch()
+				return
+			}
 			setIsSearching(true)
 			try {
 				const result = await matchSearchStrategies(trimmed)
-				if (result.type === 'SEARCH') {
-					addSearchHistory(result.query)
-					router.replace({
-						pathname: '/playlist/remote/search-result/global/[query]',
-						params: { query: result.query },
-					})
-				} else if (navigateWithSearchStrategy(result, router) === 1) {
+				if (submitId !== latestSubmitIdRef.current) return
+				if (
+					navigateWithSearchStrategy(result, router, { replace: true }) === 1
+				) {
 					addSearchHistory(trimmed)
 				}
 			} catch (error) {
 				toastAndLogError('搜索失败，请重试', error, 'UI.Search')
 			} finally {
-				setIsSearching(false)
+				if (submitId === latestSubmitIdRef.current) {
+					setIsSearching(false)
+				}
 			}
 		},
-		[addSearchHistory, router],
+		[addSearchHistory, query, refetch, router],
 	)
 
 	const handleSuggestionPress = useCallback(

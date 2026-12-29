@@ -146,12 +146,18 @@ export default function SearchResultsPage() {
 
 	const handleSubmitSearch = useCallback(
 		(nextQuery: string) => {
+			const trimmed = nextQuery.trim()
+			if (!trimmed) return
+			if (trimmed === (query ?? '').trim()) {
+				void refetch()
+				return
+			}
 			router.replace({
 				pathname: '/playlist/remote/search-result/fav/[query]',
-				params: { query: nextQuery },
+				params: { query: trimmed },
 			})
 		},
-		[router],
+		[query, refetch, router],
 	)
 
 	const handleSuggestionPress = useCallback(

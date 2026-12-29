@@ -289,13 +289,9 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 			collapseSearch(false)
 			return
 		}
-		if (trimmed === query.trim()) {
-			collapseSearch(false)
-			return
-		}
 		collapseSearch(false)
 		void onSubmitSearch(trimmed)
-	}, [collapseSearch, inputQuery, onSubmitSearch, query])
+	}, [collapseSearch, inputQuery, onSubmitSearch])
 
 	const handleClearOrClose = useCallback(() => {
 		if (inputQuery.length > 0) {
