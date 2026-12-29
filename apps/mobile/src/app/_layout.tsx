@@ -530,6 +530,7 @@ function RootLayout() {
 						<Stack.Screen
 							name='player'
 							options={{
+								presentation: 'transparentModal',
 								animation: 'slide_from_bottom',
 								headerShown: false,
 							}}

@@ -45,6 +45,7 @@ import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSub
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { PlayerVideoLyricsPreview } from '@/features/player/components/visuals/PlayerVideoLyricsPreview'
+import { usePlayerSwipeDismissGesture } from '@/features/player/hooks/PlayerDismissContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
@@ -574,22 +575,12 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		usePlayerCommentsStore.getState().open()
 	}, [])
 
-	// 底部向上滑动手势：开启卡片样式评论区
-	const bottomCommentsGesture = useMemo(() => {
-		return Gesture.Pan()
-			.enabled(enableSwipeToOpenComments && !isDraggingSlider)
-			.activeOffsetY([-15, 15])
-			.failOffsetX([-25, 25])
-			.onEnd((e) => {
-				'worklet'
-				if (
-					e.translationY < -30 ||
-					(e.translationY < -15 && e.velocityY < -350)
-				) {
-					scheduleOnRN(handleOpenCommentsCard)
-				}
-			})
-	}, [enableSwipeToOpenComments, isDraggingSlider, handleOpenCommentsCard])
+	// 底部手势：上滑打开评论区，下滑交互式收起播放器
+	const bottomControlsGesture = usePlayerSwipeDismissGesture({
+		enabled: !isDraggingSlider,
+		enableSwipeUpComments: enableSwipeToOpenComments,
+		onOpenComments: handleOpenCommentsCard,
+	})
 
 	// 0 = 刚旋转完（元素还在「旧位置」），1 = 各就各位；每次方向变化重播一遍编排
 	const p = useSharedValue(1)
@@ -829,7 +820,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								isLandscape={true}
 							/>
 						) : (
-							<GestureDetector gesture={bottomCommentsGesture}>
+							<GestureDetector gesture={bottomControlsGesture}>
 								<View style={styles.landscapeRightContent}>
 									<Animated.View style={infoStyle}>
 										<TrackInfo
@@ -1054,7 +1045,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						</Animated.View>
 					)}
 
-					<GestureDetector gesture={bottomCommentsGesture}>
+					<GestureDetector gesture={bottomControlsGesture}>
 						<Animated.View
 							pointerEvents={isVideoMode && immersiveMode ? 'none' : 'auto'}
 							onLayout={(event) => {

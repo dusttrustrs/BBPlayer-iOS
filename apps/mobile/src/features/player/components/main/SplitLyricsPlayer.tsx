@@ -18,6 +18,7 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
+import { GestureDetector } from 'react-native-gesture-handler'
 import { Icon, Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
 	Easing,
@@ -44,6 +45,7 @@ import {
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
+import { usePlayerSwipeDismissGesture } from '@/features/player/hooks/PlayerDismissContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
@@ -274,6 +276,13 @@ export function SplitLyricsPlayer({
 
 	const phoneLandscapeTopHeightSV = useSharedValue(110)
 	const ipadControlsHeightSV = useSharedValue(215)
+	const [isDraggingSlider, setIsDraggingSlider] = useState(false)
+	const noopOpenComments = useCallback(() => {}, [])
+	const bottomDismissGesture = usePlayerSwipeDismissGesture({
+		enabled: !isDraggingSlider,
+		enableSwipeUpComments: false,
+		onOpenComments: noopOpenComments,
+	})
 
 	const leftAnimStyle = useAnimatedStyle(() => ({
 		opacity: 0.4 + 0.6 * entrance.value,
@@ -1183,54 +1192,59 @@ export function SplitLyricsPlayer({
 						</Animated.View>
 					)}
 
-					<Animated.View
-						pointerEvents={immersiveMode ? 'none' : 'auto'}
-						onLayout={(e) => {
-							const h = Math.round(e.nativeEvent.layout.height)
-							if (h > 0) {
-								setPortraitBottomMeasured((prev) =>
-									prev !== null && Math.abs(prev - h) <= 1 ? prev : h,
-								)
-							}
-						}}
-						style={[
-							styles.phonePortraitBottomDeck,
-							{
-								left: contentPadH,
-								right: contentPadH,
-								paddingBottom: padBottom,
-							},
-							isIPadPortrait && {
-								paddingTop: 12,
-								gap: isLargeIPadPortrait ? 14 : 10,
-							},
-							portraitBottomImmersiveStyle,
-						]}
-					>
-						<View style={styles.sliderSection}>
-							<PlayerSlider fullWidth />
-						</View>
-						{isIPadPortrait
-							? renderTransportRow({
-									transportBtnSize: isLargeIPadPortrait ? 48 : 44,
-									sideIconSize: isLargeIPadPortrait ? 26 : 24,
-									mainSkipSize: isLargeIPadPortrait ? 46 : 40,
-									mainPlaySize: isLargeIPadPortrait ? 92 : 80,
-									mainControlsGap: isLargeIPadPortrait ? 44 : 32,
-									compactSize: false,
-								})
-							: renderTransportRow({
-									transportBtnSize: 38,
-									sideIconSize: 21,
-									mainSkipSize: 34,
-									mainPlaySize: 66,
-									mainControlsGap: 18,
-									compactSize: false,
-								})}
-						<View style={styles.phoneVolumeSection}>
-							<AppVolumeSlider />
-						</View>
-					</Animated.View>
+					<GestureDetector gesture={bottomDismissGesture}>
+						<Animated.View
+							pointerEvents={immersiveMode ? 'none' : 'auto'}
+							onLayout={(e) => {
+								const h = Math.round(e.nativeEvent.layout.height)
+								if (h > 0) {
+									setPortraitBottomMeasured((prev) =>
+										prev !== null && Math.abs(prev - h) <= 1 ? prev : h,
+									)
+								}
+							}}
+							style={[
+								styles.phonePortraitBottomDeck,
+								{
+									left: contentPadH,
+									right: contentPadH,
+									paddingBottom: padBottom,
+								},
+								isIPadPortrait && {
+									paddingTop: 12,
+									gap: isLargeIPadPortrait ? 14 : 10,
+								},
+								portraitBottomImmersiveStyle,
+							]}
+						>
+							<View style={styles.sliderSection}>
+								<PlayerSlider
+									fullWidth
+									onDragStateChange={setIsDraggingSlider}
+								/>
+							</View>
+							{isIPadPortrait
+								? renderTransportRow({
+										transportBtnSize: isLargeIPadPortrait ? 48 : 44,
+										sideIconSize: isLargeIPadPortrait ? 26 : 24,
+										mainSkipSize: isLargeIPadPortrait ? 46 : 40,
+										mainPlaySize: isLargeIPadPortrait ? 92 : 80,
+										mainControlsGap: isLargeIPadPortrait ? 44 : 32,
+										compactSize: false,
+									})
+								: renderTransportRow({
+										transportBtnSize: 38,
+										sideIconSize: 21,
+										mainSkipSize: 34,
+										mainPlaySize: 66,
+										mainControlsGap: 18,
+										compactSize: false,
+									})}
+							<View style={styles.phoneVolumeSection}>
+								<AppVolumeSlider />
+							</View>
+						</Animated.View>
+					</GestureDetector>
 				</View>
 			</Show>
 		)
@@ -1424,27 +1438,32 @@ export function SplitLyricsPlayer({
 							</Animated.View>
 						)}
 
-						<Animated.View
-							pointerEvents={immersiveMode ? 'none' : 'auto'}
-							style={[styles.phoneLandscapeControls, controlsImmersiveStyle]}
-						>
-							<View style={styles.sliderSection}>
-								<PlayerSlider fullWidth />
-							</View>
-							{renderTransportRow({
-								transportBtnSize: 38,
-								sideIconSize: 21,
-								mainSkipSize: 36,
-								mainPlaySize: 68,
-								mainControlsGap: 18,
-								compactSize: false,
-							})}
-							{(!isVideoMode || availHeight >= 310) && (
-								<View style={styles.phoneVolumeSection}>
-									<AppVolumeSlider />
+						<GestureDetector gesture={bottomDismissGesture}>
+							<Animated.View
+								pointerEvents={immersiveMode ? 'none' : 'auto'}
+								style={[styles.phoneLandscapeControls, controlsImmersiveStyle]}
+							>
+								<View style={styles.sliderSection}>
+									<PlayerSlider
+										fullWidth
+										onDragStateChange={setIsDraggingSlider}
+									/>
 								</View>
-							)}
-						</Animated.View>
+								{renderTransportRow({
+									transportBtnSize: 38,
+									sideIconSize: 21,
+									mainSkipSize: 36,
+									mainPlaySize: 68,
+									mainControlsGap: 18,
+									compactSize: false,
+								})}
+								{(!isVideoMode || availHeight >= 310) && (
+									<View style={styles.phoneVolumeSection}>
+										<AppVolumeSlider />
+									</View>
+								)}
+							</Animated.View>
+						</GestureDetector>
 					</Animated.View>
 
 					<Animated.View style={[styles.rightColumn, rightAnimStyle]}>
@@ -1663,34 +1682,39 @@ export function SplitLyricsPlayer({
 					)}
 				</Animated.View>
 
-				<Animated.View
-					pointerEvents={immersiveMode ? 'none' : 'auto'}
-					onLayout={(e) => {
-						const h = e.nativeEvent.layout.height
-						if (h > 0) ipadControlsHeightSV.set(h)
-					}}
-					style={[styles.controlsImmersiveWrap, controlsImmersiveStyle]}
-				>
-					{/* 进度条 */}
-					<View style={styles.sliderSection}>
-						<PlayerSlider fullWidth />
-					</View>
+				<GestureDetector gesture={bottomDismissGesture}>
+					<Animated.View
+						pointerEvents={immersiveMode ? 'none' : 'auto'}
+						onLayout={(e) => {
+							const h = e.nativeEvent.layout.height
+							if (h > 0) ipadControlsHeightSV.set(h)
+						}}
+						style={[styles.controlsImmersiveWrap, controlsImmersiveStyle]}
+					>
+						{/* 进度条 */}
+						<View style={styles.sliderSection}>
+							<PlayerSlider
+								fullWidth
+								onDragStateChange={setIsDraggingSlider}
+							/>
+						</View>
 
-					{/* 5 键单行播放控制 */}
-					{renderTransportRow({
-						transportBtnSize,
-						sideIconSize,
-						mainSkipSize,
-						mainPlaySize,
-						mainControlsGap,
-						compactSize: isCompactWidth,
-					})}
+						{/* 5 键单行播放控制 */}
+						{renderTransportRow({
+							transportBtnSize,
+							sideIconSize,
+							mainSkipSize,
+							mainPlaySize,
+							mainControlsGap,
+							compactSize: isCompactWidth,
+						})}
 
-					{/* 最下方：App 独立音量控制条 */}
-					<View style={styles.volumeSection}>
-						<AppVolumeSlider />
-					</View>
-				</Animated.View>
+						{/* 最下方：App 独立音量控制条 */}
+						<View style={styles.volumeSection}>
+							<AppVolumeSlider />
+						</View>
+					</Animated.View>
+				</GestureDetector>
 			</View>
 		</View>
 	)
