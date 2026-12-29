@@ -79,6 +79,10 @@ export const PlayerFullscreenVideoModal = memo(
 			top: number
 			right: number
 		} | null>(null)
+		const [surfaceSize, setSurfaceSize] = useState<{
+			width: number
+			height: number
+		} | null>(null)
 		const qualityPillRef = useRef<View>(null)
 		const [isDraggingSlider, setIsDraggingSlider] = useState(false)
 		const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -143,10 +147,13 @@ export const PlayerFullscreenVideoModal = memo(
 			})
 		}, [toggleRotationLock])
 
+		const effectiveWidth = surfaceSize?.width ?? screenWidth
+		const effectiveHeight = surfaceSize?.height ?? screenHeight
+
 		const surface = useVideoSurfaceGestures({
-			width: screenWidth,
-			height: screenHeight,
-			resetKey: `${videoCtx?.trackKey ?? ''}|${resizeMode}|${Math.round(screenWidth)}x${Math.round(screenHeight)}`,
+			width: effectiveWidth,
+			height: effectiveHeight,
+			resetKey: `${videoCtx?.trackKey ?? ''}|${resizeMode}|${Math.round(effectiveWidth)}x${Math.round(effectiveHeight)}`,
 			onSingleTap: handleSingleTap,
 			onDoubleTapLeft: handleDoubleTapLeft,
 			onDoubleTapCenter: handleDoubleTapCenter,
@@ -335,6 +342,17 @@ export const PlayerFullscreenVideoModal = memo(
 					<View
 						style={StyleSheet.absoluteFill}
 						collapsable={false}
+						onLayout={(e) => {
+							const w = Math.round(e.nativeEvent.layout.width)
+							const h = Math.round(e.nativeEvent.layout.height)
+							if (w > 0 && h > 0) {
+								setSurfaceSize((prev) =>
+									prev && prev.width === w && prev.height === h
+										? prev
+										: { width: w, height: h },
+								)
+							}
+						}}
 						accessibilityLabel='全屏视频画面，轻点显示控制，双击左右快退或快进15秒，双击中间播放或暂停，双指缩放画面'
 					/>
 				</GestureDetector>
