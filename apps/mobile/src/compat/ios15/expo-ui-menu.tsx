@@ -680,30 +680,32 @@ export const MenuView = forwardRef<MenuComponentRef, MenuComponentProps>(
 			}
 		}, [mounted, openSeq, progress])
 
-		const triggerNode = isValidElement<TriggerElementProps>(children) ? (
-			shouldOpenOnLongPress ? (
-				cloneElement(children, {
-					onLongPress: (...args: unknown[]) => {
-						children.props.onLongPress?.(...args)
-						if (!children.props.disabled) openMenu()
-					},
-				})
+		const triggerNode =
+			isValidElement<TriggerElementProps>(children) &&
+			children.type !== View ? (
+				shouldOpenOnLongPress ? (
+					cloneElement(children, {
+						onLongPress: (...args: unknown[]) => {
+							children.props.onLongPress?.(...args)
+							if (!children.props.disabled) openMenu()
+						},
+					})
+				) : (
+					cloneElement(children, {
+						onPress: (...args: unknown[]) => {
+							children.props.onPress?.(...args)
+							if (!children.props.disabled) openMenu()
+						},
+					})
+				)
 			) : (
-				cloneElement(children, {
-					onPress: (...args: unknown[]) => {
-						children.props.onPress?.(...args)
-						if (!children.props.disabled) openMenu()
-					},
-				})
+				<Pressable
+					onPress={shouldOpenOnLongPress ? undefined : openMenu}
+					onLongPress={shouldOpenOnLongPress ? openMenu : undefined}
+				>
+					{children}
+				</Pressable>
 			)
-		) : (
-			<Pressable
-				onPress={shouldOpenOnLongPress ? undefined : openMenu}
-				onLongPress={shouldOpenOnLongPress ? openMenu : undefined}
-			>
-				{children}
-			</Pressable>
-		)
 
 		const menuTintColor = isDark
 			? 'rgba(26, 26, 30, 0.46)'
