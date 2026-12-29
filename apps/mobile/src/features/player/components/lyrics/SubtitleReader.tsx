@@ -18,12 +18,14 @@ export function SubtitleReaderToolbar({
 	canSelect,
 	canSearch,
 	onSelect,
+	horizontalPadding,
 }: {
 	store: SubtitleReaderStore
 	label: string
 	canSelect: boolean
 	canSearch: boolean
 	onSelect: () => void
+	horizontalPadding?: number
 }) {
 	const visible = useValue(store.state$.searchVisible)
 	const search = useValue(store.state$.search)
@@ -43,6 +45,7 @@ export function SubtitleReaderToolbar({
 			resultIndex={resultIndex}
 			resultCount={resultCount}
 			onSelect={onSelect}
+			horizontalPadding={horizontalPadding}
 			onOpen={store.openSearch}
 			onClose={() => {
 				Keyboard.dismiss()
@@ -60,11 +63,21 @@ export function SubtitleReaderToolbar({
 function ReadingSubtitles({
 	store,
 	active,
+	compactTop = false,
+	onScrollReachTop,
+	onScrollDownIntent,
 }: {
 	store: SubtitleReaderStore
 	active: boolean
+	compactTop?: boolean
+	onScrollReachTop?: () => void
+	onScrollDownIntent?: () => void
 }) {
 	const list = useRef<LegendListRef>(null)
+	const isDraggingRef = useRef(false)
+	const dragStartYRef = useRef(0)
+	const reachedTopThisDragRef = useRef(false)
+
 	useEffect(
 		() =>
 			observe(() => {
@@ -95,10 +108,36 @@ function ReadingSubtitles({
 				viewPosition: 0.2,
 			}}
 			keyExtractor={(item) => item.id}
-			contentContainerStyle={styles.content}
+			contentContainerStyle={[
+				styles.content,
+				compactTop && styles.contentCompactTop,
+			]}
 			keyboardShouldPersistTaps='handled'
 			keyboardDismissMode='on-drag'
-			onScrollBeginDrag={store.pauseFollowing}
+			scrollEventThrottle={32}
+			onScrollBeginDrag={(event) => {
+				store.pauseFollowing()
+				isDraggingRef.current = true
+				dragStartYRef.current = event.nativeEvent.contentOffset.y
+				reachedTopThisDragRef.current = false
+			}}
+			onScrollEndDrag={() => {
+				isDraggingRef.current = false
+			}}
+			onScroll={(event) => {
+				const y = event.nativeEvent.contentOffset.y
+				if (
+					!reachedTopThisDragRef.current &&
+					((y <= 10 && dragStartYRef.current > 10) ||
+						(isDraggingRef.current && y <= -16))
+				) {
+					reachedTopThisDragRef.current = true
+					onScrollReachTop?.()
+				}
+				if (isDraggingRef.current && y > dragStartYRef.current + 36 && y > 24) {
+					onScrollDownIntent?.()
+				}
+			}}
 			onViewableItemsChanged={({
 				viewableItems,
 			}: {
@@ -177,9 +216,15 @@ function SearchSubtitles({ store }: { store: SubtitleReaderStore }) {
 export function SubtitleTranscript({
 	store,
 	active,
+	compactTop = false,
+	onScrollReachTop,
+	onScrollDownIntent,
 }: {
 	store: SubtitleReaderStore
 	active: boolean
+	compactTop?: boolean
+	onScrollReachTop?: () => void
+	onScrollDownIntent?: () => void
 }) {
 	const searching = useValue(() => !!store.state$.query.get())
 	const hasSearched = useValue(() => !!store.state$.searchResults.get().query)
@@ -196,6 +241,9 @@ export function SubtitleTranscript({
 				<ReadingSubtitles
 					store={store}
 					active={active}
+					compactTop={compactTop}
+					onScrollReachTop={onScrollReachTop}
+					onScrollDownIntent={onScrollDownIntent}
 				/>
 			</View>
 			{hasSearched && (
@@ -253,6 +301,7 @@ const styles = StyleSheet.create({
 	container: { flex: 1 },
 	hidden: { opacity: 0 },
 	content: { paddingTop: 60, paddingBottom: 80 },
+	contentCompactTop: { paddingTop: 16 },
 	empty: { padding: 24, alignItems: 'center' },
 	locateButton: { position: 'absolute', right: 16, bottom: 16 },
 })

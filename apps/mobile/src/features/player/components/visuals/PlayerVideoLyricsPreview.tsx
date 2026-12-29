@@ -1,7 +1,14 @@
 import { Orpheus, useIsPlaying } from '@bbplayer/orpheus'
 import { parseAndMergeLyrics } from '@bbplayer/splash'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, useColorScheme, View } from 'react-native'
+import {
+	Pressable,
+	type StyleProp,
+	StyleSheet,
+	useColorScheme,
+	View,
+	type ViewStyle,
+} from 'react-native'
 import { Icon, Text, useTheme } from 'react-native-paper'
 
 import {
@@ -40,9 +47,11 @@ function findActiveIndexByTimeMs(
 export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 	isPodcast,
 	onPress,
+	style,
 }: {
 	isPodcast: boolean
 	onPress: () => void
+	style?: StyleProp<ViewStyle>
 }) {
 	const { colors } = useTheme()
 	const isDark = useColorScheme() === 'dark'
@@ -192,6 +201,7 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 						: 'rgba(0, 0, 0, 0.08)',
 					opacity: pressed ? 0.72 : 1,
 				},
+				style,
 			]}
 			accessibilityRole='button'
 			accessibilityLabel={isPodcast ? '查看全部字幕' : '查看全部歌词'}

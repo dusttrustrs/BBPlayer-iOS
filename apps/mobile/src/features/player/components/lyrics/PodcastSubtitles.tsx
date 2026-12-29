@@ -15,11 +15,14 @@ import Animated, {
 	Extrapolation,
 	interpolate,
 	useAnimatedStyle,
+	useSharedValue,
+	withTiming,
 	type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import Button from '@/components/common/Button'
+import { EASING_EMPHASIZED_DECEL } from '@/constants/motion'
 import { MainPlaybackControls } from '@/features/player/components/controls/PlayerControlContent'
 import { PlayerSlider } from '@/features/player/components/main/PlayerSlider'
 import { usePlayerSubtitles } from '@/features/player/hooks/usePlayerSubtitles'
@@ -36,6 +39,8 @@ import {
 	SubtitleTranscript,
 } from './SubtitleReader'
 
+const TOOLBAR_AUTO_COLLAPSE_MS = 3500
+
 export function PodcastSubtitles({
 	active,
 	embedded = false,
@@ -43,6 +48,10 @@ export function PodcastSubtitles({
 	immersiveProgress,
 	topInset,
 	immersiveTopInset,
+	collapsibleToolbar = false,
+	videoSpacerHeight,
+	toolbarHeightSV,
+	toolbarHorizontalPadding,
 }: {
 	active: boolean
 	embedded?: boolean
@@ -50,6 +59,10 @@ export function PodcastSubtitles({
 	immersiveProgress?: SharedValue<number>
 	topInset?: number
 	immersiveTopInset?: number
+	collapsibleToolbar?: boolean
+	videoSpacerHeight?: number
+	toolbarHeightSV?: SharedValue<number>
+	toolbarHorizontalPadding?: number
 }) {
 	const data = usePlayerSubtitles(active)
 	const { lines, trackId } = data
@@ -72,6 +85,106 @@ export function PodcastSubtitles({
 
 	useSubtitlePlayback(store, active)
 	const playbackReady = useValue(store.state$.ready)
+	const searchVisible = useValue(store.state$.searchVisible)
+	const searchQuery = useValue(store.state$.search)
+	const useVideoCollapsibleToolbar =
+		collapsibleToolbar && videoSpacerHeight !== undefined
+
+	const [toolbarExpanded, setToolbarExpanded] = useState(true)
+	const [measuredToolbarHeight, setMeasuredToolbarHeight] = useState(52)
+	const localToolbarHeightSV = useSharedValue(
+		useVideoCollapsibleToolbar ? 52 : 0,
+	)
+	const toolbarOpacitySV = useSharedValue(1)
+
+	useEffect(() => {
+		if (useVideoCollapsibleToolbar && active) {
+			setToolbarExpanded(true)
+		}
+	}, [useVideoCollapsibleToolbar, active, sourceKey])
+
+	useEffect(() => {
+		if (
+			!useVideoCollapsibleToolbar ||
+			!active ||
+			!toolbarExpanded ||
+			searchVisible ||
+			searchQuery.trim() ||
+			pickerVisible ||
+			data.lines.length === 0
+		) {
+			return
+		}
+		const timer = setTimeout(() => {
+			setToolbarExpanded(false)
+		}, TOOLBAR_AUTO_COLLAPSE_MS)
+		return () => clearTimeout(timer)
+	}, [
+		useVideoCollapsibleToolbar,
+		active,
+		toolbarExpanded,
+		searchVisible,
+		searchQuery,
+		pickerVisible,
+		data.lines.length,
+	])
+
+	useEffect(() => {
+		const targetH = useVideoCollapsibleToolbar
+			? toolbarExpanded
+				? measuredToolbarHeight
+				: 0
+			: 0
+		localToolbarHeightSV.set(
+			withTiming(targetH, {
+				duration: 260,
+				easing: EASING_EMPHASIZED_DECEL,
+			}),
+		)
+		toolbarHeightSV?.set(
+			withTiming(targetH, {
+				duration: 260,
+				easing: EASING_EMPHASIZED_DECEL,
+			}),
+		)
+		toolbarOpacitySV.set(
+			withTiming(!useVideoCollapsibleToolbar || toolbarExpanded ? 1 : 0, {
+				duration: 220,
+				easing: EASING_EMPHASIZED_DECEL,
+			}),
+		)
+	}, [
+		useVideoCollapsibleToolbar,
+		toolbarExpanded,
+		measuredToolbarHeight,
+		localToolbarHeightSV,
+		toolbarHeightSV,
+		toolbarOpacitySV,
+	])
+
+	useEffect(() => {
+		if (!useVideoCollapsibleToolbar) {
+			toolbarHeightSV?.set(0)
+		}
+	}, [useVideoCollapsibleToolbar, toolbarHeightSV])
+
+	const handleScrollReachTop = useCallback(() => {
+		if (useVideoCollapsibleToolbar) {
+			setToolbarExpanded(true)
+		}
+	}, [useVideoCollapsibleToolbar])
+
+	const handleScrollDownIntent = useCallback(() => {
+		if (
+			useVideoCollapsibleToolbar &&
+			!searchVisible &&
+			!searchQuery.trim() &&
+			!pickerVisible
+		) {
+			setToolbarExpanded(false)
+		}
+	}, [useVideoCollapsibleToolbar, searchVisible, searchQuery, pickerVisible])
+
 	const showControls =
 		!embedded && !isLandscape && height - insets.bottom >= 520
 	const controlsPaddingBottom = Math.max(insets.bottom + 14, 24)
@@ -82,6 +195,14 @@ export function PodcastSubtitles({
 		: 0
 	const collapsedBottomPadding = Math.max(insets.bottom + 8, 16)
 	const openPicker = useCallback(() => setPickerVisible(true), [])
+
+	const collapsibleToolbarAnimStyle = useAnimatedStyle(
+		() => ({
+			height: localToolbarHeightSV.value,
+			opacity: toolbarOpacitySV.value,
+		}),
+		[localToolbarHeightSV, toolbarOpacitySV],
+	)
 
 	const containerAnimStyle = useAnimatedStyle(() => {
 		if (
@@ -182,17 +303,55 @@ export function PodcastSubtitles({
 
 	return (
 		<Animated.View
+			pointerEvents={useVideoCollapsibleToolbar ? 'box-none' : 'auto'}
 			style={[styles.container, containerAnimStyle]}
 			onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
 			testID='player-subtitles-view'
 		>
-			<SubtitleReaderToolbar
-				store={store}
-				label={data.selected ? subtitleLabel(data.selected) : 'B 站字幕'}
-				canSelect={!!data.tracks.length}
-				canSearch={!!data.lines.length}
-				onSelect={openPicker}
-			/>
+			{useVideoCollapsibleToolbar ? (
+				<>
+					<Animated.View
+						pointerEvents={toolbarExpanded ? 'auto' : 'none'}
+						style={[styles.collapsibleToolbarClip, collapsibleToolbarAnimStyle]}
+					>
+						<View
+							style={styles.collapsibleToolbarMeasure}
+							onLayout={(event) => {
+								const h = Math.ceil(event.nativeEvent.layout.height)
+								if (h > 0) {
+									setMeasuredToolbarHeight((prev) =>
+										Math.abs(prev - h) > 1 ? h : prev,
+									)
+								}
+							}}
+						>
+							<SubtitleReaderToolbar
+								store={store}
+								label={
+									data.selected ? subtitleLabel(data.selected) : 'B 站字幕'
+								}
+								canSelect={!!data.tracks.length}
+								canSearch={!!data.lines.length}
+								onSelect={openPicker}
+								horizontalPadding={toolbarHorizontalPadding}
+							/>
+						</View>
+					</Animated.View>
+					<View
+						pointerEvents='none'
+						style={{ height: videoSpacerHeight + 8 }}
+					/>
+				</>
+			) : (
+				<SubtitleReaderToolbar
+					store={store}
+					label={data.selected ? subtitleLabel(data.selected) : 'B 站字幕'}
+					canSelect={!!data.tracks.length}
+					canSearch={!!data.lines.length}
+					onSelect={openPicker}
+					horizontalPadding={toolbarHorizontalPadding}
+				/>
+			)}
 			<Animated.View style={[styles.transcript, transcriptAnimStyle]}>
 				{data.isLoading || (data.lines.length > 0 && !playbackReady) ? (
 					<View style={styles.message}>
@@ -238,7 +397,11 @@ export function PodcastSubtitles({
 								pointerEvents='none'
 							>
 								<LinearGradient
-									style={styles.edgeFade}
+									style={
+										useVideoCollapsibleToolbar
+											? styles.edgeFadeCompact
+											: styles.edgeFade
+									}
 									colors={['transparent', '#000']}
 									start={{ x: 0, y: 0 }}
 									end={{ x: 0, y: 1 }}
@@ -257,6 +420,9 @@ export function PodcastSubtitles({
 							key={sourceKey}
 							store={store}
 							active={active}
+							compactTop={useVideoCollapsibleToolbar}
+							onScrollReachTop={handleScrollReachTop}
+							onScrollDownIntent={handleScrollDownIntent}
 						/>
 					</MaskedView>
 				)}
@@ -368,6 +534,17 @@ const styles = StyleSheet.create({
 		zIndex: 2,
 	},
 	edgeFade: { height: 60 },
+	edgeFadeCompact: { height: 28 },
+	collapsibleToolbarClip: {
+		overflow: 'hidden',
+		position: 'relative',
+	},
+	collapsibleToolbarMeasure: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		top: 0,
+	},
 	maskSolid: { flex: 1, backgroundColor: '#000' },
 	message: {
 		flex: 1,

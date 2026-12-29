@@ -24,6 +24,7 @@ export function SubtitleSearchToolbar({
 	onClose,
 	onChangeSearch,
 	onNavigate,
+	horizontalPadding,
 }: {
 	label: string
 	canSelect: boolean
@@ -37,6 +38,7 @@ export function SubtitleSearchToolbar({
 	onClose: () => void
 	onChangeSearch: (value: string) => void
 	onNavigate: (direction: number) => void
+	horizontalPadding?: number
 }) {
 	const { colors } = useTheme()
 	const input = useRef<ComponentRef<typeof Searchbar>>(null)
@@ -70,7 +72,14 @@ export function SubtitleSearchToolbar({
 	const hasQuery = !!search.trim()
 
 	return (
-		<View style={styles.toolbar}>
+		<View
+			style={[
+				styles.toolbar,
+				horizontalPadding !== undefined
+					? { paddingHorizontal: horizontalPadding }
+					: undefined,
+			]}
+		>
 			<View style={styles.row}>
 				<Animated.View style={[styles.slot, languageStyle]}>
 					<TouchableRipple
