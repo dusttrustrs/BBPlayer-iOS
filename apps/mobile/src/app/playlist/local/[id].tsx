@@ -1674,10 +1674,21 @@ function LocalPlaylistContent({
 							)}
 						<MultiSelectToolbar
 							actions={{
-								selectAll: {
-									disabled: isResolvingSelection,
-									onPress: () => void selectAllTracks(),
-								},
+								selectAll: (() => {
+									const isAllSelected =
+										allLoadedTracks.length > 0 &&
+										selected.size >=
+											Math.max(
+												allLoadedTracks.length,
+												playlistMetadata.itemCount,
+											)
+									return {
+										active: isAllSelected,
+										accessibilityLabel: isAllSelected ? '取消全选' : '全选',
+										disabled: isResolvingSelection,
+										onPress: () => void selectAllTracks(),
+									}
+								})(),
 								invertSelect: {
 									disabled: isResolvingSelection,
 									onPress: () => void invertSelectedTracks(),
