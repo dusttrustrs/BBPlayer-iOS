@@ -172,6 +172,24 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		mode === 'podcast' && !isLandscape && !!currentTrack,
 	)
 	const [isDraggingSlider, setIsDraggingSlider] = useState(false)
+	const [controlsMeasuredHeight, setControlsMeasuredHeight] = useState<
+		number | null
+	>(null)
+	const isPodcastMode = mode === 'podcast'
+	const isVideoModeSV = useSharedValue(isVideoMode)
+	const isPodcastVideoSV = useSharedValue(isVideoMode && isPodcastMode)
+	const podcastToolbarHeightSV = useSharedValue(0)
+
+	useEffect(() => {
+		isVideoModeSV.set(isVideoMode)
+		isPodcastVideoSV.set(isVideoMode && isPodcastMode)
+	}, [isVideoMode, isPodcastMode, isVideoModeSV, isPodcastVideoSV])
+
+	useEffect(() => {
+		if (!isVideoMode || !isPodcastMode || !immersiveMode) {
+			podcastToolbarHeightSV.set(0)
+		}
+	}, [isVideoMode, isPodcastMode, immersiveMode, podcastToolbarHeightSV])
 
 	const estimatedViewportHeight = Math.max(1, height - insets.top - 56)
 	const [viewportHeight, setViewportHeight] = useState(estimatedViewportHeight)
@@ -624,26 +642,50 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const portraitVideoWidthPre = isTabletPortraitPre
 		? tabletStageMaxWidthPre
 		: Math.min(width - 24, 480)
-	const portraitVideoNaturalH = Math.max(
-		180,
-		Math.min(
-			portraitVideoWidthPre / videoAspectRatio,
-			Math.max(220, height - 430),
-		),
-	)
-	const portraitVideoCoverH = Math.max(
-		portraitVideoNaturalH,
-		Math.min(portraitVideoWidthPre * 0.76, Math.max(248, height - 400)),
-	)
-	const portraitVideoHeightPre =
-		resizeMode === 'cover' ? portraitVideoCoverH : portraitVideoNaturalH
 	const portraitVideoNormalTop = headerTopInset + 10
 	const portraitVideoImmersiveTop = Math.max(
 		insets.top + 46,
 		headerTopInset - 2,
 	)
+	const estimatedControlsHeight =
+		controlsMeasuredHeight ??
+		(isLargeTabletPortraitPre
+			? Math.max(insets.bottom + 24, 32) + 216
+			: Math.max(insets.bottom + 20, 20) +
+				162 +
+				(enableSwipeToOpenComments ? 13 : 0))
+	const maxSafeVideoHeight = Math.max(
+		180,
+		Math.min(
+			height * 0.54,
+			height - portraitVideoNormalTop - estimatedControlsHeight - 16,
+		),
+	)
+	const portraitVideoNaturalH = Math.max(
+		180,
+		Math.min(portraitVideoWidthPre / videoAspectRatio, maxSafeVideoHeight),
+	)
+	const portraitVideoCoverH = Math.max(
+		portraitVideoNaturalH,
+		Math.min(portraitVideoWidthPre * 0.76, maxSafeVideoHeight),
+	)
+	const portraitVideoHeightPre =
+		resizeMode === 'cover' ? portraitVideoCoverH : portraitVideoNaturalH
+	const availableVideoMetaSpace =
+		height -
+		portraitVideoNormalTop -
+		portraitVideoHeightPre -
+		estimatedControlsHeight
+	const showVideoTitleBlock = availableVideoMetaSpace >= 76
+	const showVideoLyricsPreview = availableVideoMetaSpace >= 176
 
 	const videoChromeFadeStyle = useAnimatedStyle(() => {
+		if (!isVideoModeSV.value) {
+			return {
+				opacity: 1,
+				transform: [{ translateY: 0 }],
+			}
+		}
 		const prog = immersiveProgress
 			? immersiveProgress.value
 			: immersiveMode
@@ -657,7 +699,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 				},
 			],
 		}
-	}, [immersiveProgress, immersiveMode])
+	}, [isVideoModeSV, immersiveProgress, immersiveMode])
 
 	const videoCardImmersiveStyle = useAnimatedStyle(() => {
 		const prog = immersiveProgress
@@ -668,12 +710,14 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		return {
 			transform: [
 				{
-					translateY: interpolate(
-						prog,
-						[0, 1],
-						[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
-						Extrapolation.CLAMP,
-					),
+					translateY:
+						interpolate(
+							prog,
+							[0, 1],
+							[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
+							Extrapolation.CLAMP,
+						) +
+						(isPodcastVideoSV.value ? prog * podcastToolbarHeightSV.value : 0),
 				},
 			],
 		}
@@ -682,6 +726,8 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		immersiveMode,
 		portraitVideoImmersiveTop,
 		portraitVideoNormalTop,
+		isPodcastVideoSV,
+		podcastToolbarHeightSV,
 	])
 
 	const videoImmersiveLyricsStyle = useAnimatedStyle(() => {
@@ -847,50 +893,71 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						>
 							{isVideoMode ? (
 								<View style={styles.portraitVideoContainer}>
-									<Animated.View
-										style={[
-											styles.portraitVideoCard,
-											styles.portraitVideoCardWrap,
-											videoCardImmersiveStyle,
-										]}
-									>
-										<PlayerSyncedVideoCard
-											width={portraitVideoWidth}
-											height={portraitVideoHeight}
-											active={!suspendVisuals}
-											paused={isVideoPaused || suspendVisuals}
-											onRequestClose={() =>
-												usePlayerVideoStore.getState().closeVideo()
-											}
-											onRequestFullscreen={() =>
-												usePlayerVideoStore.getState().setFullscreen(true)
-											}
-											onLongPress={onLongPressCover}
-										/>
-									</Animated.View>
-									<Animated.View
-										pointerEvents={immersiveMode ? 'none' : 'auto'}
-										style={[styles.portraitVideoInfoWrap, videoChromeFadeStyle]}
-									>
-										<TrackInfo
-											part='info'
-											onArtistPress={() =>
-												currentTrack.artist?.remoteId
-													? router.navigate({
-															pathname: '/playlist/remote/uploader/[mid]',
-															params: { mid: currentTrack.artist?.remoteId },
-														})
-													: void 0
-											}
-											onPressCover={() => void 0}
-											coverRef={imageRef}
-											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-										/>
-										<PlayerVideoLyricsPreview
-											isPodcast={mode === 'podcast'}
-											onPress={() => jumpTo('lyrics')}
-										/>
-									</Animated.View>
+									<View style={styles.portraitVideoTopGroup}>
+										<Animated.View
+											style={[
+												styles.portraitVideoCard,
+												styles.portraitVideoCardWrap,
+												videoCardImmersiveStyle,
+											]}
+										>
+											<PlayerSyncedVideoCard
+												width={portraitVideoWidth}
+												height={portraitVideoHeight}
+												active={!suspendVisuals}
+												paused={isVideoPaused || suspendVisuals}
+												onRequestClose={() =>
+													usePlayerVideoStore.getState().closeVideo()
+												}
+												onRequestFullscreen={() =>
+													usePlayerVideoStore.getState().setFullscreen(true)
+												}
+												onLongPress={onLongPressCover}
+											/>
+										</Animated.View>
+										{showVideoLyricsPreview && (
+											<Animated.View
+												pointerEvents={immersiveMode ? 'none' : 'auto'}
+												style={[
+													styles.portraitVideoAlignedSlot,
+													{ width: portraitVideoWidth, marginTop: 14 },
+													videoChromeFadeStyle,
+												]}
+											>
+												<PlayerVideoLyricsPreview
+													isPodcast={isPodcastMode}
+													onPress={() => jumpTo('lyrics')}
+													style={styles.portraitVideoPreviewCard}
+												/>
+											</Animated.View>
+										)}
+									</View>
+									{showVideoTitleBlock && (
+										<Animated.View
+											pointerEvents={immersiveMode ? 'none' : 'auto'}
+											style={[
+												styles.portraitVideoAlignedSlot,
+												styles.portraitVideoTitleSlot,
+												{ width: portraitVideoWidth },
+												videoChromeFadeStyle,
+											]}
+										>
+											<TrackInfo
+												part='info'
+												onArtistPress={() =>
+													currentTrack.artist?.remoteId
+														? router.navigate({
+																pathname: '/playlist/remote/uploader/[mid]',
+																params: { mid: currentTrack.artist?.remoteId },
+															})
+														: void 0
+												}
+												onPressCover={() => void 0}
+												coverRef={imageRef}
+												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+											/>
+										</Animated.View>
+									)}
 								</View>
 							) : (
 								<TrackInfo
@@ -923,19 +990,32 @@ const PlayerMainTab = memo(function PlayerMainTab({
 
 					{isVideoMode && (
 						<Animated.View
-							pointerEvents={immersiveMode ? 'auto' : 'none'}
+							pointerEvents={
+								immersiveMode ? (isPodcastMode ? 'box-none' : 'auto') : 'none'
+							}
 							style={[
 								styles.portraitVideoImmersiveLyrics,
-								{ top: immersiveLyricsTop },
+								{
+									top: isPodcastMode
+										? portraitVideoImmersiveTop
+										: immersiveLyricsTop,
+								},
 								videoImmersiveLyricsStyle,
 							]}
 						>
-							{mode === 'podcast' ? (
+							{isPodcastMode ? (
 								<PodcastSubtitles
 									active={immersiveMode && !suspendVisuals}
 									embedded
 									immersiveMode
 									immersiveProgress={immersiveProgress}
+									collapsibleToolbar={immersiveMode}
+									videoSpacerHeight={portraitVideoHeight}
+									toolbarHeightSV={podcastToolbarHeightSV}
+									toolbarHorizontalPadding={Math.max(
+										12,
+										Math.round((width - portraitVideoWidth) / 2),
+									)}
 								/>
 							) : (
 								<Lyrics
@@ -954,6 +1034,14 @@ const PlayerMainTab = memo(function PlayerMainTab({
 					<GestureDetector gesture={bottomCommentsGesture}>
 						<Animated.View
 							pointerEvents={isVideoMode && immersiveMode ? 'none' : 'auto'}
+							onLayout={(event) => {
+								const h = Math.round(event.nativeEvent.layout.height)
+								if (h > 0) {
+									setControlsMeasuredHeight((prev) =>
+										prev !== null && Math.abs(prev - h) <= 2 ? prev : h,
+									)
+								}
+							}}
 							style={[
 								{ paddingBottom: Math.max(insets.bottom + 20, 20) },
 								styles.controlsContainer,
@@ -966,7 +1054,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									paddingHorizontal: 0,
 									paddingBottom: Math.max(insets.bottom + 24, 32),
 								},
-								isVideoMode && videoChromeFadeStyle,
+								videoChromeFadeStyle,
 							]}
 						>
 							{subtitlesHint.visible && (
@@ -1082,10 +1170,14 @@ const styles = StyleSheet.create({
 		marginBottom: 28,
 	},
 	portraitVideoContainer: {
+		flex: 1,
 		alignItems: 'center',
-		justifyContent: 'flex-start',
+		justifyContent: 'space-between',
 		width: '100%',
-		gap: 14,
+	},
+	portraitVideoTopGroup: {
+		alignItems: 'center',
+		width: '100%',
 	},
 	portraitVideoCard: {
 		alignSelf: 'center',
@@ -1093,9 +1185,15 @@ const styles = StyleSheet.create({
 	portraitVideoCardWrap: {
 		zIndex: 8,
 	},
-	portraitVideoInfoWrap: {
-		width: '100%',
-		gap: 10,
+	portraitVideoAlignedSlot: {
+		alignSelf: 'center',
+	},
+	portraitVideoPreviewCard: {
+		marginHorizontal: 0,
+		marginTop: 0,
+	},
+	portraitVideoTitleSlot: {
+		marginBottom: 8,
 	},
 	portraitVideoImmersiveLyrics: {
 		position: 'absolute',

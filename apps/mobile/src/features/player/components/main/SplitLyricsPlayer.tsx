@@ -139,6 +139,16 @@ export function SplitLyricsPlayer({
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
 	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
+	const podcastToolbarHeightSV = useSharedValue(0)
+	const isPodcastVideoSV = useSharedValue(isVideoMode && isPodcast)
+	useEffect(() => {
+		isPodcastVideoSV.set(isVideoMode && isPodcast)
+	}, [isVideoMode, isPodcast, isPodcastVideoSV])
+	useEffect(() => {
+		if (!isVideoMode || !isPodcast) {
+			podcastToolbarHeightSV.set(0)
+		}
+	}, [isVideoMode, isPodcast, podcastToolbarHeightSV])
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const setSettings = useAppStore((state) => state.setSettings)
 	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
@@ -550,12 +560,13 @@ export function SplitLyricsPlayer({
 			opacity: 0.4 + 0.6 * entrance.value,
 			transform: [
 				{
-					translateY: interpolate(
-						p,
-						[0, 1],
-						[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
-						Extrapolation.CLAMP,
-					),
+					translateY:
+						interpolate(
+							p,
+							[0, 1],
+							[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
+							Extrapolation.CLAMP,
+						) + (isPodcastVideoSV.value ? podcastToolbarHeightSV.value : 0),
 				},
 			],
 		}
@@ -564,6 +575,8 @@ export function SplitLyricsPlayer({
 		immersiveMode,
 		portraitVideoImmersiveTop,
 		portraitVideoNormalTop,
+		isPodcastVideoSV,
+		podcastToolbarHeightSV,
 	])
 
 	const podcastPortraitImmersiveStyle = useAnimatedStyle(() => {
@@ -573,10 +586,10 @@ export function SplitLyricsPlayer({
 				? 1
 				: 0
 		const expandedTop = isVideoMode
-			? portraitVideoNormalTop + portraitVideoHeight + 8
+			? portraitVideoNormalTop
 			: headerTopInset + portraitHeaderHeight
 		const collapsedTop = isVideoMode
-			? portraitVideoImmersiveTop + portraitVideoHeight + 8
+			? portraitVideoImmersiveTop
 			: Math.max(insets.top + 44, headerTopInset - 4)
 		const collapsedBottom = Math.max(insets.bottom + 8, 16)
 		return {
@@ -599,7 +612,6 @@ export function SplitLyricsPlayer({
 		isVideoMode,
 		portraitVideoNormalTop,
 		portraitVideoImmersiveTop,
-		portraitVideoHeight,
 		headerTopInset,
 		portraitHeaderHeight,
 		portraitBottomHeight,
@@ -754,6 +766,7 @@ export function SplitLyricsPlayer({
 					playbackContextStore$.context.mode.get() === 'podcast' ? (
 						animatePodcastPortraitInsets ? (
 							<Animated.View
+								pointerEvents={isVideoMode ? 'box-none' : 'auto'}
 								style={[
 									{
 										flex: 1,
@@ -769,6 +782,14 @@ export function SplitLyricsPlayer({
 									embedded
 									immersiveMode={immersiveMode}
 									immersiveProgress={immersiveProgress}
+									collapsibleToolbar={isVideoMode}
+									videoSpacerHeight={
+										isVideoMode ? portraitVideoHeight : undefined
+									}
+									toolbarHeightSV={
+										isVideoMode ? podcastToolbarHeightSV : undefined
+									}
+									toolbarHorizontalPadding={isVideoMode ? 0 : undefined}
 								/>
 							</Animated.View>
 						) : (
