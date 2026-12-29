@@ -15,7 +15,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { Appbar, MD3Theme, Text, useTheme } from 'react-native-paper'
 import { Searchbar as SearchBar } from 'react-native-paper'
 import Animated, {
@@ -34,6 +34,7 @@ import {
 	ReorderableListProvider,
 	useBiliMusicReorder,
 } from '@/components/common/ReorderableListAnimation'
+import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { alert } from '@/components/modals/AlertModal'
 import { SPRING_SMOOTH } from '@/constants/motion'
 import { PlaylistHeader } from '@/features/playlist/local/components/LocalPlaylistHeader'
@@ -67,6 +68,7 @@ import {
 	buildLocalDisplayRows,
 	buildSubPartTracks,
 } from '@/features/playlist/shared/multiPageHelpers'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import {
 	useBatchDeleteTracksFromLocalPlaylist,
@@ -77,6 +79,7 @@ import {
 	useReorderLocalPlaylistTrack,
 } from '@/hooks/mutations/db/playlist'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import { favoriteListQueryKeys } from '@/hooks/queries/bilibili/favorite'
 import {
 	useAllPlaylistsContainingTrack,
 	usePlaylistContents,
@@ -99,11 +102,13 @@ import {
 	probeMultiPageCounts,
 	useMultiPageCountMap,
 } from '@/lib/cache/multiPageCache'
+import { queryClient } from '@/lib/config/queryClient'
 import db from '@/lib/db/db'
 import * as schema from '@/lib/db/schema'
 import { CustomError } from '@/lib/errors'
 import { LIKED_PLAYLIST_TITLE } from '@/lib/services/likedPlaylistService'
 import { playlistService } from '@/lib/services/playlistService'
+import { syncLocalToBilibiliService } from '@/lib/services/syncLocalToBilibiliService'
 import type { BilibiliTrack, Track } from '@/types/core/media'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
@@ -209,6 +214,66 @@ const deletePlaylistDialogPrompt = (
 			)
 	}
 	return <Text>确定要删除此播放列表吗？</Text>
+}
+
+function SyncedFavoriteDeleteConfirmContent({
+	count,
+	initialSyncRemove,
+	canSyncRemoveRemote,
+	onSyncRemoveChange,
+	colors,
+}: {
+	count: number
+	initialSyncRemove: boolean
+	canSyncRemoveRemote: boolean
+	onSyncRemoveChange: (checked: boolean) => void
+	colors: MD3Theme['colors']
+}) {
+	const [checked, setChecked] = useState(initialSyncRemove)
+	const toggleChecked = () => {
+		const next = !checked
+		setChecked(next)
+		onSyncRemoveChange(next)
+	}
+
+	return (
+		<View style={styles.deleteDialogContent}>
+			<Text variant='bodyMedium'>
+				{`确定从播放列表移除选中的 ${count} 首歌曲？`}
+			</Text>
+			{canSyncRemoveRemote ? (
+				<>
+					<Pressable
+						onPress={toggleChecked}
+						style={styles.syncRemoveOptionRow}
+						accessibilityRole='checkbox'
+						accessibilityState={{ checked }}
+					>
+						<UniversalCheckbox status={checked ? 'checked' : 'unchecked'} />
+						<Text variant='bodyMedium'>从 B 站收藏夹中同步移除</Text>
+					</Pressable>
+					<Text
+						variant='bodySmall'
+						style={{
+							color: checked ? colors.error : colors.onSurfaceVariant,
+						}}
+					>
+						{checked
+							? '提醒：确定后将同时从 B 站收藏夹中同步移除所选歌曲。'
+							: '仅从本地歌单移除，下次同步时可能会重新恢复。'}
+					</Text>
+				</>
+			) : (
+				<Text
+					variant='bodySmall'
+					style={{ color: colors.onSurfaceVariant }}
+				>
+					提醒：该歌单同步自 B 站收藏夹，当前仅支持从本地移除（无法从 B
+					站收藏夹中同步移除），下次同步时可能会重新恢复。
+				</Text>
+			)}
+		</View>
+	)
 }
 
 export default function LocalPlaylistPage() {
@@ -897,6 +962,143 @@ function LocalPlaylistContent({
 		exitSelectMode()
 	}
 
+	const canDeleteTracks =
+		(playlistMetadata.type === 'local' && !isSharedSubscriber) ||
+		isSyncedBilibiliPlaylist
+	const hasBilibiliCookie = useAppStore((state) => state.hasBilibiliCookie())
+	const myMid = useAppStore(
+		(state) =>
+			state.bilibiliCookie?.DedeUserID ??
+			(state.bilibiliUserInfo?.mid
+				? String(state.bilibiliUserInfo.mid)
+				: undefined),
+	)
+	const isSyncedFavorite =
+		playlistMetadata.type === 'favorite' &&
+		playlistMetadata.remoteSyncId !== null
+	const isOwnSyncedFavorite =
+		isSyncedFavorite &&
+		hasBilibiliCookie &&
+		(!playlistMetadata.author?.remoteId ||
+			!myMid ||
+			playlistMetadata.author.remoteId === myMid)
+
+	const executeSyncedFavoriteDelete = async (syncRemoveRemote: boolean) => {
+		const selectedIds = Array.from(selected)
+		if (selectedIds.length === 0) return
+		if (syncRemoveRemote && playlistMetadata.remoteSyncId !== null) {
+			const remoteFavId = playlistMetadata.remoteSyncId
+			setIsResolvingSelection(true)
+			try {
+				const tracksResult = await playlistService.getPlaylistTracks(Number(id))
+				if (tracksResult.isErr()) {
+					toastAndLogError('获取播放列表歌曲失败', tracksResult.error, SCOPE)
+					return
+				}
+				const bvids = Array.from(
+					new Set(
+						tracksResult.value
+							.filter(
+								(track): track is BilibiliTrack =>
+									selected.has(track.id) && track.source === 'bilibili',
+							)
+							.map((track) => track.bilibiliMetadata.bvid)
+							.filter(Boolean),
+					),
+				)
+				if (bvids.length > 0) {
+					const toastId = `sync-fav-del-${Date.now()}`
+					toast.loading('正在从 B 站收藏夹同步移除…', {
+						id: toastId,
+						duration: Infinity,
+					})
+					const remoteRes = await syncLocalToBilibiliService.executeBatchRemove(
+						remoteFavId,
+						bvids,
+					)
+					toast.dismiss(toastId)
+					if (remoteRes.isErr()) {
+						toastAndLogError(
+							'从 B 站收藏夹同步移除失败（若非本人收藏夹可取消勾选同步移除）',
+							remoteRes.error,
+							SCOPE,
+						)
+						return
+					}
+					void queryClient.invalidateQueries({
+						queryKey: favoriteListQueryKeys.infiniteFavoriteList(remoteFavId),
+					})
+				}
+			} finally {
+				setIsResolvingSelection(false)
+			}
+		}
+		deleteTrackFromLocalPlaylist({
+			trackIds: selectedIds,
+			playlistId: Number(id),
+		})
+		exitSelectMode()
+	}
+
+	const confirmDeleteSelectedTracks = () => {
+		if (selected.size === 0) {
+			toast.info('请先选择歌曲')
+			return
+		}
+		if (!isSyncedBilibiliPlaylist) {
+			alert(
+				'移除歌曲',
+				`确定从播放列表移除选中的 ${selected.size} 首歌曲？`,
+				[{ text: '取消' }, { text: '确定', onPress: deleteSelectedTracks }],
+				{ cancelable: true },
+			)
+			return
+		}
+		if (isSyncedFavorite) {
+			const syncRemoveChoice = { value: isOwnSyncedFavorite }
+			alert(
+				'移除歌曲',
+				<SyncedFavoriteDeleteConfirmContent
+					count={selected.size}
+					initialSyncRemove={isOwnSyncedFavorite}
+					canSyncRemoveRemote={isOwnSyncedFavorite}
+					onSyncRemoveChange={(checked) => {
+						syncRemoveChoice.value = checked
+					}}
+					colors={colors}
+				/>,
+				[
+					{ text: '取消' },
+					{
+						text: '确定',
+						onPress: () => {
+							void executeSyncedFavoriteDelete(syncRemoveChoice.value)
+						},
+					},
+				],
+				{ cancelable: true },
+			)
+			return
+		}
+		alert(
+			'移除歌曲',
+			<View style={styles.deleteDialogContent}>
+				<Text variant='bodyMedium'>
+					{`确定从播放列表移除选中的 ${selected.size} 首歌曲？`}
+				</Text>
+				<Text
+					variant='bodySmall'
+					style={{ color: colors.onSurfaceVariant }}
+				>
+					提醒：此歌单为云端同步歌单，删除仅从本地移除（不会影响 B
+					站原列表），下次同步时可能会重新恢复。
+				</Text>
+			</View>,
+			[{ text: '取消' }, { text: '确定', onPress: deleteSelectedTracks }],
+			{ cancelable: true },
+		)
+	}
+
 	const clearInvalidVideos = async () => {
 		const tracksResult = await playlistService.getPlaylistTracks(Number(id))
 		if (tracksResult.isErr()) {
@@ -947,6 +1149,24 @@ function LocalPlaylistContent({
 			setSelected(isAllSelected ? new Set() : new Set(allIds))
 			setIsResolvingSelection(false)
 		} catch {
+			setIsResolvingSelection(false)
+		}
+	}
+
+	const invertSelectedTracks = async () => {
+		setIsResolvingSelection(true)
+		try {
+			const tracks = await getSelectionScopeTracks()
+			if (!tracks) return
+			setSelected(
+				new Set(
+					tracks
+						.filter((track) => !selected.has(track.id))
+						.map((track) => track.id),
+				),
+			)
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+		} finally {
 			setIsResolvingSelection(false)
 		}
 	}
@@ -1440,29 +1660,6 @@ function LocalPlaylistContent({
 				/>
 				{selectMode ? (
 					<>
-						<Appbar.Action
-							icon='checkbox-multiple-marked-outline'
-							accessibilityLabel='全选'
-							disabled={isResolvingSelection}
-							onPress={() => void selectAllTracks()}
-						/>
-						<Appbar.Action
-							icon='download-outline'
-							accessibilityLabel='批量下载'
-							disabled={isResolvingSelection}
-							onPress={() => void batchDownloadSelectedTracks()}
-						/>
-						{isSyncedBilibiliPlaylist && (
-							<Appbar.Action
-								icon={allSelectedBlocked ? 'eye-outline' : 'eye-off-outline'}
-								accessibilityLabel={
-									allSelectedBlocked ? '取消屏蔽所选曲目' : '屏蔽所选曲目'
-								}
-								iconColor={allSelectedBlocked ? colors.primary : undefined}
-								disabled={isResolvingSelection || selected.size === 0}
-								onPress={() => void batchToggleBlockSelectedTracks()}
-							/>
-						)}
 						{playlistMetadata.type === 'local' &&
 							!isSharedSubscriber &&
 							isSorted && (
@@ -1475,31 +1672,52 @@ function LocalPlaylistContent({
 									}}
 								/>
 							)}
-						{playlistMetadata.type === 'local' && (
-							<Appbar.Action
-								icon='trash-can'
-								onPress={() =>
-									alert(
-										'移除歌曲',
-										'确定从播放列表移除这些歌曲？',
-										[
-											{ text: '取消' },
-											{ text: '确定', onPress: deleteSelectedTracks },
-										],
-										{ cancelable: true },
-									)
-								}
-							/>
-						)}
-						<Appbar.Action
-							icon='playlist-plus'
-							disabled={isResolvingSelection}
-							onPress={() => void openBatchAddTracksModal()}
-						/>
-						<Appbar.Action
-							icon='star-plus-outline'
-							disabled={isResolvingSelection}
-							onPress={() => void openBatchAddToBilibiliFavModal()}
+						<MultiSelectToolbar
+							actions={{
+								selectAll: {
+									disabled: isResolvingSelection,
+									onPress: () => void selectAllTracks(),
+								},
+								invertSelect: {
+									disabled: isResolvingSelection,
+									onPress: () => void invertSelectedTracks(),
+								},
+								addToLocal: {
+									disabled: isResolvingSelection,
+									onPress: () => void openBatchAddTracksModal(),
+								},
+								addToBilibiliFav: {
+									disabled: isResolvingSelection,
+									onPress: () => void openBatchAddToBilibiliFavModal(),
+								},
+								download: {
+									disabled: isResolvingSelection,
+									onPress: () => void batchDownloadSelectedTracks(),
+								},
+								...(isSyncedBilibiliPlaylist
+									? {
+											hide: {
+												icon: allSelectedBlocked
+													? 'eye-outline'
+													: 'eye-off-outline',
+												active: allSelectedBlocked,
+												accessibilityLabel: allSelectedBlocked
+													? '取消屏蔽所选曲目'
+													: '屏蔽所选曲目',
+												disabled: isResolvingSelection || selected.size === 0,
+												onPress: () => void batchToggleBlockSelectedTracks(),
+											},
+										}
+									: {}),
+								...(canDeleteTracks
+									? {
+											delete: {
+												disabled: isResolvingSelection || selected.size === 0,
+												onPress: confirmDeleteSelectedTracks,
+											},
+										}
+									: {}),
+							}}
 						/>
 					</>
 				) : (
@@ -1748,5 +1966,14 @@ const styles = StyleSheet.create({
 		borderRadius: 8,
 		paddingHorizontal: 12,
 		paddingVertical: 10,
+	},
+	deleteDialogContent: {
+		gap: 8,
+	},
+	syncRemoveOptionRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		paddingVertical: 2,
 	},
 })

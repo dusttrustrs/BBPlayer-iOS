@@ -294,7 +294,7 @@ export default function PlayerPage() {
 	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
 	const lyricsOffsetOpen = useLyricsOffsetKeyboardStore((state) => state.isOpen)
 	const enableSyncedVideo = useAppStore(
-		(state) => state.settings.enableSyncedVideo ?? true,
+		(state) => state.settings.enableSyncedVideo ?? false,
 	)
 	const isVideoMode = usePlayerVideoStore((state) => state.isVideoMode)
 	const isVideoFullscreen = usePlayerVideoStore((state) => state.isFullscreen)
@@ -805,7 +805,7 @@ export default function PlayerPage() {
 			return
 		}
 		if (!isNativeSyncedVideoSupported) {
-			toast.info('当前平台暂不支持同步视频播放')
+			toast.info('当前平台暂不支持 MV 模式')
 			return
 		}
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
@@ -1159,9 +1159,7 @@ export default function PlayerPage() {
 										pointerEvents={transition ? 'none' : 'auto'}
 									>
 										{width > height ? (
-											<View
-												style={[styles.tabView, { paddingTop: headerTotalTop }]}
-											>
+											<View style={styles.tabView}>
 												<LandscapePlayer
 													pagerRef={pagerRef}
 													index={index}

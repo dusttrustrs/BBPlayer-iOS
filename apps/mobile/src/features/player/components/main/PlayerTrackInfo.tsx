@@ -452,7 +452,7 @@ export function TrackInfo({
 								accessibilityRole='button'
 								accessibilityLabel={podcast ? '查看字幕' : '查看歌词'}
 								accessibilityHint={
-									onDoublePressCover ? '双击切换同步视频播放' : undefined
+									onDoublePressCover ? '双击切换 MV 模式' : undefined
 								}
 								style={{ width: coverSize, height: coverSize }}
 								testID='player-cover'

@@ -48,7 +48,7 @@ export function PlayerVideoProvider({
 	children: ReactNode
 }) {
 	const enableSyncedVideo = useAppStore(
-		(state) => state.settings.enableSyncedVideo ?? true,
+		(state) => state.settings.enableSyncedVideo ?? false,
 	)
 	const isVideoMode = usePlayerVideoStore((state) => state.isVideoMode)
 	const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)

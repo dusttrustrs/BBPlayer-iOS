@@ -8,7 +8,9 @@ import { PlaylistHeader } from '@/features/playlist/remote/components/PlaylistHe
 import { TrackList } from '@/features/playlist/remote/components/RemoteTrackList'
 import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMenu'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
 import { expandTracksMultiPages } from '@/features/playlist/shared/multiPageHelpers'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import { useMostPlayedTracks } from '@/hooks/queries/playHistory'
 import { useScreenTransitionReady } from '@/hooks/router/useScreenTransitionReady'
@@ -145,76 +147,91 @@ export default function RecentlyPlayedPage() {
 					}
 				/>
 				{selectMode ? (
-					<>
-						{(() => {
-							const isAllSelected =
-								tracks.length > 0 && tracks.every((t) => selected.has(t.id))
-							return (
-								<Appbar.Action
-									icon='checkbox-multiple-marked-outline'
-									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
-									iconColor={isAllSelected ? colors.primary : undefined}
-									onPress={() =>
-										setSelected(
-											isAllSelected
-												? new Set()
-												: new Set(tracks.map((t) => t.id)),
-										)
-									}
-								/>
-							)
-						})()}
-						<Appbar.Action
-							icon='contrast-box'
-							accessibilityLabel='反选'
-							onPress={() =>
-								setSelected(
-									new Set(
-										tracks.filter((t) => !selected.has(t.id)).map((t) => t.id),
+					<MultiSelectToolbar
+						actions={{
+							selectAll: {
+								active:
+									tracks.length > 0 && tracks.every((t) => selected.has(t.id)),
+								accessibilityLabel:
+									tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+										? '取消全选'
+										: '全选',
+								onPress: () => {
+									const isAllSelected =
+										tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+									setSelected(
+										isAllSelected
+											? new Set()
+											: new Set(tracks.map((t) => t.id)),
+									)
+								},
+							},
+							invertSelect: {
+								onPress: () =>
+									setSelected(
+										new Set(
+											tracks
+												.filter((t) => !selected.has(t.id))
+												.map((t) => t.id),
+										),
 									),
-								)
-							}
-						/>
-						<Appbar.Action
-							icon='playlist-plus'
-							onPress={() => {
-								const payloads = []
-								for (const selectedId of selected) {
-									const track = tracks.find((t) => t.id === selectedId)
-									if (track && track.artist) {
-										payloads.push({
-											track,
-											artist: track.artist,
-										})
+							},
+							addToLocal: {
+								onPress: () => {
+									const payloads = []
+									for (const selectedId of selected) {
+										const track = tracks.find((t) => t.id === selectedId)
+										if (track && track.artist) {
+											payloads.push({
+												track,
+												artist: track.artist,
+											})
+										}
 									}
-								}
-								openModal('BatchAddTracksToLocalPlaylist', {
-									payloads,
-								})
-							}}
-						/>
-						<Appbar.Action
-							icon='star-plus-outline'
-							onPress={() => {
-								const bvids = Array.from(
-									new Set(
-										tracks
-											.filter(
-												(t): t is BilibiliTrack =>
-													selected.has(t.id) && t.source === 'bilibili',
-											)
-											.map((t) => t.bilibiliMetadata.bvid)
-											.filter(Boolean),
-									),
-								)
-								if (bvids.length === 0) {
-									toast.info('所选歌曲中没有 B 站曲目')
-									return
-								}
-								openModal('AddVideoToBilibiliFavorite', { bvids })
-							}}
-						/>
-					</>
+									openModal('BatchAddTracksToLocalPlaylist', {
+										payloads,
+									})
+								},
+							},
+							addToBilibiliFav: {
+								onPress: () => {
+									const bvids = Array.from(
+										new Set(
+											tracks
+												.filter(
+													(t): t is BilibiliTrack =>
+														selected.has(t.id) && t.source === 'bilibili',
+												)
+												.map((t) => t.bilibiliMetadata.bvid)
+												.filter(Boolean),
+										),
+									)
+									if (bvids.length === 0) {
+										toast.info('所选歌曲中没有 B 站曲目')
+										return
+									}
+									openModal('AddVideoToBilibiliFavorite', { bvids })
+								},
+							},
+							download: {
+								onPress: () => {
+									const selectedTracks = tracks.filter((t) =>
+										selected.has(t.id),
+									)
+									if (selectedTracks.length === 0) {
+										toast.info('请先选择歌曲')
+										return
+									}
+									void batchDownloadTracks(selectedTracks, {
+										syncRemoteToLocal: false,
+										scope: 'UI.Playlist.Recently',
+									}).then((count) => {
+										if (count > 0) exitSelectMode()
+									})
+								},
+							},
+						}}
+					/>
 				) : null}
 			</Appbar.Header>
 

@@ -283,10 +283,7 @@ export function LandscapePlayer({
 	const [isSwitchingTrack, setIsSwitchingTrack] = useState(false)
 	const [settledTrackKey, setSettledTrackKey] = useState(activeTrackKey)
 
-	const estimatedViewportH = Math.max(
-		1,
-		height - insets.top - 52 - Math.max(insets.bottom, 8),
-	)
+	const estimatedViewportH = Math.max(1, height)
 	const [leftViewportHeight, setLeftViewportHeight] =
 		useState(estimatedViewportH)
 	const viewportHeightSV = useSharedValue(estimatedViewportH)
@@ -587,33 +584,29 @@ export function LandscapePlayer({
 		}
 	}, [isVideoMode, immersiveMode, index, jumpTo])
 
-	const coverStyle = useAnimatedStyle(() => ({
-		transform: [
-			{ translateY: swipeTranslateY.value },
-			{ scale: 0.94 + 0.06 * p.value },
-		],
-		opacity: 0.5 + 0.5 * p.value,
-	}))
+	const bottomPad = Math.max(insets.bottom, 8)
+	const normalCenterOffsetY = (headerTopInset - bottomPad) / 2
 
-	const landscapeVideoImmersiveStyle = useAnimatedStyle(() => {
+	const coverStyle = useAnimatedStyle(() => {
 		const prog = immersiveProgress
 			? immersiveProgress.value
 			: immersiveMode
 				? 1
 				: 0
+		const immersiveOffsetY = interpolate(
+			prog,
+			[0, 1],
+			[normalCenterOffsetY, 0],
+			Extrapolation.CLAMP,
+		)
 		return {
 			transform: [
-				{
-					translateY: interpolate(
-						prog,
-						[0, 1],
-						[0, -headerTopInset / 2],
-						Extrapolation.CLAMP,
-					),
-				},
+				{ translateY: swipeTranslateY.value + immersiveOffsetY },
+				{ scale: 0.94 + 0.06 * p.value },
 			],
+			opacity: 0.5 + 0.5 * p.value,
 		}
-	}, [headerTopInset, immersiveMode, immersiveProgress])
+	}, [normalCenterOffsetY, immersiveMode, immersiveProgress])
 
 	const outgoingCoverFadeStyle = useAnimatedStyle(() => {
 		const vh = Math.max(1, viewportHeightSV.value)
@@ -665,11 +658,19 @@ export function LandscapePlayer({
 	const availHeight = height - insets.top - 56 - Math.max(insets.bottom, 16)
 	const availWidth = (width - padL - padR - colGap) * leftFlex
 	const maxCoverCap = isLargeTablet ? 500 : isTabletScreen ? 430 : 340
+	const landscapeSpectrumMaxBarHeight =
+		!isTabletScreen && height < 500 ? 28 : undefined
+	const effectiveSpectrumPad = (landscapeSpectrumMaxBarHeight ?? 36) + 14
+	const fullScreenSpectrumCoverCap = Math.max(
+		150,
+		height - 10 - effectiveSpectrumPad * 2,
+	)
 	const coverSize = Math.floor(
 		Math.min(
 			availWidth * (isLargeTablet ? 0.9 : 1),
 			availHeight * (isLargeTablet ? 0.72 : 0.92),
 			maxCoverCap,
+			fullScreenSpectrumCoverCap,
 		),
 	)
 	const headerMoreMetrics = getPlayerHeaderMoreButtonMetrics(
@@ -691,7 +692,6 @@ export function LandscapePlayer({
 					{
 						paddingLeft: padL,
 						paddingRight: isTabletScreen ? 0 : padR,
-						paddingBottom: Math.max(insets.bottom, 8),
 						gap: colGap,
 					},
 				]}
@@ -710,33 +710,34 @@ export function LandscapePlayer({
 					>
 						<Animated.View style={[styles.leftInner, coverStyle]}>
 							{isVideoMode ? (
-								<Animated.View style={landscapeVideoImmersiveStyle}>
-									<PlayerSyncedVideoCard
-										width={Math.max(180, availWidth)}
-										height={Math.max(
-											130,
-											Math.min(
-												Math.max(180, availWidth) / videoAspectRatio,
-												availHeight * 0.86,
-											),
-										)}
-										active={!suspendVisuals}
-										paused={isVideoPaused || suspendVisuals}
-										onRequestClose={() =>
-											usePlayerVideoStore.getState().closeVideo()
-										}
-										onRequestFullscreen={() =>
-											usePlayerVideoStore.getState().setFullscreen(true)
-										}
-										onLongPress={onLongPressCover}
-										compact={!isTabletScreen}
-									/>
-								</Animated.View>
+								<PlayerSyncedVideoCard
+									width={Math.max(180, availWidth)}
+									height={Math.max(
+										130,
+										Math.min(
+											Math.max(180, availWidth) / videoAspectRatio,
+											availHeight * 0.86,
+										),
+									)}
+									active={!suspendVisuals}
+									paused={isVideoPaused || suspendVisuals}
+									onRequestClose={() =>
+										usePlayerVideoStore.getState().closeVideo()
+									}
+									onRequestFullscreen={() =>
+										usePlayerVideoStore.getState().setFullscreen(true)
+									}
+									onLongPress={onLongPressCover}
+									compact={!isTabletScreen}
+								/>
 							) : (
 								<TrackInfo
 									part='cover'
 									coverMaxSize={coverSize}
-									spectrumVisibleHeight={availHeight}
+									spectrumVisibleHeight={
+										immersiveMode ? undefined : availHeight
+									}
+									spectrumMaxBarHeight={landscapeSpectrumMaxBarHeight}
 									onArtistPress={() => void 0}
 									onPressCover={() => {
 										void Haptics.performHaptics(
@@ -801,9 +802,14 @@ export function LandscapePlayer({
 				>
 					{isCommentsOpen ? (
 						<View
-							style={
-								isTabletScreen ? { flex: 1, paddingRight: padR } : styles.flex
-							}
+							style={[
+								styles.flex,
+								{
+									paddingTop: headerTopInset,
+									paddingBottom: bottomPad,
+									paddingRight: isTabletScreen ? padR : 0,
+								},
+							]}
 						>
 							<PlayerCommentsCard
 								bvid={bvid}
@@ -830,6 +836,10 @@ export function LandscapePlayer({
 										key='main'
 										style={[
 											styles.page,
+											{
+												paddingTop: headerTopInset,
+												paddingBottom: bottomPad,
+											},
 											isTabletScreen && { paddingRight: padR + 8 },
 										]}
 									>
@@ -910,15 +920,19 @@ export function LandscapePlayer({
 									>
 										{playbackContextStore$.context.mode.get() === 'podcast' ? (
 											<View
-												style={
-													isTabletScreen
-														? { flex: 1, paddingRight: padR }
-														: styles.flex
-												}
+												style={[
+													styles.flex,
+													{
+														paddingRight: isTabletScreen ? padR : 0,
+														paddingBottom: immersiveMode ? 0 : bottomPad,
+													},
+												]}
 											>
 												<PodcastSubtitles
 													active={index === 1}
 													embedded
+													topInset={headerTopInset}
+													immersiveTopInset={Math.max(insets.top, 8)}
 													immersiveMode={immersiveMode}
 													immersiveProgress={immersiveProgress}
 												/>
@@ -929,10 +943,16 @@ export function LandscapePlayer({
 												onPressBackground={() => jumpTo('main')}
 												externalOpenOffsetSignal={externalOpenOffsetSignal}
 												contentPaddingRight={isTabletScreen ? padR : 0}
+												topInset={headerTopInset}
+												immersiveTopInset={0}
+												bottomInset={bottomPad}
 												sourcePickerRightOffset={
 													isTabletScreen ? iPadFabRightOffset : undefined
 												}
-												sourcePickerTopOffset={6}
+												sourcePickerTopOffset={headerTopInset + 6}
+												sourcePickerBottomOffset={
+													bottomPad + (isTabletScreen ? 12 : 6)
+												}
 												immersiveMode={immersiveMode}
 												immersiveProgress={immersiveProgress}
 											/>

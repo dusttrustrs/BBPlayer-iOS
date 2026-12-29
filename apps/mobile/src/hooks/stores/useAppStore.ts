@@ -191,8 +191,18 @@ export const useAppStore = create<AppState>()(
 					enableLongPressCoverSwitchLayout: true,
 					enableImmersivePlayback: false,
 					immersivePlaybackMode: 'manual',
-					enableSyncedVideo: true,
+					enableSyncedVideo: false,
 					listPlayOrderMode: 'sequential',
+					multiSelectToolbarActions: [
+						'selectAll',
+						'addToLocal',
+						'addToBilibiliFav',
+						'download',
+						'hide',
+						'delete',
+						'export',
+						'group',
+					],
 				},
 				bilibiliUserInfo: null,
 				bbplayerAccount: null,
@@ -344,7 +354,7 @@ export const useAppStore = create<AppState>()(
 		{
 			name: 'app-storage',
 			storage: createJSONStorage(() => zustandStorage),
-			version: 6,
+			version: 7,
 
 			partialize: (state) => ({
 				bilibiliCookie: state.bilibiliCookie,
@@ -405,6 +415,16 @@ export const useAppStore = create<AppState>()(
 						migratedState.settings,
 					)
 					migratedState = { ...migratedState, settings }
+				}
+
+				if (version < 7) {
+					migratedState = {
+						...migratedState,
+						settings: {
+							...migratedState.settings,
+							enableSyncedVideo: false,
+						},
+					}
 				}
 
 				return migratedState

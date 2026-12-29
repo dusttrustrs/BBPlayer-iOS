@@ -462,7 +462,7 @@ export function prefetchSyncedVideoStream(
 	track: Track | null | undefined,
 ): void {
 	const enableSyncedVideo =
-		useAppStore.getState().settings.enableSyncedVideo ?? true
+		useAppStore.getState().settings.enableSyncedVideo ?? false
 	if (!enableSyncedVideo) return
 	if (track?.source !== 'bilibili') return
 	const bvid = track.bilibiliMetadata.bvid

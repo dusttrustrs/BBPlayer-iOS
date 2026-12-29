@@ -35,6 +35,7 @@ import {
 } from 'react-native-gesture-handler'
 import {
 	Icon as PaperIcon,
+	Portal,
 	Text,
 	TextInput,
 	useTheme,
@@ -63,6 +64,7 @@ import {
 	EASING_EMPHASIZED_ACCEL,
 	EASING_EMPHASIZED_DECEL,
 } from '@/constants/motion'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import useCurrentTrackIdHook from '@/hooks/player/useCurrentTrackId'
 import { useIsCurrentTrack } from '@/hooks/player/useIsCurrentTrack'
 import { useShuffleMode } from '@/hooks/queries/orpheus'
@@ -1636,376 +1638,408 @@ function PlayerQueueModal({ sheetRef, ...props }: PlayerQueueModalProps) {
 			{...props}
 		>
 			<GestureHandlerRootView style={{ flex: 1 }}>
-				<View style={{ flex: 1 }}>
-					<View
-						style={{
-							flexDirection: 'row',
-							justifyContent: 'space-between',
-							alignItems: 'center',
-							paddingHorizontal: 16,
-							paddingTop: 16,
-							borderBottomWidth: 1,
-							borderBottomColor: theme.colors.elevation.level2,
-						}}
-					>
-						{selectMode ? (
-							<View
-								style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-							>
-								<IconButton
-									icon='close'
-									size={22}
-									onPress={exitSelectMode}
-									testID='player-queue-exit-select'
-								/>
-								<Text variant='titleMedium'>
-									已选择 {selectedIndices.size} 项
-								</Text>
-							</View>
-						) : (
-							<View
-								style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-							>
-								<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
-								<Pressable
-									onPress={handleToggleIntraGroupShuffle}
-									hitSlop={6}
-									accessibilityRole='switch'
-									accessibilityState={{ checked: enableIntraGroupShuffle }}
-									accessibilityLabel='组内随机播放'
-									testID='player-queue-intra-group-shuffle'
-									style={({ pressed }) => [
-										styles.intraGroupShuffleBtn,
-										{
-											backgroundColor: enableIntraGroupShuffle
-												? theme.colors.secondaryContainer
-												: theme.colors.surfaceVariant,
-											borderColor: Color(
-												enableIntraGroupShuffle
-													? theme.colors.primary
-													: theme.colors.outlineVariant,
-											)
-												.alpha(enableIntraGroupShuffle ? 0.36 : 0.6)
-												.rgb()
-												.string(),
-											opacity: pressed ? 0.72 : 1,
-										},
-									]}
+				<Portal.Host>
+					<View style={{ flex: 1 }}>
+						<View
+							style={{
+								flexDirection: 'row',
+								justifyContent: 'space-between',
+								alignItems: 'center',
+								paddingHorizontal: 16,
+								paddingTop: 16,
+								borderBottomWidth: 1,
+								borderBottomColor: theme.colors.elevation.level2,
+							}}
+						>
+							{selectMode ? (
+								<View
+									style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
 								>
-									<PaperIcon
-										source='shuffle-variant'
-										size={12}
-										color={
-											enableIntraGroupShuffle
-												? theme.colors.onSecondaryContainer
-												: theme.colors.onSurfaceVariant
-										}
+									<IconButton
+										icon='close'
+										size={22}
+										onPress={exitSelectMode}
+										testID='player-queue-exit-select'
 									/>
-									<Text
-										style={[
-											styles.intraGroupShuffleBtnText,
+									<Text variant='titleMedium'>
+										已选择 {selectedIndices.size} 项
+									</Text>
+								</View>
+							) : (
+								<View
+									style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+								>
+									<Text variant='titleMedium'>播放队列 ({queue.length})</Text>
+									<Pressable
+										onPress={handleToggleIntraGroupShuffle}
+										hitSlop={6}
+										accessibilityRole='switch'
+										accessibilityState={{ checked: enableIntraGroupShuffle }}
+										accessibilityLabel='组内随机播放'
+										testID='player-queue-intra-group-shuffle'
+										style={({ pressed }) => [
+											styles.intraGroupShuffleBtn,
 											{
-												color: enableIntraGroupShuffle
-													? theme.colors.onSecondaryContainer
-													: theme.colors.onSurfaceVariant,
+												backgroundColor: enableIntraGroupShuffle
+													? theme.colors.secondaryContainer
+													: theme.colors.surfaceVariant,
+												borderColor: Color(
+													enableIntraGroupShuffle
+														? theme.colors.primary
+														: theme.colors.outlineVariant,
+												)
+													.alpha(enableIntraGroupShuffle ? 0.36 : 0.6)
+													.rgb()
+													.string(),
+												opacity: pressed ? 0.72 : 1,
 											},
 										]}
 									>
-										组内随机播放
-									</Text>
-								</Pressable>
-							</View>
-						)}
-						<View style={{ flexDirection: 'row', alignItems: 'center' }}>
-							{selectMode ? (
-								<>
-									<IconButton
-										icon='link-variant-plus'
-										size={22}
-										iconColor={theme.colors.primary}
-										disabled={selectedIndices.size < 2 || clearing}
-										onPress={openCreateGroupEditor}
-										accessibilityLabel='绑定为分组'
-										testID='player-queue-group-selected'
-									/>
-									<IconButton
-										icon='trash-can-outline'
-										size={22}
-										iconColor={theme.colors.error}
-										disabled={selectedIndices.size === 0 || clearing}
-										loading={clearing}
-										onPress={removeSelectedTracksHandler}
-										testID='player-queue-batch-delete'
-									/>
-								</>
-							) : (
-								<IconButton
-									icon={searchMode ? 'close' : 'magnify'}
-									size={22}
-									disabled={queue.length === 0}
-									onPress={toggleSearchMode}
-									accessibilityLabel={searchMode ? '关闭搜索' : '搜索播放队列'}
-									testID='player-queue-search-toggle'
-								/>
-							)}
-							<MenuView {...menuActions}>
-								<IconButton
-									icon='dots-vertical'
-									disabled={clearing}
-									loading={clearing}
-									testID='player-queue-menu'
-								/>
-							</MenuView>
-						</View>
-					</View>
-					{searchMode && !selectMode && (
-						<Animated.View
-							entering={FadeInDown.duration(180).easing(
-								EASING_EMPHASIZED_DECEL,
-							)}
-							exiting={FadeOutUp.duration(120).easing(EASING_EMPHASIZED_ACCEL)}
-							style={[
-								styles.editorBar,
-								{
-									backgroundColor: theme.colors.elevation.level2,
-									borderBottomColor: theme.colors.outlineVariant,
-								},
-							]}
-						>
-							<TextInput
-								mode='outlined'
-								dense
-								placeholder='搜索队列中的歌曲、歌手或分组'
-								value={searchQuery}
-								onChangeText={setSearchQuery}
-								outlineStyle={{ borderRadius: 10 }}
-								style={styles.editorInput}
-								returnKeyType='search'
-								clearButtonMode='while-editing'
-								right={
-									searchQuery.length > 0 ? (
-										<TextInput.Icon
-											icon='close-circle-outline'
-											onPress={() => setSearchQuery('')}
+										<PaperIcon
+											source='shuffle-variant'
+											size={12}
+											color={
+												enableIntraGroupShuffle
+													? theme.colors.onSecondaryContainer
+													: theme.colors.onSurfaceVariant
+											}
 										/>
-									) : undefined
-								}
-							/>
-							{isFiltering && (
-								<Text
-									variant='labelSmall'
-									style={{
-										color: theme.colors.onSurfaceVariant,
-										paddingHorizontal: 4,
-									}}
-								>
-									{displayItems.length}/{queue.length}
-								</Text>
+										<Text
+											style={[
+												styles.intraGroupShuffleBtnText,
+												{
+													color: enableIntraGroupShuffle
+														? theme.colors.onSecondaryContainer
+														: theme.colors.onSurfaceVariant,
+												},
+											]}
+										>
+											组内随机播放
+										</Text>
+									</Pressable>
+								</View>
 							)}
-						</Animated.View>
-					)}
-					{groupEditor && (
-						<Animated.View
-							entering={FadeInDown.duration(200).easing(
-								EASING_EMPHASIZED_DECEL,
-							)}
-							exiting={FadeOutUp.duration(140).easing(EASING_EMPHASIZED_ACCEL)}
-							style={[
-								styles.editorBar,
-								{
-									backgroundColor: theme.colors.elevation.level2,
-									borderBottomColor: theme.colors.outlineVariant,
-								},
-							]}
-						>
-							<TextInput
-								mode='outlined'
-								dense
-								placeholder={
-									groupEditor.mode === 'create'
-										? '输入分组名称（可选）'
-										: '输入新的分组名称'
-								}
-								value={groupNameInput}
-								onChangeText={setGroupNameInput}
-								outlineStyle={{ borderRadius: 10 }}
-								style={styles.editorInput}
-								returnKeyType='done'
-								onSubmitEditing={() => void handleConfirmGroupEditor()}
-							/>
-							<Touchable
-								androidRipple={{}}
-								disabled={clearing}
-								onPress={() => {
-									Keyboard.dismiss()
-									setGroupEditor(null)
-									setGroupNameInput('')
-								}}
-								style={styles.editorActionBtn}
-							>
-								<Text
-									variant='labelLarge'
-									style={{
-										color: clearing
-											? theme.colors.onSurfaceDisabled
-											: theme.colors.primary,
-									}}
-								>
-									取消
-								</Text>
-							</Touchable>
-							<Touchable
-								androidRipple={{}}
-								disabled={clearing}
-								onPress={() => void handleConfirmGroupEditor()}
+							<View style={{ flexDirection: 'row', alignItems: 'center' }}>
+								{selectMode ? (
+									<MultiSelectToolbar
+										actions={{
+											selectAll: {
+												active:
+													queue.length > 0 &&
+													selectedIndices.size === queue.length,
+												disabled: queue.length === 0 || clearing,
+												accessibilityLabel:
+													queue.length > 0 &&
+													selectedIndices.size === queue.length
+														? '取消全选'
+														: '全选',
+												onPress: () => {
+													if (selectedIndices.size === queue.length) {
+														setSelectedIndices(new Set())
+													} else {
+														setSelectedIndices(new Set(queue.map((_, i) => i)))
+													}
+												},
+											},
+											invertSelect: {
+												disabled: queue.length === 0 || clearing,
+												onPress: () => {
+													setSelectedIndices(
+														new Set(
+															queue
+																.map((_, i) => i)
+																.filter((i) => !selectedIndices.has(i)),
+														),
+													)
+												},
+											},
+											group: {
+												disabled: selectedIndices.size < 2 || clearing,
+												onPress: openCreateGroupEditor,
+												testID: 'player-queue-group-selected',
+											},
+											delete: {
+												disabled: selectedIndices.size === 0 || clearing,
+												onPress: removeSelectedTracksHandler,
+												testID: 'player-queue-batch-delete',
+											},
+										}}
+									/>
+								) : (
+									<IconButton
+										icon={searchMode ? 'close' : 'magnify'}
+										size={22}
+										disabled={queue.length === 0}
+										onPress={toggleSearchMode}
+										accessibilityLabel={
+											searchMode ? '关闭搜索' : '搜索播放队列'
+										}
+										testID='player-queue-search-toggle'
+									/>
+								)}
+								<MenuView {...menuActions}>
+									<IconButton
+										icon='dots-vertical'
+										disabled={clearing}
+										loading={clearing}
+										testID='player-queue-menu'
+									/>
+								</MenuView>
+							</View>
+						</View>
+						{searchMode && !selectMode && (
+							<Animated.View
+								entering={FadeInDown.duration(180).easing(
+									EASING_EMPHASIZED_DECEL,
+								)}
+								exiting={FadeOutUp.duration(120).easing(
+									EASING_EMPHASIZED_ACCEL,
+								)}
 								style={[
-									styles.editorConfirmBtn,
+									styles.editorBar,
 									{
-										backgroundColor: clearing
-											? theme.colors.surfaceDisabled
-											: theme.colors.secondaryContainer,
+										backgroundColor: theme.colors.elevation.level2,
+										borderBottomColor: theme.colors.outlineVariant,
 									},
 								]}
 							>
-								<Text
-									variant='labelLarge'
-									style={{
-										color: clearing
-											? theme.colors.onSurfaceDisabled
-											: theme.colors.onSecondaryContainer,
-										fontWeight: '600',
-									}}
-								>
-									{groupEditor.mode === 'create' ? '绑定分组' : '保存'}
-								</Text>
-							</Touchable>
-						</Animated.View>
-					)}
-					<View
-						ref={listContainerRef}
-						style={{ flex: 1, minHeight: 2, overflow: 'hidden' }}
-						onLayout={(event) => {
-							const h = event.nativeEvent.layout.height
-							handleLayout(h)
-							handleBatchLayout(h)
-						}}
-					>
-						<ReorderableListProvider value={contextValue}>
-							<LegendList
-								ref={flatListRef}
-								data={displayItems}
-								extraData={selectedIndicesVersion}
-								renderItem={renderItem}
-								keyExtractor={keyExtractor}
-								recycleItems
-								showsVerticalScrollIndicator={false}
-								nestedScrollEnabled
-								scrollEnabled={!isDragging && !isBatchSelecting}
-								keyboardShouldPersistTaps='handled'
-								onScroll={(event) => {
-									const y = event.nativeEvent.contentOffset.y
-									handleScroll(y)
-									handleBatchScroll(y)
-								}}
-								onContentSizeChange={(_width, height) => {
-									handleContentSizeChange(height)
-									handleBatchContentSizeChange(height)
-								}}
-								ListEmptyComponent={
-									isFiltering ? (
-										<View style={styles.emptySearchContainer}>
-											<Text
-												variant='bodyMedium'
-												style={{ color: theme.colors.onSurfaceVariant }}
-											>
-												未找到匹配的歌曲
-											</Text>
-										</View>
-									) : null
-								}
-							/>
-						</ReorderableListProvider>
-						{activeDrag && draggedTrack && (
-							<ReorderableFloatingCard
-								ghostY={ghostY}
-								liftProgress={liftProgress}
-								height={ROW_HEIGHT}
-								liftScale={1.03}
-								backgroundColor={theme.colors.elevation.level4}
-								borderColor={Color(theme.colors.outlineVariant)
-									.alpha(0.6)
-									.rgb()
-									.string()}
-							>
-								<View
-									style={{
-										flex: 1,
-										flexDirection: 'row',
-										alignItems: 'center',
-										paddingLeft: 14,
-										paddingRight: selectMode && canReorder ? 6 : 14,
-									}}
-								>
-									{selectMode && (
-										<View
-											style={{
-												width: 32,
-												alignItems: 'center',
-												justifyContent: 'center',
-												marginRight: 8,
-											}}
-										>
-											<UniversalCheckbox
-												status={
-													selectedIndices.has(activeDrag.from)
-														? 'checked'
-														: 'unchecked'
-												}
+								<TextInput
+									mode='outlined'
+									dense
+									placeholder='搜索队列中的歌曲、歌手或分组'
+									value={searchQuery}
+									onChangeText={setSearchQuery}
+									outlineStyle={{ borderRadius: 10 }}
+									style={styles.editorInput}
+									returnKeyType='search'
+									clearButtonMode='while-editing'
+									right={
+										searchQuery.length > 0 ? (
+											<TextInput.Icon
+												icon='close-circle-outline'
+												onPress={() => setSearchQuery('')}
 											/>
-										</View>
-									)}
+										) : undefined
+									}
+								/>
+								{isFiltering && (
+									<Text
+										variant='labelSmall'
+										style={{
+											color: theme.colors.onSurfaceVariant,
+											paddingHorizontal: 4,
+										}}
+									>
+										{displayItems.length}/{queue.length}
+									</Text>
+								)}
+							</Animated.View>
+						)}
+						{groupEditor && (
+							<Animated.View
+								entering={FadeInDown.duration(200).easing(
+									EASING_EMPHASIZED_DECEL,
+								)}
+								exiting={FadeOutUp.duration(140).easing(
+									EASING_EMPHASIZED_ACCEL,
+								)}
+								style={[
+									styles.editorBar,
+									{
+										backgroundColor: theme.colors.elevation.level2,
+										borderBottomColor: theme.colors.outlineVariant,
+									},
+								]}
+							>
+								<TextInput
+									mode='outlined'
+									dense
+									placeholder={
+										groupEditor.mode === 'create'
+											? '输入分组名称（可选）'
+											: '输入新的分组名称'
+									}
+									value={groupNameInput}
+									onChangeText={setGroupNameInput}
+									outlineStyle={{ borderRadius: 10 }}
+									style={styles.editorInput}
+									returnKeyType='done'
+									onSubmitEditing={() => void handleConfirmGroupEditor()}
+								/>
+								<Touchable
+									androidRipple={{}}
+									disabled={clearing}
+									onPress={() => {
+										Keyboard.dismiss()
+										setGroupEditor(null)
+										setGroupNameInput('')
+									}}
+									style={styles.editorActionBtn}
+								>
+									<Text
+										variant='labelLarge'
+										style={{
+											color: clearing
+												? theme.colors.onSurfaceDisabled
+												: theme.colors.primary,
+										}}
+									>
+										取消
+									</Text>
+								</Touchable>
+								<Touchable
+									androidRipple={{}}
+									disabled={clearing}
+									onPress={() => void handleConfirmGroupEditor()}
+									style={[
+										styles.editorConfirmBtn,
+										{
+											backgroundColor: clearing
+												? theme.colors.surfaceDisabled
+												: theme.colors.secondaryContainer,
+										},
+									]}
+								>
+									<Text
+										variant='labelLarge'
+										style={{
+											color: clearing
+												? theme.colors.onSurfaceDisabled
+												: theme.colors.onSecondaryContainer,
+											fontWeight: '600',
+										}}
+									>
+										{groupEditor.mode === 'create' ? '绑定分组' : '保存'}
+									</Text>
+								</Touchable>
+							</Animated.View>
+						)}
+						<View
+							ref={listContainerRef}
+							style={{ flex: 1, minHeight: 2, overflow: 'hidden' }}
+							onLayout={(event) => {
+								const h = event.nativeEvent.layout.height
+								handleLayout(h)
+								handleBatchLayout(h)
+							}}
+						>
+							<ReorderableListProvider value={contextValue}>
+								<LegendList
+									ref={flatListRef}
+									data={displayItems}
+									extraData={selectedIndicesVersion}
+									renderItem={renderItem}
+									keyExtractor={keyExtractor}
+									recycleItems
+									showsVerticalScrollIndicator={false}
+									nestedScrollEnabled
+									scrollEnabled={!isDragging && !isBatchSelecting}
+									keyboardShouldPersistTaps='handled'
+									onScroll={(event) => {
+										const y = event.nativeEvent.contentOffset.y
+										handleScroll(y)
+										handleBatchScroll(y)
+									}}
+									onContentSizeChange={(_width, height) => {
+										handleContentSizeChange(height)
+										handleBatchContentSizeChange(height)
+									}}
+									ListEmptyComponent={
+										isFiltering ? (
+											<View style={styles.emptySearchContainer}>
+												<Text
+													variant='bodyMedium'
+													style={{ color: theme.colors.onSurfaceVariant }}
+												>
+													未找到匹配的歌曲
+												</Text>
+											</View>
+										) : null
+									}
+								/>
+							</ReorderableListProvider>
+							{activeDrag && draggedTrack && (
+								<ReorderableFloatingCard
+									ghostY={ghostY}
+									liftProgress={liftProgress}
+									height={ROW_HEIGHT}
+									liftScale={1.03}
+									backgroundColor={theme.colors.elevation.level4}
+									borderColor={Color(theme.colors.outlineVariant)
+										.alpha(0.6)
+										.rgb()
+										.string()}
+								>
 									<View
 										style={{
 											flex: 1,
-											flexDirection: 'column',
-											justifyContent: 'center',
+											flexDirection: 'row',
+											alignItems: 'center',
+											paddingLeft: 14,
+											paddingRight: selectMode && canReorder ? 6 : 14,
 										}}
 									>
-										<Text
-											variant='bodyMedium'
-											numberOfLines={1}
+										{selectMode && (
+											<View
+												style={{
+													width: 32,
+													alignItems: 'center',
+													justifyContent: 'center',
+													marginRight: 8,
+												}}
+											>
+												<UniversalCheckbox
+													status={
+														selectedIndices.has(activeDrag.from)
+															? 'checked'
+															: 'unchecked'
+													}
+												/>
+											</View>
+										)}
+										<View
 											style={{
-												color: theme.colors.primary,
-												fontWeight: 'bold',
+												flex: 1,
+												flexDirection: 'column',
+												justifyContent: 'center',
 											}}
 										>
-											{draggedTrack.title}
-										</Text>
-										<Text
-											variant='bodySmall'
-											numberOfLines={1}
-											style={{
-												color: theme.colors.onSurfaceVariant,
-												marginTop: 2,
-											}}
-										>
-											{draggedTrack.artist ?? '未知作者'}
-										</Text>
-									</View>
-									{selectMode && canReorder && (
-										<View style={styles.dragHandle}>
-											<PaperIcon
-												source='drag-vertical'
-												size={20}
-												color={theme.colors.onSurfaceVariant}
-											/>
+											<Text
+												variant='bodyMedium'
+												numberOfLines={1}
+												style={{
+													color: theme.colors.primary,
+													fontWeight: 'bold',
+												}}
+											>
+												{draggedTrack.title}
+											</Text>
+											<Text
+												variant='bodySmall'
+												numberOfLines={1}
+												style={{
+													color: theme.colors.onSurfaceVariant,
+													marginTop: 2,
+												}}
+											>
+												{draggedTrack.artist ?? '未知作者'}
+											</Text>
 										</View>
-									)}
-								</View>
-							</ReorderableFloatingCard>
-						)}
+										{selectMode && canReorder && (
+											<View style={styles.dragHandle}>
+												<PaperIcon
+													source='drag-vertical'
+													size={20}
+													color={theme.colors.onSurfaceVariant}
+												/>
+											</View>
+										)}
+									</View>
+								</ReorderableFloatingCard>
+							)}
+						</View>
 					</View>
-				</View>
+				</Portal.Host>
 			</GestureHandlerRootView>
 		</TrueSheet>
 	)
