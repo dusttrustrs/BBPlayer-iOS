@@ -1,18 +1,25 @@
 import { DownloadState } from '@bbplayer/orpheus'
 import type { Icon as ExpoIcon } from '@expo/ui'
 import Color from 'color'
-import { memo } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { Touchable } from 'react-native-gesture-handler'
+import {
+	GestureDetector,
+	Touchable,
+	usePanGesture,
+} from 'react-native-gesture-handler'
 import { Icon, Text, useTheme } from 'react-native-paper'
 import Animated, { FadeInDown } from 'react-native-reanimated'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { MenuView } from '@/components/common/FunctionalMenu'
+import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { EASING_EMPHASIZED_DECEL } from '@/constants/motion'
 import useIsCurrentTrack from '@/hooks/player/useIsCurrentTrack'
+import type { BatchSelectPaintMode } from '@/hooks/ui/useDragBatchSelect'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import type { BilibiliTrack } from '@/types/core/media'
+import * as Haptics from '@/utils/haptics'
 import { formatDurationToHHMMSS } from '@/utils/time'
 
 export interface MultiPageSubRowMenuItem {
@@ -31,6 +38,19 @@ interface MultiPageSubRowProps {
 	onMenuPress?: () => void
 	menuItems?: MultiPageSubRowMenuItem[]
 	isBlocked?: boolean
+	selectMode?: boolean
+	isSelected?: boolean
+	dimmed?: boolean
+	onToggleSelect?: () => void
+	onLongPressEnterSelect?: () => void
+	batchRowIndex?: number
+	onBatchSelectStart?: (
+		rowIndex: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onBatchSelectUpdate?: (absoluteY: number) => void
+	onBatchSelectEnd?: () => void
 }
 
 export const MultiPageSubRow = memo(function MultiPageSubRow({
@@ -42,6 +62,15 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 	onMenuPress,
 	menuItems,
 	isBlocked = false,
+	selectMode = false,
+	isSelected = false,
+	dimmed = false,
+	onToggleSelect,
+	onLongPressEnterSelect,
+	batchRowIndex,
+	onBatchSelectStart,
+	onBatchSelectUpdate,
+	onBatchSelectEnd,
 }: MultiPageSubRowProps) {
 	const { colors } = useTheme()
 	const isCurrentTrack = useIsCurrentTrack(track.uniqueKey)
@@ -53,159 +82,254 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 		})),
 	)
 
+	const hasBatchSelect =
+		batchRowIndex !== undefined && Boolean(onBatchSelectStart)
+	const batchHandlersRef = useRef({
+		rowIndex: batchRowIndex ?? -1,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
+	})
+	useEffect(() => {
+		batchHandlersRef.current = {
+			rowIndex: batchRowIndex ?? -1,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		}
+	}, [batchRowIndex, onBatchSelectStart, onBatchSelectUpdate, onBatchSelectEnd])
+
+	const didBatchDragRef = useRef(false)
+	const lastBatchDragEndAtRef = useRef(0)
+
+	useEffect(() => {
+		if (!selectMode) {
+			didBatchDragRef.current = false
+			lastBatchDragEndAtRef.current = 0
+		}
+	}, [selectMode])
+
+	const rowBatchPanConfig = useMemo(
+		() => ({
+			enabled: selectMode && hasBatchSelect && !dimmed,
+			activateAfterLongPress: 250,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didBatchDragRef.current = true
+				const handlers = batchHandlersRef.current
+				handlers.onBatchSelectStart?.(handlers.rowIndex, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didBatchDragRef.current) {
+					batchHandlersRef.current.onBatchSelectUpdate?.(e.absoluteY)
+				}
+			},
+			onFinalize: () => {
+				if (!didBatchDragRef.current) return
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = Date.now()
+				batchHandlersRef.current.onBatchSelectEnd?.()
+			},
+		}),
+		[selectMode, hasBatchSelect, dimmed],
+	)
+	const rowBatchPan = usePanGesture(rowBatchPanConfig)
+
 	return (
-		<Animated.View
-			entering={FadeInDown.duration(200).easing(EASING_EMPHASIZED_DECEL)}
-			style={[
-				styles.wrapper,
-				{
-					backgroundColor:
-						isCurrentTrack && !isBlocked
-							? Color(colors.primaryContainer).alpha(0.32).rgb().string()
-							: Color(colors.surfaceVariant).alpha(0.3).rgb().string(),
-				},
-			]}
-		>
-			<View
-				pointerEvents='none'
+		<GestureDetector gesture={rowBatchPan}>
+			<Animated.View
+				pointerEvents={dimmed ? 'none' : 'auto'}
+				entering={FadeInDown.duration(200).easing(EASING_EMPHASIZED_DECEL)}
 				style={[
-					styles.connectorRail,
+					styles.wrapper,
 					{
-						backgroundColor: Color(colors.primary).alpha(0.45).rgb().string(),
-						bottom: isLastPart ? 10 : 0,
-						borderBottomLeftRadius: isLastPart ? 2 : 0,
-						borderBottomRightRadius: isLastPart ? 2 : 0,
+						backgroundColor: isSelected
+							? Color(colors.primaryContainer).alpha(0.55).rgb().string()
+							: isCurrentTrack && !isBlocked
+								? Color(colors.primaryContainer).alpha(0.32).rgb().string()
+								: Color(colors.surfaceVariant).alpha(0.3).rgb().string(),
+						opacity: dimmed ? 0.45 : 1,
 					},
 				]}
-			/>
-			<View style={[styles.row, isBlocked && styles.blockedRow]}>
-				<Pressable
-					onPress={onPress}
-					style={({ pressed }) => [
-						styles.pressable,
-						{ opacity: pressed ? 0.72 : 1 },
+			>
+				<View
+					pointerEvents='none'
+					style={[
+						styles.connectorRail,
+						{
+							backgroundColor: Color(colors.primary).alpha(0.45).rgb().string(),
+							bottom: isLastPart ? 10 : 0,
+							borderBottomLeftRadius: isLastPart ? 2 : 0,
+							borderBottomRightRadius: isLastPart ? 2 : 0,
+						},
 					]}
+				/>
+				<View
+					style={[styles.row, isBlocked && !selectMode && styles.blockedRow]}
 				>
-					<View
-						style={[
-							styles.partPill,
-							{
-								backgroundColor:
-									isCurrentTrack && !isBlocked
-										? colors.primary
-										: Color(
-												isBlocked ? colors.onSurfaceVariant : colors.primary,
-											)
-												.alpha(0.14)
-												.rgb()
-												.string(),
-							},
+					<Pressable
+						onPress={() => {
+							if (
+								didBatchDragRef.current ||
+								Date.now() - lastBatchDragEndAtRef.current < 120
+							) {
+								return
+							}
+							if (selectMode) {
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								onToggleSelect?.()
+								return
+							}
+							onPress()
+						}}
+						onLongPress={
+							!selectMode && onLongPressEnterSelect
+								? () => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Long_Press,
+										)
+										onLongPressEnterSelect()
+									}
+								: undefined
+						}
+						delayLongPress={450}
+						style={({ pressed }) => [
+							styles.pressable,
+							{ opacity: pressed ? 0.72 : 1 },
 						]}
 					>
-						<Text
+						{selectMode && (
+							<View
+								pointerEvents='none'
+								style={styles.checkboxWrap}
+							>
+								<UniversalCheckbox
+									status={isSelected ? 'checked' : 'unchecked'}
+								/>
+							</View>
+						)}
+						<View
 							style={[
-								styles.partPillText,
+								styles.partPill,
 								{
-									color: isBlocked
-										? colors.onSurfaceVariant
-										: isCurrentTrack
-											? colors.onPrimary
-											: colors.primary,
+									backgroundColor:
+										isCurrentTrack && !isBlocked
+											? colors.primary
+											: Color(
+													isBlocked ? colors.onSurfaceVariant : colors.primary,
+												)
+													.alpha(0.14)
+													.rgb()
+													.string(),
 								},
 							]}
 						>
-							P{partNumber}
-						</Text>
-					</View>
-
-					<View style={styles.content}>
-						<Text
-							variant='bodySmall'
-							numberOfLines={1}
-							style={{
-								color: isBlocked
-									? colors.onSurfaceVariant
-									: isCurrentTrack
-										? colors.primary
-										: colors.onSurface,
-								fontWeight: isCurrentTrack && !isBlocked ? '700' : '500',
-							}}
-						>
-							{track.title}
-						</Text>
-						<View style={styles.metaRow}>
 							<Text
-								variant='labelSmall'
-								style={{ color: colors.onSurfaceVariant }}
+								style={[
+									styles.partPillText,
+									{
+										color: isBlocked
+											? colors.onSurfaceVariant
+											: isCurrentTrack
+												? colors.onPrimary
+												: colors.primary,
+									},
+								]}
 							>
-								{track.duration ? formatDurationToHHMMSS(track.duration) : ''}
+								P{partNumber}
 							</Text>
-							{isBlocked && (
-								<View
-									style={[
-										styles.blockedPill,
-										{ backgroundColor: colors.surfaceVariant },
-									]}
+						</View>
+
+						<View style={styles.content}>
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+								style={{
+									color: isBlocked
+										? colors.onSurfaceVariant
+										: isCurrentTrack
+											? colors.primary
+											: colors.onSurface,
+									fontWeight: isCurrentTrack && !isBlocked ? '700' : '500',
+								}}
+							>
+								{track.title}
+							</Text>
+							<View style={styles.metaRow}>
+								<Text
+									variant='labelSmall'
+									style={{ color: colors.onSurfaceVariant }}
 								>
-									<Text
+									{track.duration ? formatDurationToHHMMSS(track.duration) : ''}
+								</Text>
+								{isBlocked && (
+									<View
 										style={[
-											styles.blockedPillText,
-											{ color: colors.onSurfaceVariant },
+											styles.blockedPill,
+											{ backgroundColor: colors.surfaceVariant },
 										]}
 									>
-										已屏蔽
-									</Text>
-								</View>
-							)}
-							{downloadState === DownloadState.COMPLETED && (
+										<Text
+											style={[
+												styles.blockedPillText,
+												{ color: colors.onSurfaceVariant },
+											]}
+										>
+											已屏蔽
+										</Text>
+									</View>
+								)}
+								{downloadState === DownloadState.COMPLETED && (
+									<Icon
+										source='check-circle-outline'
+										size={12}
+										color={colors.primary}
+									/>
+								)}
+								{downloadState === DownloadState.FAILED && (
+									<Icon
+										source='alert-circle-outline'
+										size={12}
+										color={colors.error}
+									/>
+								)}
+							</View>
+						</View>
+					</Pressable>
+
+					{!selectMode &&
+						(onMenuPress ? (
+							<Pressable
+								onPress={onMenuPress}
+								hitSlop={6}
+								style={({ pressed }) => [
+									styles.menuButton,
+									{ opacity: pressed ? 0.6 : 1 },
+								]}
+							>
 								<Icon
-									source='check-circle-outline'
-									size={12}
+									source='dots-vertical'
+									size={18}
 									color={colors.primary}
 								/>
-							)}
-							{downloadState === DownloadState.FAILED && (
-								<Icon
-									source='alert-circle-outline'
-									size={12}
-									color={colors.error}
-								/>
-							)}
-						</View>
-					</View>
-				</Pressable>
-
-				{onMenuPress ? (
-					<Pressable
-						onPress={onMenuPress}
-						hitSlop={6}
-						style={({ pressed }) => [
-							styles.menuButton,
-							{ opacity: pressed ? 0.6 : 1 },
-						]}
-					>
-						<Icon
-							source='dots-vertical'
-							size={18}
-							color={colors.primary}
-						/>
-					</Pressable>
-				) : menuItems && menuItems.length > 0 ? (
-					<MenuView {...menuActions}>
-						<Touchable
-							androidRipple={{}}
-							style={styles.menuButton}
-						>
-							<Icon
-								source='dots-vertical'
-								size={18}
-								color={colors.primary}
-							/>
-						</Touchable>
-					</MenuView>
-				) : null}
-			</View>
-		</Animated.View>
+							</Pressable>
+						) : menuItems && menuItems.length > 0 ? (
+							<MenuView {...menuActions}>
+								<Touchable
+									androidRipple={{}}
+									style={styles.menuButton}
+								>
+									<Icon
+										source='dots-vertical'
+										size={18}
+										color={colors.primary}
+									/>
+								</Touchable>
+							</MenuView>
+						) : null)}
+				</View>
+			</Animated.View>
+		</GestureDetector>
 	)
 })
 
@@ -272,6 +396,9 @@ const styles = StyleSheet.create({
 		paddingVertical: 9,
 		paddingRight: 4,
 		gap: 10,
+	},
+	checkboxWrap: {
+		marginRight: -2,
 	},
 	partPill: {
 		minWidth: 32,

@@ -85,10 +85,12 @@ const Lyrics = memo(function Lyrics({
 	bottomInset,
 	sourcePickerBottomOffset,
 	sourcePickerRightOffset,
+	sourcePickerTopOffset,
 	contentPaddingLeft = 0,
 	contentPaddingRight = 0,
 	immersiveMode = false,
 	immersiveProgress,
+	immersiveTopInset,
 }: {
 	currentIndex: number
 	onPressBackground?: () => void
@@ -98,10 +100,12 @@ const Lyrics = memo(function Lyrics({
 	bottomInset?: number
 	sourcePickerBottomOffset?: number
 	sourcePickerRightOffset?: number
+	sourcePickerTopOffset?: number
 	contentPaddingLeft?: number
 	contentPaddingRight?: number
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
+	immersiveTopInset?: number
 }) {
 	const insets = useSafeAreaInsets()
 	const dimensions = useWindowDimensions()
@@ -121,7 +125,9 @@ const Lyrics = memo(function Lyrics({
 	const portraitBottomFadeHeight = 28
 	const portraitBottomScrollPadding =
 		portraitBottomClearance + portraitBottomFadeHeight + 80
-	const effectiveTopInset = immersiveMode ? 0 : topInset
+	const hasExplicitImmersiveTop =
+		immersiveMode && immersiveTopInset !== undefined
+	const effectiveTopInset = immersiveMode ? (immersiveTopInset ?? 0) : topInset
 	const effectiveBottomInset = immersiveMode
 		? 0
 		: bottomInset !== undefined
@@ -129,13 +135,15 @@ const Lyrics = memo(function Lyrics({
 			: useSimpleFade
 				? 0
 				: portraitBottomClearance
-	const effectiveFadeTop = isPortraitImmersive
-		? Math.max(insets.top + 14, 44)
-		: isLandscape && immersiveMode
-			? Math.max(insets.top + 12, 32)
-			: isPortraitSplit
-				? 36
-				: 60
+	const effectiveFadeTop = hasExplicitImmersiveTop
+		? 28
+		: isPortraitImmersive
+			? Math.max(insets.top + 14, 44)
+			: isLandscape && immersiveMode
+				? Math.max(insets.top + 12, 32)
+				: isPortraitSplit
+					? 36
+					: 60
 	const effectiveFadeBottom = isPortraitImmersive
 		? Math.max(insets.bottom + 10, 32)
 		: isLandscape && immersiveMode
@@ -433,6 +441,7 @@ const Lyrics = memo(function Lyrics({
 							? iPadFabRightOffset
 							: 16)
 			}
+			topOffset={sourcePickerTopOffset ?? topInset}
 			compact={
 				isPhoneLandscape ||
 				isPhonePortraitSplit ||
@@ -498,9 +507,11 @@ const Lyrics = memo(function Lyrics({
 						{
 							paddingTop:
 								effectiveTopInset +
-								(isPortraitImmersive
-									? Math.max(insets.top + 28, windowHeight * 0.06)
-									: windowHeight * 0.05),
+								(hasExplicitImmersiveTop
+									? 12
+									: isPortraitImmersive
+										? Math.max(insets.top + 28, windowHeight * 0.06)
+										: windowHeight * 0.05),
 							paddingBottom:
 								effectiveBottomInset +
 								(useSimpleFade
@@ -541,11 +552,13 @@ const Lyrics = memo(function Lyrics({
 					pointerEvents: offsetMenuVisible ? 'none' : 'auto',
 					paddingTop:
 						effectiveTopInset +
-						(isPortraitImmersive
-							? Math.max(insets.top + 24, windowHeight * 0.05)
-							: splitMode
-								? windowHeight * 0.08
-								: windowHeight * 0.04),
+						(hasExplicitImmersiveTop
+							? 8
+							: isPortraitImmersive
+								? Math.max(insets.top + 24, windowHeight * 0.05)
+								: splitMode
+									? windowHeight * 0.08
+									: windowHeight * 0.04),
 					paddingHorizontal: isTabletPortrait ? 56 : 0,
 				}}
 				showsVerticalScrollIndicator={false}

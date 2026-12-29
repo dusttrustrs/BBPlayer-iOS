@@ -42,12 +42,14 @@ export function PodcastSubtitles({
 	immersiveMode = false,
 	immersiveProgress,
 	topInset,
+	immersiveTopInset,
 }: {
 	active: boolean
 	embedded?: boolean
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
 	topInset?: number
+	immersiveTopInset?: number
 }) {
 	const data = usePlayerSubtitles(active)
 	const { lines, trackId } = data
@@ -82,7 +84,10 @@ export function PodcastSubtitles({
 	const openPicker = useCallback(() => setPickerVisible(true), [])
 
 	const containerAnimStyle = useAnimatedStyle(() => {
-		if (topInset === undefined || topInset <= 0) {
+		if (
+			(topInset === undefined || topInset <= 0) &&
+			immersiveTopInset === undefined
+		) {
 			return {}
 		}
 		const p = immersiveProgress
@@ -90,16 +95,26 @@ export function PodcastSubtitles({
 			: immersiveMode
 				? 1
 				: 0
-		const targetTop = Math.max(insets.top + 44, topInset - 8)
+		const startTop = topInset ?? 0
+		const targetTop =
+			immersiveTopInset !== undefined
+				? immersiveTopInset
+				: Math.max(insets.top + 44, startTop - 8)
 		return {
 			paddingTop: interpolate(
 				p,
 				[0, 1],
-				[topInset, targetTop],
+				[startTop, targetTop],
 				Extrapolation.CLAMP,
 			),
 		}
-	}, [topInset, insets.top, immersiveProgress, immersiveMode])
+	}, [
+		topInset,
+		immersiveTopInset,
+		insets.top,
+		immersiveProgress,
+		immersiveMode,
+	])
 
 	const transcriptAnimStyle = useAnimatedStyle(() => {
 		if (!showControls) {

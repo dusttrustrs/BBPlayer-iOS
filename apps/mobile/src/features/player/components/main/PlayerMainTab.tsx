@@ -26,6 +26,7 @@ import Animated, {
 	FadeIn,
 	FadeOut,
 	interpolate,
+	type SharedValue,
 	useAnimatedStyle,
 	useSharedValue,
 	withDelay,
@@ -39,8 +40,11 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
+import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
+import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import { PlayerVideoLyricsPreview } from '@/features/player/components/visuals/PlayerVideoLyricsPreview'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
@@ -76,6 +80,9 @@ interface PlayerMainTabProps {
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suspendVisuals?: boolean
+	immersiveMode?: boolean
+	immersiveProgress?: SharedValue<number>
+	headerTopInset?: number
 }
 
 const SUBTITLES_HINT_DELAY = 600
@@ -146,9 +153,13 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	coverAnchorRef,
 	coverHidden = false,
 	suspendVisuals = false,
+	immersiveMode = false,
+	immersiveProgress,
+	headerTopInset = 0,
 }: PlayerMainTabProps) {
 	const videoCtx = usePlayerVideoContext()
 	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
+	const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const { colors } = useTheme()
@@ -604,13 +615,100 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		}
 	})
 
-	if (!currentTrack) return null
-	const shortSide = Math.min(width, height)
-	const isTabletPortrait = shortSide >= 600 && !isLandscape
-	const isLargeTabletPortrait = shortSide >= 900 && !isLandscape
-	const tabletStageMaxWidth = isLargeTabletPortrait
+	const shortSidePre = Math.min(width, height)
+	const isTabletPortraitPre = shortSidePre >= 600 && !isLandscape
+	const isLargeTabletPortraitPre = shortSidePre >= 900 && !isLandscape
+	const tabletStageMaxWidthPre = isLargeTabletPortraitPre
 		? Math.min(width - 144, 680)
 		: Math.min(width - 96, 620)
+	const portraitVideoWidthPre = isTabletPortraitPre
+		? tabletStageMaxWidthPre
+		: Math.min(width - 24, 480)
+	const portraitVideoNaturalH = Math.max(
+		180,
+		Math.min(
+			portraitVideoWidthPre / videoAspectRatio,
+			Math.max(220, height - 430),
+		),
+	)
+	const portraitVideoCoverH = Math.max(
+		portraitVideoNaturalH,
+		Math.min(portraitVideoWidthPre * 0.76, Math.max(248, height - 400)),
+	)
+	const portraitVideoHeightPre =
+		resizeMode === 'cover' ? portraitVideoCoverH : portraitVideoNaturalH
+	const portraitVideoNormalTop = headerTopInset + 10
+	const portraitVideoImmersiveTop = Math.max(
+		insets.top + 46,
+		headerTopInset - 2,
+	)
+
+	const videoChromeFadeStyle = useAnimatedStyle(() => {
+		const prog = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			opacity: interpolate(prog, [0, 0.55], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateY: interpolate(prog, [0, 1], [0, 18], Extrapolation.CLAMP),
+				},
+			],
+		}
+	}, [immersiveProgress, immersiveMode])
+
+	const videoCardImmersiveStyle = useAnimatedStyle(() => {
+		const prog = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			transform: [
+				{
+					translateY: interpolate(
+						prog,
+						[0, 1],
+						[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
+						Extrapolation.CLAMP,
+					),
+				},
+			],
+		}
+	}, [
+		immersiveProgress,
+		immersiveMode,
+		portraitVideoImmersiveTop,
+		portraitVideoNormalTop,
+	])
+
+	const videoImmersiveLyricsStyle = useAnimatedStyle(() => {
+		const prog = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			opacity: interpolate(prog, [0.25, 1], [0, 1], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateY: interpolate(
+						prog,
+						[0.25, 1],
+						[18, 0],
+						Extrapolation.CLAMP,
+					),
+				},
+			],
+		}
+	}, [immersiveProgress, immersiveMode])
+
+	if (!currentTrack) return null
+	const isTabletPortrait = isTabletPortraitPre
+	const isLargeTabletPortrait = isLargeTabletPortraitPre
+	const tabletStageMaxWidth = tabletStageMaxWidthPre
 
 	// 横屏布局：左侧封面，右侧播放控制区域（评论区开启时卡片只占据右侧区域）
 	if (isLandscape) {
@@ -624,7 +722,12 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		)
 		return (
 			<Show if={playbackContextStore$.ready}>
-				<View style={[styles.landscapeRow, { paddingHorizontal: padH }]}>
+				<View
+					style={[
+						styles.landscapeRow,
+						{ paddingHorizontal: padH, paddingTop: headerTopInset },
+					]}
+				>
 					<GestureDetector gesture={panGesture}>
 						<Animated.View style={[styles.landscapeLeft, coverStyle]}>
 							{isVideoMode ? (
@@ -639,6 +742,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									onRequestFullscreen={() =>
 										usePlayerVideoStore.getState().setFullscreen(true)
 									}
+									onLongPress={onLongPressCover}
 								/>
 							) : (
 								<TrackInfo
@@ -707,16 +811,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		)
 	}
 
-	const portraitVideoWidth = isTabletPortrait
-		? tabletStageMaxWidth
-		: Math.min(width - 36, 460)
-	const portraitVideoHeight = Math.max(
-		180,
-		Math.min(
-			portraitVideoWidth / videoAspectRatio,
-			Math.max(220, height - 430),
-		),
-	)
+	const portraitVideoWidth = portraitVideoWidthPre
+	const portraitVideoHeight = portraitVideoHeightPre
+	const immersiveLyricsTop = portraitVideoImmersiveTop + portraitVideoHeight + 8
 
 	// 竖屏布局：仿抖音垂直滑屏切歌 + 底部上滑开启卡片式评论区
 	return (
@@ -728,7 +825,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 				<Animated.View
 					style={[
 						styles.container,
-						isLargeTabletPortrait && styles.containerLargeTablet,
+						!isVideoMode && { paddingTop: headerTopInset },
+						!isVideoMode &&
+							isLargeTabletPortrait &&
+							styles.containerLargeTablet,
 						swipeAnimatedStyle,
 					]}
 				>
@@ -736,25 +836,42 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						<View
 							style={[
 								styles.trackInfoWrapper,
-								isLargeTabletPortrait && styles.trackInfoWrapperLargeTablet,
+								isVideoMode && [
+									styles.trackInfoWrapperVideo,
+									{ paddingTop: portraitVideoNormalTop },
+								],
+								!isVideoMode &&
+									isLargeTabletPortrait &&
+									styles.trackInfoWrapperLargeTablet,
 							]}
 						>
 							{isVideoMode ? (
 								<View style={styles.portraitVideoContainer}>
-									<PlayerSyncedVideoCard
-										width={portraitVideoWidth}
-										height={portraitVideoHeight}
-										active={!suspendVisuals}
-										paused={isVideoPaused || suspendVisuals}
-										onRequestClose={() =>
-											usePlayerVideoStore.getState().closeVideo()
-										}
-										onRequestFullscreen={() =>
-											usePlayerVideoStore.getState().setFullscreen(true)
-										}
-										style={styles.portraitVideoCard}
-									/>
-									<View style={styles.portraitVideoInfoWrap}>
+									<Animated.View
+										style={[
+											styles.portraitVideoCard,
+											styles.portraitVideoCardWrap,
+											videoCardImmersiveStyle,
+										]}
+									>
+										<PlayerSyncedVideoCard
+											width={portraitVideoWidth}
+											height={portraitVideoHeight}
+											active={!suspendVisuals}
+											paused={isVideoPaused || suspendVisuals}
+											onRequestClose={() =>
+												usePlayerVideoStore.getState().closeVideo()
+											}
+											onRequestFullscreen={() =>
+												usePlayerVideoStore.getState().setFullscreen(true)
+											}
+											onLongPress={onLongPressCover}
+										/>
+									</Animated.View>
+									<Animated.View
+										pointerEvents={immersiveMode ? 'none' : 'auto'}
+										style={[styles.portraitVideoInfoWrap, videoChromeFadeStyle]}
+									>
 										<TrackInfo
 											part='info'
 											onArtistPress={() =>
@@ -769,7 +886,11 @@ const PlayerMainTab = memo(function PlayerMainTab({
 											coverRef={imageRef}
 											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 										/>
-									</View>
+										<PlayerVideoLyricsPreview
+											isPodcast={mode === 'podcast'}
+											onPress={() => jumpTo('lyrics')}
+										/>
+									</Animated.View>
 								</View>
 							) : (
 								<TrackInfo
@@ -800,8 +921,39 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						</View>
 					</GestureDetector>
 
+					{isVideoMode && (
+						<Animated.View
+							pointerEvents={immersiveMode ? 'auto' : 'none'}
+							style={[
+								styles.portraitVideoImmersiveLyrics,
+								{ top: immersiveLyricsTop },
+								videoImmersiveLyricsStyle,
+							]}
+						>
+							{mode === 'podcast' ? (
+								<PodcastSubtitles
+									active={immersiveMode && !suspendVisuals}
+									embedded
+									immersiveMode
+									immersiveProgress={immersiveProgress}
+								/>
+							) : (
+								<Lyrics
+									currentIndex={immersiveMode ? 1 : 0}
+									splitMode
+									topInset={0}
+									bottomInset={0}
+									immersiveMode
+									immersiveTopInset={0}
+									immersiveProgress={immersiveProgress}
+								/>
+							)}
+						</Animated.View>
+					)}
+
 					<GestureDetector gesture={bottomCommentsGesture}>
-						<View
+						<Animated.View
+							pointerEvents={isVideoMode && immersiveMode ? 'none' : 'auto'}
 							style={[
 								{ paddingBottom: Math.max(insets.bottom + 20, 20) },
 								styles.controlsContainer,
@@ -814,6 +966,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									paddingHorizontal: 0,
 									paddingBottom: Math.max(insets.bottom + 24, 32),
 								},
+								isVideoMode && videoChromeFadeStyle,
 							]}
 						>
 							{subtitlesHint.visible && (
@@ -855,7 +1008,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									<View style={styles.bottomPill} />
 								</View>
 							)}
-						</View>
+						</Animated.View>
 					</GestureDetector>
 				</Animated.View>
 
@@ -921,21 +1074,35 @@ const styles = StyleSheet.create({
 		flex: 1,
 		justifyContent: 'center',
 	},
+	trackInfoWrapperVideo: {
+		justifyContent: 'flex-start',
+	},
 	trackInfoWrapperLargeTablet: {
 		flex: 0,
 		marginBottom: 28,
 	},
 	portraitVideoContainer: {
 		alignItems: 'center',
-		justifyContent: 'center',
+		justifyContent: 'flex-start',
 		width: '100%',
-		gap: 20,
+		gap: 14,
 	},
 	portraitVideoCard: {
 		alignSelf: 'center',
 	},
+	portraitVideoCardWrap: {
+		zIndex: 8,
+	},
 	portraitVideoInfoWrap: {
 		width: '100%',
+		gap: 10,
+	},
+	portraitVideoImmersiveLyrics: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		bottom: 0,
+		zIndex: 4,
 	},
 	previewContainer: {
 		position: 'absolute',

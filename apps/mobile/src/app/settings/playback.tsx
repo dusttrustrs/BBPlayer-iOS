@@ -35,6 +35,7 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
 import { toastAndLogError } from '@/utils/error-handling'
 
@@ -103,6 +104,9 @@ export default function PlaybackSettingsPage() {
 	)
 	const immersivePlaybackMode = useAppStore(
 		(state) => state.settings.immersivePlaybackMode ?? 'manual',
+	)
+	const enableSyncedVideo = useAppStore(
+		(state) => state.settings.enableSyncedVideo ?? true,
 	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
@@ -541,6 +545,42 @@ export default function PlaybackSettingsPage() {
 							}
 							testID='immersive-mode-segmented'
 						/>
+					</View>
+
+					<View
+						style={[
+							styles.cardDivider,
+							{
+								backgroundColor: Color(colors.outlineVariant)
+									.alpha(0.45)
+									.rgb()
+									.string(),
+							},
+						]}
+					/>
+
+					<View style={styles.segmentedItem}>
+						<View style={styles.segmentedTopRow}>
+							<View style={styles.segmentedTextContainer}>
+								<Text variant='titleSmall'>同步视频播放</Text>
+								<Text
+									variant='bodySmall'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									双击封面同步播放 B 站视频与弹幕
+								</Text>
+							</View>
+							<UniversalSwitch
+								value={enableSyncedVideo}
+								onValueChange={(value) => {
+									setSettings({ enableSyncedVideo: value })
+									if (!value) {
+										usePlayerVideoStore.getState().closeVideo()
+									}
+								}}
+								testID='synced-video-switch'
+							/>
+						</View>
 					</View>
 				</View>
 				{Platform.OS === 'android' && (

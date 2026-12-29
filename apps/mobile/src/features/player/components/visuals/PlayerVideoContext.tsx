@@ -1,3 +1,4 @@
+import type { BilibiliDanmakuItem } from '@bbplayer/orpheus'
 import type { ImageRef } from 'expo-image'
 import {
 	createContext,
@@ -14,6 +15,8 @@ import {
 	type SyncedVideoStreamState,
 	useSyncedVideoStream,
 } from '@/features/player/hooks/useSyncedVideoStream'
+import { useVideoDanmaku } from '@/features/player/hooks/useVideoDanmaku'
+import useAppStore from '@/hooks/stores/useAppStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import type { Track } from '@/types/core/media'
 
@@ -28,6 +31,7 @@ export interface PlayerVideoContextValue extends SyncedVideoStreamState {
 	setIsFrameReady: (ready: boolean) => void
 	isBuffering: boolean
 	setIsBuffering: (buffering: boolean) => void
+	danmakuItems: BilibiliDanmakuItem[]
 }
 
 const PlayerVideoContext = createContext<PlayerVideoContextValue | null>(null)
@@ -43,10 +47,19 @@ export function PlayerVideoProvider({
 	coverRef: ImageRef | null
 	children: ReactNode
 }) {
+	const enableSyncedVideo = useAppStore(
+		(state) => state.settings.enableSyncedVideo ?? true,
+	)
 	const isVideoMode = usePlayerVideoStore((state) => state.isVideoMode)
+	const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)
 	const stream = useSyncedVideoStream({
-		enabled: isVideoMode,
+		enabled: enableSyncedVideo && isVideoMode,
 		track,
+	})
+	const danmaku = useVideoDanmaku({
+		cid: stream.cid,
+		enabled: enableSyncedVideo && isVideoMode && enableDanmaku,
+		headers: stream.headers,
 	})
 
 	const [measuredAspectRatio, setMeasuredAspectRatioState] = useState(
@@ -55,14 +68,16 @@ export function PlayerVideoProvider({
 	const [isFrameReady, setIsFrameReady] = useState(false)
 	const [isBuffering, setIsBuffering] = useState(false)
 
-	// 音频稳定后静默预热 B 站视频流地址，降低双击封面切视频的等待时间
+	// 音频稳定后静默预热 B 站视频流与 sidx 索引，降低双击封面切视频的等待时间
 	useEffect(() => {
-		if (isVideoMode || track?.source !== 'bilibili') return
+		if (!enableSyncedVideo || isVideoMode || track?.source !== 'bilibili') {
+			return
+		}
 		const timer = setTimeout(() => {
 			prefetchSyncedVideoStream(track)
 		}, 700)
 		return () => clearTimeout(timer)
-	}, [track, isVideoMode])
+	}, [track, isVideoMode, enableSyncedVideo])
 
 	// 切换曲目或视频源时重置首帧就绪状态与默认比例，避免残留上一首歌的画幅
 	useEffect(() => {
@@ -96,6 +111,7 @@ export function PlayerVideoProvider({
 			setIsFrameReady,
 			isBuffering,
 			setIsBuffering,
+			danmakuItems: danmaku.items,
 		}),
 		[
 			stream,
@@ -105,6 +121,7 @@ export function PlayerVideoProvider({
 			coverRef,
 			isFrameReady,
 			isBuffering,
+			danmaku.items,
 		],
 	)
 

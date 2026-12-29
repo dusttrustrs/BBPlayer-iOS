@@ -1559,6 +1559,24 @@ function LocalPlaylistContent({
 						isSearching={startSearch}
 						playableOfflineKeys={playableOfflineKeys}
 						blockedTrackKeys={blockedTrackKeys}
+						onBatchToggleBlockKeys={
+							isSyncedBilibiliPlaylist
+								? (keys) => {
+										const result = toggleTracksBlockedInPlaylist(
+											Number(id),
+											keys,
+										)
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										toast.success(
+											result.blocked
+												? `已屏蔽 ${result.count} 个分 P`
+												: `已取消屏蔽 ${result.count} 个分 P`,
+										)
+									}
+								: undefined
+						}
 						downloadStatus={downloadStatus}
 						onDeleteTrack={
 							playlistMetadata.type === 'local' && !isSharedSubscriber

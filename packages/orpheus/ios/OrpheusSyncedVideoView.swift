@@ -1,15 +1,261 @@
 import AVFoundation
+import Compression
 import ExpoModulesCore
 import Foundation
 import UIKit
+
+/// Bilibili 弹幕 XML (`<d p="time,mode,fontSize,color,...">text</d>`) 轻量解析器。
+private final class BilibiliDanmakuXmlParser: NSObject, XMLParserDelegate {
+    private var items: [[String: Any]] = []
+    private var currentParams: String?
+    private var currentText = ""
+
+    func parse(data: Data) -> [[String: Any]] {
+        items.removeAll()
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        parser.shouldProcessNamespaces = false
+        parser.parse()
+
+        var sorted = items.sorted {
+            ($0["timeSeconds"] as? Double ?? 0) < ($1["timeSeconds"] as? Double ?? 0)
+        }
+        // 超密集视频均匀抽稀至 4000 条以内，保障移动端布局与渲染流畅度
+        let maxCount = 4000
+        if sorted.count > maxCount {
+            let step = Double(sorted.count) / Double(maxCount)
+            var reduced: [[String: Any]] = []
+            reduced.reserveCapacity(maxCount)
+            var idx = 0.0
+            while Int(idx) < sorted.count && reduced.count < maxCount {
+                reduced.append(sorted[Int(idx)])
+                idx += step
+            }
+            sorted = reduced
+        }
+        return sorted
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        if elementName == "d" {
+            currentParams = attributeDict["p"]
+            currentText = ""
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if currentParams != nil {
+            currentText += string
+        }
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didEndElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?
+    ) {
+        guard elementName == "d", let params = currentParams else { return }
+        let rawText = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        currentParams = nil
+        currentText = ""
+        guard !rawText.isEmpty else { return }
+
+        let parts = params.split(separator: ",", omittingEmptySubsequences: false)
+        guard parts.count >= 4 else { return }
+        let timeSeconds = Double(parts[0]) ?? 0
+        let mode = Int(parts[1]) ?? 1
+        let fontSize = Int(parts[2]) ?? 25
+        let color = Int(parts[3]) ?? 0xFFFFFF
+        guard timeSeconds.isFinite, timeSeconds >= 0, (1...6).contains(mode) else { return }
+
+        items.append([
+            "timeSeconds": timeSeconds,
+            "mode": mode,
+            "fontSize": fontSize,
+            "color": color,
+            "text": rawText
+        ])
+    }
+}
+
+private enum BilibiliDanmakuLoader {
+    private static let defaultUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+    static func inflateRawDeflate(_ input: Data) -> Data? {
+        guard !input.isEmpty else { return Data() }
+        if let raw = decompress(input) {
+            return raw
+        }
+        // 部分代理/响应会附带 2 字节 zlib 头 (CMF=0x78)
+        if input.count > 2 {
+            let b0 = Int(input[input.startIndex])
+            let b1 = Int(input[input.startIndex + 1])
+            if (b0 & 0x0F) == 8 && ((b0 * 256 + b1) % 31 == 0) {
+                return decompress(input.subdata(in: 2..<input.count))
+            }
+        }
+        return nil
+    }
+
+    private static func decompress(_ source: Data) -> Data? {
+        let dummyDst = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        defer { dummyDst.deallocate() }
+        let dummySrc = UnsafePointer<UInt8>(dummyDst)
+
+        var stream = compression_stream(
+            dst_ptr: dummyDst,
+            dst_size: 0,
+            src_ptr: dummySrc,
+            src_size: 0,
+            state: nil
+        )
+        let initStatus = compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
+        guard initStatus == COMPRESSION_STATUS_OK else { return nil }
+        defer { compression_stream_destroy(&stream) }
+
+        let chunkSize = 64 * 1024
+        let dstBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+        defer { dstBuffer.deallocate() }
+
+        var output = Data()
+        let maxDecodedBytes = 12 * 1024 * 1024
+
+        let succeeded = source.withUnsafeBytes { rawBuffer -> Bool in
+            guard let baseAddress = rawBuffer.bindMemory(to: UInt8.self).baseAddress else {
+                return false
+            }
+            stream.src_ptr = baseAddress
+            stream.src_size = rawBuffer.count
+
+            while true {
+                stream.dst_ptr = dstBuffer
+                stream.dst_size = chunkSize
+                let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                let produced = chunkSize - stream.dst_size
+                if produced > 0 {
+                    output.append(dstBuffer, count: produced)
+                    if output.count > maxDecodedBytes {
+                        return false
+                    }
+                }
+                if status == COMPRESSION_STATUS_END {
+                    return true
+                }
+                if status == COMPRESSION_STATUS_ERROR {
+                    return false
+                }
+                if produced == 0 && stream.src_size == 0 {
+                    return !output.isEmpty
+                }
+            }
+        }
+        return succeeded ? output : nil
+    }
+
+    static func fetch(cid: Int, headers: [String: String]?) async throws -> [[String: Any]] {
+        guard cid > 0, let url = URL(string: "https://api.bilibili.com/x/v1/dm/list.so?oid=\(cid)") else {
+            return []
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpMethod = "GET"
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue(defaultUserAgent, forHTTPHeaderField: "User-Agent")
+        if let headers = headers {
+            for (k, v) in headers where !v.isEmpty {
+                let lower = k.lowercased()
+                if lower == "cookie" || lower == "user-agent" || lower == "referer" {
+                    request.setValue(v, forHTTPHeaderField: k)
+                }
+            }
+        }
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw NSError(
+                domain: "BBPlayerDanmaku",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "弹幕请求失败 (HTTP \(http.statusCode))"]
+            )
+        }
+        guard !data.isEmpty else { return [] }
+
+        let xmlData: Data
+        if data[data.startIndex] == 0x3C { // '<'
+            xmlData = data
+        } else if let inflated = inflateRawDeflate(data) {
+            xmlData = inflated
+        } else {
+            throw NSError(
+                domain: "BBPlayerDanmaku",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "弹幕解压失败"]
+            )
+        }
+        return BilibiliDanmakuXmlParser().parse(data: xmlData)
+    }
+}
 
 public class BBPlayerSyncedVideoModule: Module {
     public func definition() -> ModuleDefinition {
         Name("BBPlayerSyncedVideo")
 
+        AsyncFunction("prewarmSyncedVideo") { (
+            sourceUrl: String,
+            backupUrls: [String]?,
+            headers: [String: String]?,
+            indexRangeEnd: Int?
+        ) in
+            guard let url = URL(string: sourceUrl.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                return
+            }
+            let backups = (backupUrls ?? []).compactMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            var merged: [String: String] = [
+                "Referer": "https://www.bilibili.com/",
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ]
+            if let headers = headers {
+                for (k, v) in headers where !v.isEmpty {
+                    merged[k] = v
+                }
+            }
+            BilibiliVideoHlsProxy.shared.prewarm(
+                primaryUrl: url,
+                backupUrls: backups,
+                headers: merged,
+                indexRangeEnd: indexRangeEnd
+            )
+        }
+
+        AsyncFunction("fetchBilibiliDanmaku") { (cid: Int, headers: [String: String]?, promise: Promise) in
+            Task.detached(priority: .utility) {
+                do {
+                    let items = try await BilibiliDanmakuLoader.fetch(cid: cid, headers: headers)
+                    promise.resolve(items)
+                } catch {
+                    promise.reject("ERR_DANMAKU_FETCH", error.localizedDescription)
+                }
+            }
+        }
+
         View(OrpheusSyncedVideoView.self) {
             Prop("sourceUrl") { (view: OrpheusSyncedVideoView, sourceUrl: String?) in
                 view.setSourceUrl(sourceUrl)
+            }
+
+            Prop("backupUrls") { (view: OrpheusSyncedVideoView, backupUrls: [String]?) in
+                view.setBackupUrls(backupUrls)
+            }
+
+            Prop("indexRangeEnd") { (view: OrpheusSyncedVideoView, indexRangeEnd: Int?) in
+                view.setIndexRangeEnd(indexRangeEnd)
             }
 
             Prop("headers") { (view: OrpheusSyncedVideoView, headers: [String: String]?) in
@@ -39,9 +285,10 @@ public class BBPlayerSyncedVideoModule: Module {
 
 /// 静音的原生 AVPlayer 同步视频视图：
 /// - 绝不触碰 AVAudioSession，避免干扰后台音乐/播客播放
+/// - 优先经由本地回环 `BilibiliVideoHlsProxy` 将 B 站 DASH (.m4s) 暴露为 HLS v7 Byte-Range，
+///   消除整段扫描并支持 0ms 热内存 `ftyp+moov` 与备用 CDN 透明切换
 /// - 直接读取 OrpheusPlayerManager.shared 进度、播放状态与倍速进行实时对齐
-/// - 支持 B 站 DASH (.m4s, 经由 BilibiliDashResourceLoader) 与渐进式 MP4
-/// - 100% 兼容 iOS 15.0+ 与 Swift 5.9 / 6.3
+/// - 100% 兼容 iOS 15.1+ 与 Swift 5.9 / 6.3
 public final class OrpheusSyncedVideoView: ExpoView {
     private static let defaultHeaders: [String: String] = [
         "Referer": "https://www.bilibili.com/",
@@ -57,7 +304,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
         p.isMuted = true
         p.volume = 0.0
         p.allowsExternalPlayback = false
-        p.automaticallyWaitsToMinimizeStalling = true
+        // 视频仅作静音画面同步，关闭等待缓冲避免冻结在首帧
+        p.automaticallyWaitsToMinimizeStalling = false
         if #available(iOS 12.0, *) {
             p.preventsDisplaySleepDuringVideoPlayback = false
         }
@@ -67,6 +315,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private let playerLayer = AVPlayerLayer()
 
     private var sourceUrl: String?
+    private var backupUrls: [String] = []
+    private var indexRangeEnd: Int?
     private var headers: [String: String] = [:]
     private var isActive: Bool = false
     private var isPaused: Bool = false
@@ -84,6 +334,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private var presentationSizeObservation: NSKeyValueObservation?
     private var readyForDisplayObservation: NSKeyValueObservation?
     private var failedToEndObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
 
     private var syncTimer: Timer?
     private var hasEmittedReady: Bool = false
@@ -112,11 +363,24 @@ public final class OrpheusSyncedVideoView: ExpoView {
                 self?.maybeEmitReady()
             }
         }
+
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.isActive, !self.isPaused, self.isInWindow else { return }
+            self.updatePlaybackState(forceSync: true)
+        }
     }
 
     deinit {
         pendingLoadWorkItem?.cancel()
         pendingLoadWorkItem = nil
+        if let observer = foregroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+            foregroundObserver = nil
+        }
         readyForDisplayObservation?.invalidate()
         readyForDisplayObservation = nil
         stopSyncTimer()
@@ -150,6 +414,17 @@ public final class OrpheusSyncedVideoView: ExpoView {
         if sourceUrl == normalized { return }
         sourceUrl = normalized
         scheduleReloadIfNeeded()
+    }
+
+    func setBackupUrls(_ urls: [String]?) {
+        let normalized = (urls ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if backupUrls == normalized { return }
+        backupUrls = normalized
+    }
+
+    func setIndexRangeEnd(_ end: Int?) {
+        if indexRangeEnd == end { return }
+        indexRangeEnd = end
     }
 
     func setHeaders(_ nextHeaders: [String: String]?) {
@@ -250,18 +525,40 @@ public final class OrpheusSyncedVideoView: ExpoView {
             mergedHeaders[k] = v
         }
 
-        let asset: AVURLAsset
-        if BilibiliDashResourceLoader.shouldIntercept(url: url, mimeType: nil),
-           let customUrl = BilibiliDashResourceLoader.makeCustomSchemeUrl(from: url) {
-            let loader = BilibiliDashResourceLoader(headers: mergedHeaders, requestTimeout: 10.0)
-            let customAsset = AVURLAsset(url: customUrl)
-            customAsset.resourceLoader.setDelegate(loader, queue: loader.queue)
-            dashLoader = loader
-            asset = customAsset
-        } else {
-            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": mergedHeaders])
+        if BilibiliDashResourceLoader.shouldIntercept(url: url, mimeType: nil) {
+            let parsedBackups = backupUrls.compactMap { URL(string: $0) }
+            BilibiliVideoHlsProxy.shared.registerAndGetManifestUrl(
+                primaryUrl: url,
+                backupUrls: parsedBackups,
+                headers: mergedHeaders,
+                indexRangeEnd: indexRangeEnd
+            ) { [weak self] manifestUrl in
+                guard let self = self, self.loadGeneration == generation else { return }
+                if let manifestUrl = manifestUrl {
+                    self.attachAsset(AVURLAsset(url: manifestUrl), generation: generation)
+                } else if let customUrl = BilibiliDashResourceLoader.makeCustomSchemeUrl(from: url) {
+                    let loader = BilibiliDashResourceLoader(headers: mergedHeaders, requestTimeout: 10.0)
+                    let customAsset = AVURLAsset(url: customUrl)
+                    customAsset.resourceLoader.setDelegate(loader, queue: loader.queue)
+                    self.dashLoader = loader
+                    self.attachAsset(customAsset, generation: generation)
+                } else {
+                    self.attachAsset(
+                        AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": mergedHeaders]),
+                        generation: generation
+                    )
+                }
+            }
+            return
         }
 
+        attachAsset(
+            AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": mergedHeaders]),
+            generation: generation
+        )
+    }
+
+    private func attachAsset(_ asset: AVURLAsset, generation: Int) {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 2.0
         currentItem = item
@@ -376,7 +673,6 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private func maybeEmitReady() {
         guard !hasEmittedReady, let item = currentItem else { return }
         guard item.status == .readyToPlay else { return }
-        // 优先等待首帧真正合成到 playerLayer，避免黑闪；同时保留 presentationSize 报告画幅比例
         guard playerLayer.isReadyForDisplay else { return }
 
         hasEmittedReady = true
@@ -440,6 +736,10 @@ public final class OrpheusSyncedVideoView: ExpoView {
         }
         guard item.status == .readyToPlay else { return }
 
+        if !hasEmittedReady && player.rate > 0 && playerLayer.isReadyForDisplay {
+            maybeEmitReady()
+        }
+
         let now = CACurrentMediaTime()
         if isSeeking && now - seekStartedAt > 2.5 {
             isSeeking = false
@@ -497,7 +797,6 @@ public final class OrpheusSyncedVideoView: ExpoView {
             if unbufferedCorrection {
                 lastUnbufferedSeekAt = now
             }
-            // 首次对齐放宽容差以优先命中关键帧，加速出画；随后由速率微调平滑收敛到音频时钟
             let seekTolerance = hasCompletedInitialSync ? 0.15 : 0.5
             performSeek(item: item, target: clampedTarget, tolerance: seekTolerance, resumeRate: audioRate)
             return

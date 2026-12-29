@@ -72,6 +72,14 @@ interface BilibiliVideoDashItem {
 	frameRate?: string
 	frame_rate?: string
 	codecid?: number
+	segment_base?: {
+		initialization?: string
+		index_range?: string
+	}
+	SegmentBase?: {
+		Initialization?: string
+		indexRange?: string
+	}
 }
 
 interface BilibiliVideoStreamResponse extends BilibiliAudioStreamResponse {
