@@ -209,6 +209,7 @@ export function LandscapePlayer({
 	const activeTrackKey = currentTrack?.uniqueKey
 	const { width, height } = useWindowDimensions()
 	const [isScrubbing, setIsScrubbing] = useState(false)
+	const isVideoZoomed = usePlayerVideoStore((state) => state.isVideoZoomed)
 
 	const enableSwipeToSwitchTrack = useAppStore(
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
@@ -452,7 +453,13 @@ export function LandscapePlayer({
 
 	const swipeTrackGesture = useMemo(() => {
 		return Gesture.Pan()
-			.enabled(enableSwipeToSwitchTrack && !isScrubbing && !suspendVisuals)
+			.enabled(
+				enableSwipeToSwitchTrack &&
+					!isScrubbing &&
+					!suspendVisuals &&
+					!(isVideoMode && isVideoZoomed),
+			)
+			.maxPointers(1)
 			.activeOffsetY([-20, 20])
 			.failOffsetX([-25, 25])
 			.onUpdate((e) => {
@@ -522,6 +529,8 @@ export function LandscapePlayer({
 		enableSwipeToSwitchTrack,
 		isScrubbing,
 		suspendVisuals,
+		isVideoMode,
+		isVideoZoomed,
 		hasNext,
 		hasPrev,
 		viewportHeightSV,

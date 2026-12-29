@@ -160,6 +160,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const videoCtx = usePlayerVideoContext()
 	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
 	const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
+	const isVideoZoomed = usePlayerVideoStore((state) => state.isVideoZoomed)
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const { colors } = useTheme()
@@ -480,7 +481,13 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	// 仿抖音上下滑切歌手势：滑屏直接呈现下一首/上一首歌曲页面
 	const panGesture = useMemo(() => {
 		return Gesture.Pan()
-			.enabled(enableSwipeToSwitchTrack && !isDraggingSlider && !suspendVisuals)
+			.enabled(
+				enableSwipeToSwitchTrack &&
+					!isDraggingSlider &&
+					!suspendVisuals &&
+					!(isVideoMode && isVideoZoomed),
+			)
+			.maxPointers(1)
 			.activeOffsetY([-20, 20])
 			.failOffsetX([-25, 25])
 			.onUpdate((e) => {
@@ -550,6 +557,8 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		enableSwipeToSwitchTrack,
 		isDraggingSlider,
 		suspendVisuals,
+		isVideoMode,
+		isVideoZoomed,
 		hasNext,
 		hasPrev,
 		viewportHeightSV,

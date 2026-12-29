@@ -9,6 +9,7 @@ import {
 	useState,
 } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { GestureDetector } from 'react-native-gesture-handler'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -27,10 +28,16 @@ import {
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
+import {
+	useVideoSeekFeedback,
+	VideoSeekFeedbackOverlay,
+} from '@/features/player/components/visuals/VideoSeekFeedbackOverlay'
+import { useVideoSurfaceGestures } from '@/features/player/hooks/useVideoSurfaceGestures'
+import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import * as Haptics from '@/utils/haptics'
+import toast from '@/utils/toast'
 
-const DOUBLE_TAP_WINDOW_MS = 260
 const HUD_AUTO_HIDE_MS = 3200
 const LOADING_PILL_DELAY_MS = 220
 
@@ -58,12 +65,20 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	style?: ComponentProps<typeof Animated.View>['style']
 }) {
 	const videoCtx = usePlayerVideoContext()
+	const currentTrackId = useCurrentTrackId()
 	const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
 	const toggleResizeMode = usePlayerVideoStore(
 		(state) => state.toggleResizeMode,
 	)
 	const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)
 	const toggleDanmaku = usePlayerVideoStore((state) => state.toggleDanmaku)
+	const isRotationLocked = usePlayerVideoStore(
+		(state) => state.isRotationLocked,
+	)
+	const toggleRotationLock = usePlayerVideoStore(
+		(state) => state.toggleRotationLock,
+	)
+	const setVideoZoomed = usePlayerVideoStore((state) => state.setVideoZoomed)
 	const isPlaying = useIsPlaying()
 	const isChristmasTheme = usePlayerChristmasThemeEnabled()
 
@@ -71,9 +86,6 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
 	const [showLoadingPill, setShowLoadingPill] = useState(false)
 
-	const lastTapAtRef = useRef(0)
-	const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-	const longPressHandledRef = useRef(false)
 	const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
 	const enterScale = useSharedValue(0.95)
@@ -84,6 +96,62 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	useEffect(() => {
 		enterScale.set(withSpring(1, SPRING_SMOOTH))
 	}, [enterScale])
+
+	useEffect(() => {
+		return () => {
+			setVideoZoomed(false)
+		}
+	}, [setVideoZoomed])
+
+	const { feedback: seekFeedback, triggerSeek } =
+		useVideoSeekFeedback(currentTrackId)
+
+	const handleSingleTap = useCallback(() => {
+		setHudVisible((prev) => {
+			if (prev) setQualityMenuOpen(false)
+			return !prev
+		})
+	}, [])
+
+	const handleDoubleTapLeft = useCallback(() => {
+		triggerSeek('backward')
+	}, [triggerSeek])
+
+	const handleDoubleTapRight = useCallback(() => {
+		triggerSeek('forward')
+	}, [triggerSeek])
+
+	const handleDoubleTapCenter = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		onRequestClose()
+	}, [onRequestClose])
+
+	const handleSurfaceLongPress = useCallback(() => {
+		if (!onLongPress) return
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+		onLongPress()
+	}, [onLongPress])
+
+	const handleToggleRotationLock = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+		void toggleRotationLock().then((locked) => {
+			toast.info(locked ? '已锁定当前屏幕方向' : '已解锁屏幕旋转', {
+				id: 'video-rotation-lock',
+			})
+		})
+	}, [toggleRotationLock])
+
+	const surface = useVideoSurfaceGestures({
+		width,
+		height,
+		resetKey: `${videoCtx?.trackKey ?? ''}|${resizeMode}`,
+		onSingleTap: handleSingleTap,
+		onDoubleTapLeft: handleDoubleTapLeft,
+		onDoubleTapCenter: handleDoubleTapCenter,
+		onDoubleTapRight: handleDoubleTapRight,
+		onLongPress: onLongPress ? handleSurfaceLongPress : undefined,
+		onZoomActiveChange: setVideoZoomed,
+	})
 
 	const isFrameReady = videoCtx?.isFrameReady ?? false
 	const isBuffering = videoCtx?.isBuffering ?? false
@@ -167,56 +235,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 		}
 	}, [error])
 
-	useEffect(() => {
-		return () => {
-			clearHudTimer()
-			if (singleTapTimerRef.current) {
-				clearTimeout(singleTapTimerRef.current)
-				singleTapTimerRef.current = null
-			}
-		}
-	}, [clearHudTimer])
-
-	const handleSurfacePress = useCallback(() => {
-		if (longPressHandledRef.current) {
-			longPressHandledRef.current = false
-			return
-		}
-		const now = Date.now()
-		if (now - lastTapAtRef.current <= DOUBLE_TAP_WINDOW_MS) {
-			lastTapAtRef.current = 0
-			if (singleTapTimerRef.current) {
-				clearTimeout(singleTapTimerRef.current)
-				singleTapTimerRef.current = null
-			}
-			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-			onRequestClose()
-			return
-		}
-		lastTapAtRef.current = now
-		if (singleTapTimerRef.current) {
-			clearTimeout(singleTapTimerRef.current)
-		}
-		singleTapTimerRef.current = setTimeout(() => {
-			singleTapTimerRef.current = null
-			setHudVisible((prev) => {
-				if (prev) setQualityMenuOpen(false)
-				return !prev
-			})
-		}, DOUBLE_TAP_WINDOW_MS)
-	}, [onRequestClose])
-
-	const handleSurfaceLongPress = useCallback(() => {
-		if (!onLongPress) return
-		longPressHandledRef.current = true
-		if (singleTapTimerRef.current) {
-			clearTimeout(singleTapTimerRef.current)
-			singleTapTimerRef.current = null
-		}
-		lastTapAtRef.current = 0
-		void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
-		onLongPress()
-	}, [onLongPress])
+	useEffect(() => clearHudTimer, [clearHudTimer])
 
 	const handleReady = useCallback(
 		(event: {
@@ -254,8 +273,12 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 		transform: [{ scale: enterScale.value }],
 	}))
 
-	const videoFillScaleStyle = useAnimatedStyle(() => ({
-		transform: [{ scale: fillScale.value }],
+	const videoTransformStyle = useAnimatedStyle(() => ({
+		transform: [
+			{ translateX: surface.translateX.value },
+			{ translateY: surface.translateY.value },
+			{ scale: fillScale.value * surface.scale.value },
+		],
 	}))
 
 	const posterAnimStyle = useAnimatedStyle(() => ({
@@ -300,7 +323,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 			testID='player-synced-video-card'
 		>
 			{sourceUrl ? (
-				<Animated.View style={[StyleSheet.absoluteFill, videoFillScaleStyle]}>
+				<Animated.View style={[StyleSheet.absoluteFill, videoTransformStyle]}>
 					<NativeSyncedVideoView
 						style={StyleSheet.absoluteFill}
 						sourceUrl={sourceUrl}
@@ -350,21 +373,24 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 				<View style={styles.posterScrim} />
 			</Animated.View>
 
-			{/* 轻点显隐控制层，双击退出视频模式，长按切换原生/分栏布局 */}
-			<Pressable
-				style={StyleSheet.absoluteFill}
-				onPressIn={() => {
-					longPressHandledRef.current = false
-				}}
-				onPress={handleSurfacePress}
-				onLongPress={onLongPress ? handleSurfaceLongPress : undefined}
-				delayLongPress={420}
-				accessibilityRole='button'
-				accessibilityLabel='同步视频画面，轻点显示控制，双击返回封面，长按切换播放器布局'
+			{/* 轻点显隐控制层，双击左右快退/快进15s，双击中间退出，双指缩放画面，长按切换布局 */}
+			<GestureDetector gesture={surface.gesture}>
+				<View
+					style={StyleSheet.absoluteFill}
+					collapsable={false}
+					accessibilityLabel='同步视频画面，轻点显示控制，双击左右快退或快进15秒，双击中间返回封面，双指缩放画面，长按切换播放器布局'
+				/>
+			</GestureDetector>
+
+			<VideoSeekFeedbackOverlay
+				feedback={seekFeedback}
+				onTapIncrement={triggerSeek}
+				accentColor={accentColor}
+				compact={compact}
 			/>
 
 			{/* 加载/缓冲提示胶囊 */}
-			{showLoadingPill && !error && (
+			{showLoadingPill && !error && surface.pinchPercent === null && (
 				<View
 					pointerEvents='none'
 					style={styles.centerOverlay}
@@ -376,6 +402,20 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 						/>
 						<Text style={styles.statusText}>
 							{!isFrameReady ? '正在同步视频…' : '缓冲中…'}
+						</Text>
+					</View>
+				</View>
+			)}
+
+			{/* 双指缩放比例提示 */}
+			{surface.pinchPercent !== null && !error && (
+				<View
+					pointerEvents='none'
+					style={styles.centerOverlay}
+				>
+					<View style={styles.statusPill}>
+						<Text style={[styles.statusText, { color: accentColor }]}>
+							{surface.pinchPercent}%
 						</Text>
 					</View>
 				</View>
@@ -636,6 +676,83 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 					</Pressable>
 				</View>
 			</Animated.View>
+
+			{/* 底部控制条：左下角旋转锁定 + 缩放态中间还原屏幕按钮 */}
+			<Animated.View
+				pointerEvents={hudVisible ? 'box-none' : 'none'}
+				style={[
+					styles.hudBottomBar,
+					compact && styles.hudBottomBarCompact,
+					hudAnimStyle,
+				]}
+			>
+				<Pressable
+					onPress={handleToggleRotationLock}
+					hitSlop={6}
+					style={({ pressed }) => [
+						styles.hudIconBtn,
+						{
+							width: btnSize,
+							height: btnSize,
+							borderRadius: btnSize / 2,
+							backgroundColor: isRotationLocked
+								? activeBtnBg
+								: 'rgba(12, 12, 16, 0.58)',
+							opacity: pressed ? 0.68 : 1,
+						},
+					]}
+					accessibilityRole='button'
+					accessibilityLabel={
+						isRotationLocked ? '解锁屏幕旋转' : '锁定屏幕方向'
+					}
+					testID='video-card-rotation-lock'
+				>
+					<Icon
+						source={
+							isRotationLocked ? 'screen-rotation-lock' : 'screen-rotation'
+						}
+						size={iconSize}
+						color={isRotationLocked ? accentColor : '#FFFFFF'}
+					/>
+				</Pressable>
+
+				{surface.isZoomed && (
+					<View
+						pointerEvents='box-none'
+						style={styles.restoreCenterWrap}
+					>
+						<Pressable
+							onPress={() => {
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								surface.resetZoom(true)
+							}}
+							style={({ pressed }) => [
+								styles.restorePill,
+								compact && styles.restorePillCompact,
+								{ opacity: pressed ? 0.72 : 1 },
+							]}
+							accessibilityRole='button'
+							accessibilityLabel='还原屏幕'
+							testID='video-card-restore-zoom'
+						>
+							<Icon
+								source='restore'
+								size={compact ? 14 : 15}
+								color={accentColor}
+							/>
+							<Text
+								style={[
+									styles.qualityText,
+									compact && styles.qualityTextCompact,
+									{ color: accentColor },
+								]}
+							>
+								还原屏幕
+							</Text>
+						</Pressable>
+					</View>
+				)}
+			</Animated.View>
 		</Animated.View>
 	)
 })
@@ -659,6 +776,7 @@ const styles = StyleSheet.create({
 		...StyleSheet.absoluteFill,
 		alignItems: 'center',
 		justifyContent: 'center',
+		zIndex: 8,
 	},
 	statusPill: {
 		flexDirection: 'row',
@@ -683,6 +801,7 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 		paddingHorizontal: 16,
 		gap: 12,
+		zIndex: 9,
 	},
 	errorText: {
 		color: 'rgba(255, 255, 255, 0.92)',
@@ -731,6 +850,43 @@ const styles = StyleSheet.create({
 		top: 8,
 		left: 8,
 		right: 8,
+	},
+	hudBottomBar: {
+		position: 'absolute',
+		bottom: 10,
+		left: 10,
+		right: 10,
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'flex-start',
+		zIndex: 10,
+	},
+	hudBottomBarCompact: {
+		bottom: 8,
+		left: 8,
+		right: 8,
+	},
+	restoreCenterWrap: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	restorePill: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 4,
+		paddingHorizontal: 10,
+		paddingVertical: 5,
+		borderRadius: 999,
+		backgroundColor: 'rgba(12, 12, 16, 0.68)',
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: 'rgba(255, 255, 255, 0.22)',
+	},
+	restorePillCompact: {
+		paddingHorizontal: 8,
+		paddingVertical: 4,
 	},
 	qualityAnchor: {
 		alignItems: 'flex-start',

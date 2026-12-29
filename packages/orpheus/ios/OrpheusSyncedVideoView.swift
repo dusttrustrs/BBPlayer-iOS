@@ -336,6 +336,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private var failedToEndObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
+    private static let maxSmoothRate: Float = 2.0
+
     private var syncTimer: Timer?
     private var hasEmittedReady: Bool = false
     private var lastBufferingState: Bool?
@@ -344,6 +346,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private var seekStartedAt: CFTimeInterval = 0
     private var lastSyncAt: CFTimeInterval = 0
     private var lastAudioTime: Double = 0
+    private var lastAudioRate: Float = 1.0
+    private var lastObservedVideoTime: Double = -1
+    private var appliedForwardBufferDuration: TimeInterval = 6.0
     private var lastUnbufferedSeekAt: CFTimeInterval = -.greatestFiniteMagnitude
     private var isInWindow: Bool = false
 
@@ -517,6 +522,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
         seekStartedAt = 0
         lastSyncAt = 0
         lastAudioTime = 0
+        lastAudioRate = 1.0
+        lastObservedVideoTime = -1
+        appliedForwardBufferDuration = 6.0
         lastUnbufferedSeekAt = -.greatestFiniteMagnitude
         emitBuffering(true)
 
@@ -560,7 +568,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
 
     private func attachAsset(_ asset: AVURLAsset, generation: Int) {
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 2.0
+        item.preferredForwardBufferDuration = 6.0
+        appliedForwardBufferDuration = 6.0
         currentItem = item
 
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
@@ -591,8 +600,12 @@ public final class OrpheusSyncedVideoView: ExpoView {
         bufferEmptyObservation = item.observe(\.isPlaybackBufferEmpty, options: [.new]) { [weak self] observedItem, _ in
             DispatchQueue.main.async {
                 guard let self = self, self.loadGeneration == generation, self.currentItem === observedItem else { return }
-                if observedItem.isPlaybackBufferEmpty {
-                    self.emitBuffering(true)
+                if observedItem.isPlaybackBufferEmpty && !observedItem.isPlaybackLikelyToKeepUp {
+                    let currentPos = CMTimeGetSeconds(self.player.currentTime())
+                    let safePos = (currentPos.isFinite && currentPos >= 0) ? currentPos : 0
+                    if !self.isTimeBuffered(item: observedItem, target: safePos, ahead: 0.25) {
+                        self.emitBuffering(true)
+                    }
                 }
             }
         }
@@ -662,6 +675,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
         hasCompletedInitialSync = false
         isSeeking = false
         seekStartedAt = 0
+        lastAudioRate = 1.0
+        lastObservedVideoTime = -1
+        appliedForwardBufferDuration = 6.0
     }
 
     private func emitBuffering(_ buffering: Bool) {
@@ -676,6 +692,14 @@ public final class OrpheusSyncedVideoView: ExpoView {
         guard playerLayer.isReadyForDisplay else { return }
 
         hasEmittedReady = true
+        let rawSpeed = Double(OrpheusPlayerManager.shared.getPlaybackSpeed())
+        let audioRate = Float((rawSpeed.isFinite && rawSpeed > 0.1) ? min(max(rawSpeed, 0.25), 3.0) : 1.0)
+        let desiredBuffer: TimeInterval = audioRate > 1.25 ? 24.0 : 12.0
+        if abs(desiredBuffer - appliedForwardBufferDuration) > 0.5 {
+            item.preferredForwardBufferDuration = desiredBuffer
+            appliedForwardBufferDuration = desiredBuffer
+        }
+
         let width = item.presentationSize.width.isFinite ? Double(item.presentationSize.width) : 0
         let height = item.presentationSize.height.isFinite ? Double(item.presentationSize.height) : 0
         let rawDuration = CMTimeGetSeconds(item.duration)
@@ -704,7 +728,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
 
     private func startSyncTimer() {
         if syncTimer != nil { return }
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in
             self?.syncWithAudioClock(force: false)
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -751,6 +775,17 @@ public final class OrpheusSyncedVideoView: ExpoView {
         let audioPlaying = manager.isPlaying()
         let rawSpeed = Double(manager.getPlaybackSpeed())
         let audioRate = Float((rawSpeed.isFinite && rawSpeed > 0.1) ? min(max(rawSpeed, 0.25), 3.0) : 1.0)
+        // iOS AVPlayer 在 HLS Byte-Range 下超过 2.0x 会切入 trick-play / I 帧模式并清空解码管线，
+        // 导致长按 2x 期间持续卡在“缓冲中…”；此处严格限制平滑播放速率上限为 2.0x。
+        let targetRate = min(audioRate, Self.maxSmoothRate)
+
+        if hasEmittedReady {
+            let desiredBuffer: TimeInterval = audioRate > 1.25 ? 24.0 : 12.0
+            if abs(desiredBuffer - appliedForwardBufferDuration) > 0.5 {
+                item.preferredForwardBufferDuration = desiredBuffer
+                appliedForwardBufferDuration = desiredBuffer
+            }
+        }
 
         let rawVideoDuration = CMTimeGetSeconds(item.duration)
         let clampedTarget: Double
@@ -761,21 +796,30 @@ public final class OrpheusSyncedVideoView: ExpoView {
         }
 
         let elapsed = lastSyncAt > 0 ? max(0, now - lastSyncAt) : 0
+        let maxExpectedRate = Double(max(audioRate, lastAudioRate))
         let jumped = lastSyncAt > 0 && (
             audioTime < lastAudioTime - 0.8 ||
-            audioTime - lastAudioTime > elapsed * Double(audioRate) + 1.0
+            audioTime - lastAudioTime > elapsed * maxExpectedRate + 1.0
         )
         lastSyncAt = now
         lastAudioTime = audioTime
+        lastAudioRate = audioRate
 
         let rawVideoTime = CMTimeGetSeconds(player.currentTime())
         let videoTime = (rawVideoTime.isFinite && rawVideoTime >= 0) ? rawVideoTime : 0
         let drift = clampedTarget - videoTime
 
+        if player.timeControlStatus == .playing && videoTime > lastObservedVideoTime + 0.02 {
+            lastObservedVideoTime = videoTime
+            emitBuffering(false)
+        } else if lastBufferingState == true && !item.isPlaybackBufferEmpty && isTimeBuffered(item: item, target: videoTime, ahead: 0.4) {
+            emitBuffering(false)
+        }
+
         if !audioPlaying {
             player.pause()
             if abs(drift) > 0.25 && !isSeeking {
-                performSeek(item: item, target: clampedTarget, tolerance: hasCompletedInitialSync ? 0.15 : 0.5, resumeRate: nil)
+                performSeek(item: item, target: clampedTarget, tolerance: hasCompletedInitialSync ? 0.25 : 0.5, resumeRate: nil)
             }
             return
         }
@@ -785,8 +829,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
         }
 
         let nearBeginning = !hasCompletedInitialSync && !jumped && clampedTarget <= 0.8 && videoTime < 0.25
-        let buffered = abs(drift) > 2.2 && isTimeBuffered(item: item, target: clampedTarget)
-        let unbufferedCorrection = abs(drift) > 2.2 && !buffered && (now - lastUnbufferedSeekAt >= 4.0)
+        let driftSeekThreshold = max(2.2, Double(audioRate) * 1.8)
+        let buffered = abs(drift) > driftSeekThreshold && isTimeBuffered(item: item, target: clampedTarget)
+        let unbufferedCorrection = abs(drift) > driftSeekThreshold && !buffered && (now - lastUnbufferedSeekAt >= 4.0)
         let needsExplicitSeek = !nearBeginning && (
             ((!hasCompletedInitialSync || force || jumped) && abs(drift) > 0.25) ||
             buffered ||
@@ -797,8 +842,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
             if unbufferedCorrection {
                 lastUnbufferedSeekAt = now
             }
-            let seekTolerance = hasCompletedInitialSync ? 0.15 : 0.5
-            performSeek(item: item, target: clampedTarget, tolerance: seekTolerance, resumeRate: audioRate)
+            let seekTolerance = hasCompletedInitialSync ? (audioRate > 1.25 ? 0.45 : 0.25) : 0.5
+            performSeek(item: item, target: clampedTarget, tolerance: seekTolerance, resumeRate: targetRate)
             return
         }
 
@@ -806,18 +851,20 @@ public final class OrpheusSyncedVideoView: ExpoView {
 
         let adjustedRate: Float
         if abs(drift) < 0.14 {
-            adjustedRate = audioRate
+            adjustedRate = targetRate
         } else if drift > 1.2 {
-            adjustedRate = min(3.0, audioRate * 1.15)
+            adjustedRate = min(Self.maxSmoothRate, targetRate * 1.15)
         } else if drift > 0 {
-            adjustedRate = min(3.0, audioRate * 1.06)
+            adjustedRate = min(Self.maxSmoothRate, targetRate * 1.06)
         } else if drift < -1.2 {
-            adjustedRate = max(0.25, audioRate * 0.88)
+            adjustedRate = max(0.25, targetRate * 0.88)
         } else {
-            adjustedRate = max(0.25, audioRate * 0.94)
+            adjustedRate = max(0.25, targetRate * 0.94)
         }
 
         if player.timeControlStatus == .paused {
+            player.playImmediately(atRate: adjustedRate)
+        } else if player.timeControlStatus == .waitingToPlayAtSpecifiedRate && isTimeBuffered(item: item, target: videoTime, ahead: 0.25) {
             player.playImmediately(atRate: adjustedRate)
         } else if abs(player.rate - adjustedRate) > 0.01 {
             player.rate = adjustedRate
@@ -836,7 +883,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
                 self.isSeeking = false
                 self.hasCompletedInitialSync = true
                 if let rate = resumeRate, self.isActive, !self.isPaused, self.isInWindow, OrpheusPlayerManager.shared.isPlaying() {
-                    self.player.playImmediately(atRate: rate)
+                    self.player.playImmediately(atRate: min(rate, Self.maxSmoothRate))
                 }
                 self.maybeEmitReady()
             }
