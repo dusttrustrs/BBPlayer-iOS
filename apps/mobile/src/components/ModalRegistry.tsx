@@ -81,6 +81,9 @@ const SubscribeToSharedPlaylistModal = lazy(
 const MergePlaylistsModal = lazy(
 	() => import('./modals/playlist/MergePlaylistsModal'),
 )
+const SyncAllFromBilibiliModal = lazy(
+	() => import('./modals/playlist/SyncAllFromBilibiliModal'),
+)
 
 type ModalComponent<K extends ModalKey> = ComponentType<ModalPropsMap[K] & {}>
 
@@ -115,5 +118,6 @@ export const modalRegistry: { [K in ModalKey]: ModalComponent<K> } = {
 	EnableSharing: EnableSharingModal,
 	SubscribeToSharedPlaylist: SubscribeToSharedPlaylistModal,
 	MergePlaylists: MergePlaylistsModal,
+	SyncAllFromBilibili: SyncAllFromBilibiliModal,
 	StarPrompt: StarPromptModal,
 }

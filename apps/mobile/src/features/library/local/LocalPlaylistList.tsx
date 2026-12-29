@@ -37,12 +37,14 @@ import {
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { useMenuActions } from '@/hooks/ui/useMenuActions'
+import { selectBatchSyncTargets } from '@/lib/facades/syncBilibiliPlaylist'
 import {
 	LIKED_PLAYLIST_DESCRIPTION,
 	LIKED_PLAYLIST_TITLE,
 } from '@/lib/services/likedPlaylistService'
 import { LIST_ITEM_COVER_SIZE } from '@/theme/dimensions'
 import type { Playlist } from '@/types/core/media'
+import toast from '@/utils/toast'
 
 import LocalPlaylistItem, { PLAYLIST_ROW_HEIGHT } from './LocalPlaylistItem'
 
@@ -56,6 +58,11 @@ export const libraryPlaylistDragging$ = observable(false)
 const CREATE_PLAYLIST_ICON = Icon.select({
 	ios: 'plus.rectangle.on.rectangle',
 	android: import('@expo/material-symbols/playlist_add.xml'),
+})
+
+const SYNC_ALL_ICON = Icon.select({
+	ios: 'arrow.triangle.2.circlepath',
+	android: import('@expo/material-symbols/sync.xml'),
 })
 
 const IMPORT_PLAYLIST_ICON = Icon.select({
@@ -354,6 +361,17 @@ const LocalPlaylistListComponent = memo(() => {
 		setRefreshing(false)
 	}
 
+	const handleSyncAll = () => {
+		const targets = selectBatchSyncTargets(playlists ?? [])
+
+		if (targets.length === 0) {
+			toast.info('还没有从 Bilibili 同步来的歌单')
+			return
+		}
+
+		openModal('SyncAllFromBilibili', { targets }, { dismissible: false })
+	}
+
 	const menuActions = useMenuActions([
 		{
 			title: '新建播放列表',
@@ -375,6 +393,11 @@ const LocalPlaylistListComponent = memo(() => {
 			title: '动态合并歌单',
 			image: MERGE_PLAYLIST_ICON,
 			onPress: () => openModal('MergePlaylists', undefined),
+		},
+		{
+			title: '同步全部歌单',
+			image: SYNC_ALL_ICON,
+			onPress: handleSyncAll,
 		},
 	])
 

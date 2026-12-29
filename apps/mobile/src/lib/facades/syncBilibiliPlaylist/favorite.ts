@@ -9,6 +9,7 @@ import type {
 } from '@/types/apis/bilibili'
 import type { BilibiliTrack } from '@/types/core/media'
 
+import { isRateLimitCode, selectSyncError } from './failures'
 import { persistFavoriteSync } from './favoritePersist'
 import {
 	buildExpandedTracksMap,
@@ -59,7 +60,10 @@ async function fetchPageLists(
 			// oxlint-disable-next-line no-await-in-loop
 			const res = await getPageList({ bvid })
 			if (res.isErr()) {
-				if (res.error.type === 'ResponseFailed') {
+				if (
+					res.error.type === 'ResponseFailed' &&
+					!isRateLimitCode(res.error.data.msgCode)
+				) {
 					logger.warning('获取分 P 列表失败，折叠为单条', {
 						bvid,
 						message: res.error.message,
@@ -67,7 +71,7 @@ async function fetchPageLists(
 					skippedBvids.push(bvid)
 					continue
 				}
-				firstError = res.error
+				firstError = selectSyncError(firstError, res.error)
 				logger.error('展开分 P：分 P 列表查询失败', {
 					bvid,
 					type: res.error.type,
@@ -100,15 +104,16 @@ export async function fetchRemoteFavoriteSnapshot(
 		message: '正在获取收藏夹元数据...',
 		stage: 'fetching_metadata',
 	})
-	const bilibiliResult = await ResultAsync.combine([
+	const bilibiliResult = await ResultAsync.combineWithAllErrors([
 		deps.api.getFavoriteListAllContents({ favoriteId }),
 		deps.api.getFavoriteListContents({ favoriteId, pn: 1 }),
 	])
 	if (bilibiliResult.isErr()) {
-		return err(bilibiliResult.error)
+		return err(bilibiliResult.error.reduce(selectSyncError))
 	}
 	const [allContents, firstPage] = bilibiliResult.value
-	if (!firstPage.info) {
+	// 收藏夹不存在（比如已经在 B 站删掉）时，接口返回成功，但整个 data 是 null
+	if (!firstPage?.info) {
 		return err(
 			createFacadeError(
 				'SyncFavoriteFailed',

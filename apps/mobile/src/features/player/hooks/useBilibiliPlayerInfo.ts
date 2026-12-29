@@ -1,15 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
+import { useShallow } from 'zustand/react/shallow'
 
-import useCurrentTrack from '@/hooks/player/useCurrentTrack'
-import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import { videoDataQueryKeys } from '@/hooks/queries/bilibili/video'
+import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { returnOrThrowAsync } from '@/utils/neverthrow-utils'
 
 /** Shared CID resolution and player metadata for chapters and subtitles. */
 export function useBilibiliPlayerInfo(active: boolean) {
-	const track = useCurrentTrack()
-	const trackId = useCurrentTrackId()
+	// 非播客模式不需要章节/字幕信息；返回稳定空值，避免普通音乐切歌时
+	// 因为订阅当前曲目而反复渲染使用它的播放控件。
+	const track = usePlayerStore(
+		useShallow((state) => (active ? state.internalTrack : null)),
+	)
+	const trackId = usePlayerStore((state) =>
+		active ? state.orpheusTrack?.id : undefined,
+	)
 
 	const metadata =
 		track && track.uniqueKey === trackId && track.source === 'bilibili'

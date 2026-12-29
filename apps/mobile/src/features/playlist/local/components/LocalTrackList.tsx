@@ -23,7 +23,7 @@ import {
 	MultiPageSubRow,
 } from '@/features/playlist/shared/MultiPageSubRow'
 import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
-import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import useHasCurrentTrack from '@/hooks/player/useHasCurrentTrack'
 import { useBatchDownloadStatus } from '@/hooks/queries/orpheus'
 import usePreventRemove from '@/hooks/router/usePreventRemove'
 import {
@@ -644,7 +644,7 @@ export function LocalTrackList({
 	scrollEnabled,
 	...flashListProps
 }: LocalTrackListProps) {
-	const haveTrack = useCurrentTrack()
+	const haveTrack = useHasCurrentTrack()
 	const insets = useSafeAreaInsets()
 	const theme = useTheme()
 	const containerRef = useRef<View | null>(null)

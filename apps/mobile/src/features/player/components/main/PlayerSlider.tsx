@@ -2,8 +2,8 @@ import { useIsPlaying } from '@bbplayer/orpheus'
 import Color from 'color'
 import { useNavigation } from 'expo-router'
 import { WavySlider } from 'expo-wavy-slider'
-import { useCallback, useEffect, useMemo } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
 import AnimateableText from 'react-native-animateable-text'
 import { useTheme } from 'react-native-paper'
 import {
@@ -36,71 +36,37 @@ import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
 import { formatDurationToHHMMSS } from '@/utils/time'
 
-function TextWithAnimation({
-	sharedPosition,
-	sharedDuration,
+// 只让时间标签跟随整秒变化，进度条仍由 UI 线程逐帧驱动。
+function TimeLabel({
+	time,
+	testID,
 }: {
-	sharedPosition: SharedValue<number>
-	sharedDuration: SharedValue<number>
+	time: SharedValue<number>
+	testID?: string
 }) {
 	const { colors, fonts } = useTheme()
-
-	const positionText = useSharedValue('00:00')
-	const durationText = useSharedValue('00:00')
+	const [seconds, setSeconds] = useState(0)
 
 	useAnimatedReaction(
-		() => (sharedPosition.value ? Math.trunc(sharedPosition.value) : 0),
-		(pos, prev) => {
-			if (pos !== prev) {
-				positionText.set(formatDurationToHHMMSS(pos))
-			}
+		() => Math.trunc(time.value || 0),
+		(current, previous) => {
+			if (current !== previous) scheduleOnRN(setSeconds, current)
 		},
 	)
-
-	useAnimatedReaction(
-		() => (sharedDuration.value ? Math.trunc(sharedDuration.value) : 0),
-		(dur, prev) => {
-			if (dur !== prev) {
-				durationText.set(formatDurationToHHMMSS(dur))
-			}
-		},
-	)
-
-	const textStyle = useMemo(
-		() => ({
-			...fonts.bodySmall,
-			color: colors.onSurfaceVariant,
-			fontVariant: ['tabular-nums'],
-			includeFontPadding: false,
-		}),
-		[colors.onSurfaceVariant, fonts.bodySmall],
-	)
-	const positionTextProp = useAnimatedProps(() => {
-		return {
-			text: positionText.value,
-		}
-	})
-	const durationTextProp = useAnimatedProps(() => {
-		return {
-			text: durationText.value,
-		}
-	})
 
 	return (
-		<>
-			<AnimateableText
-				numberOfLines={1}
-				adjustsFontSizeToFit
-				style={textStyle}
-				animatedProps={positionTextProp}
-			/>
-			<AnimateableText
-				numberOfLines={1}
-				adjustsFontSizeToFit
-				style={textStyle}
-				animatedProps={durationTextProp}
-			/>
-		</>
+		<Text
+			testID={testID}
+			numberOfLines={1}
+			adjustsFontSizeToFit
+			style={[
+				fonts.bodySmall,
+				styles.timeLabel,
+				{ color: colors.onSurfaceVariant },
+			]}
+		>
+			{formatDurationToHHMMSS(seconds)}
+		</Text>
 	)
 }
 
@@ -430,10 +396,11 @@ export function PlayerSlider({
 					(podcast || fullWidth) && styles.podcastTimeContainer,
 				]}
 			>
-				<TextWithAnimation
-					sharedPosition={displayPosition}
-					sharedDuration={duration}
+				<TimeLabel
+					testID='player-elapsed-time'
+					time={displayPosition}
 				/>
+				<TimeLabel time={duration} />
 			</View>
 		</View>
 	)
@@ -450,6 +417,10 @@ const styles = StyleSheet.create({
 		height: 25,
 		width: '90%',
 		alignSelf: 'center',
+	},
+	timeLabel: {
+		fontVariant: ['tabular-nums'],
+		includeFontPadding: false,
 	},
 	timeContainer: {
 		marginTop: 4,

@@ -1,4 +1,5 @@
 import { DownloadState } from '@bbplayer/orpheus'
+import { memo } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Text } from 'react-native-paper'
 import Animated, {
@@ -44,7 +45,7 @@ export function getPlayerHeaderMoreButtonMetrics(
 	}
 }
 
-export function PlayerHeader({
+export const PlayerHeader = memo(function PlayerHeader({
 	onMorePress,
 	onBack,
 	index,
@@ -194,7 +195,7 @@ export function PlayerHeader({
 			</View>
 		</View>
 	)
-}
+})
 
 const styles = StyleSheet.create({
 	container: {

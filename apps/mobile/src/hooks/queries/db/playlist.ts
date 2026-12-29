@@ -27,8 +27,16 @@ export const playlistKeys = {
 		[...playlistKeys.playlistContents(playlistId), 'all'] as const,
 	playlistMetadata: (playlistId: number) =>
 		[...playlistKeys.all, 'playlistMetadata', playlistId] as const,
+	dynamicPlaylistSourceIds: (playlistId: number) =>
+		[...playlistKeys.all, 'dynamicPlaylistSourceIds', playlistId] as const,
 	playlistsContainingTrack: (id: number | string | undefined) =>
 		[...playlistKeys.all, 'playlistsContainingTrack', id] as const,
+	containsTrack: (playlistId: number, uniqueKey: string | undefined) =>
+		[
+			...playlistKeys.playlistContents(playlistId),
+			'containsTrack',
+			uniqueKey,
+		] as const,
 	allPlaylistsContainingTrack: (id: number | string | undefined) =>
 		[...playlistKeys.all, 'allPlaylistsContainingTrack', id] as const,
 	searchTracksInPlaylist: (playlistId: number, query: string) =>
@@ -56,6 +64,17 @@ export const usePlaylistLists = () => {
 	return useQuery({
 		queryKey: playlistKeys.playlistLists(),
 		queryFn: () => returnOrThrowAsync(playlistService.getAllPlaylists()),
+	})
+}
+
+export const useDynamicPlaylistSourceIds = (playlistId?: number) => {
+	return useQuery({
+		queryKey: playlistKeys.dynamicPlaylistSourceIds(playlistId ?? -1),
+		queryFn: () =>
+			returnOrThrowAsync(
+				playlistService.getDynamicPlaylistSourceIds(playlistId ?? -1),
+			),
+		enabled: playlistId !== undefined,
 	})
 }
 
@@ -91,6 +110,23 @@ export const usePlaylistsContainingTrack = (uniqueKey: string | undefined) => {
 							playlistService.getLocalPlaylistsContainingTrackByUniqueKey(
 								uniqueKey,
 							),
+						)
+				: skipToken,
+		enabled: uniqueKey !== undefined,
+	})
+}
+
+export const usePlaylistContainsTrack = (
+	playlistId: number,
+	uniqueKey: string | undefined,
+) => {
+	return useQuery({
+		queryKey: playlistKeys.containsTrack(playlistId, uniqueKey),
+		queryFn:
+			uniqueKey !== undefined
+				? () =>
+						returnOrThrowAsync(
+							playlistService.containsTrack(playlistId, uniqueKey),
 						)
 				: skipToken,
 		enabled: uniqueKey !== undefined,
