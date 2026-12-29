@@ -92,6 +92,14 @@ export function PlayerVideoProvider({
 		}
 	}, [stream.sourceUrl])
 
+	useEffect(() => {
+		return () => {
+			const videoStore = usePlayerVideoStore.getState()
+			videoStore.setVideoZoomed(false)
+			void videoStore.setRotationLocked(false)
+		}
+	}, [])
+
 	const setMeasuredAspectRatio = useCallback((ratio: number) => {
 		if (Number.isFinite(ratio) && ratio >= 0.45 && ratio <= 3.0) {
 			setMeasuredAspectRatioState((prev) =>

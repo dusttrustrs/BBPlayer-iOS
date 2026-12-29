@@ -1,4 +1,4 @@
-import { NativeSyncedVideoView, useIsPlaying } from '@bbplayer/orpheus'
+import { NativeSyncedVideoView, Orpheus, useIsPlaying } from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -8,6 +8,7 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
+import { GestureDetector } from 'react-native-gesture-handler'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -28,18 +29,27 @@ import {
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
+import {
+	useVideoSeekFeedback,
+	VideoSeekFeedbackOverlay,
+} from '@/features/player/components/visuals/VideoSeekFeedbackOverlay'
+import { useVideoSurfaceGestures } from '@/features/player/hooks/useVideoSurfaceGestures'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import * as Haptics from '@/utils/haptics'
+import toast from '@/utils/toast'
 
 const FULLSCREEN_HUD_AUTO_HIDE_MS = 3500
+const LOADING_PILL_DELAY_MS = 220
 
 export const PlayerFullscreenVideoModal = memo(
 	function PlayerFullscreenVideoModal({ active }: { active: boolean }) {
 		const insets = useSafeAreaInsets()
 		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
 		const currentTrack = useCurrentTrack()
+		const currentTrackId = useCurrentTrackId()
 		const videoCtx = usePlayerVideoContext()
 		const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
 		const toggleResizeMode = usePlayerVideoStore(
@@ -47,6 +57,12 @@ export const PlayerFullscreenVideoModal = memo(
 		)
 		const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)
 		const toggleDanmaku = usePlayerVideoStore((state) => state.toggleDanmaku)
+		const isRotationLocked = usePlayerVideoStore(
+			(state) => state.isRotationLocked,
+		)
+		const toggleRotationLock = usePlayerVideoStore(
+			(state) => state.toggleRotationLock,
+		)
 		const setFullscreen = usePlayerVideoStore((state) => state.setFullscreen)
 		const closeVideo = usePlayerVideoStore((state) => state.closeVideo)
 		const isPlaying = useIsPlaying()
@@ -55,6 +71,10 @@ export const PlayerFullscreenVideoModal = memo(
 
 		const [hudVisible, setHudVisible] = useState(true)
 		const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
+		const [showLoadingPill, setShowLoadingPill] = useState(false)
+		const [centerFlashIcon, setCenterFlashIcon] = useState<
+			'play' | 'pause' | null
+		>(null)
 		const [qualityAnchor, setQualityAnchor] = useState<{
 			top: number
 			right: number
@@ -62,7 +82,94 @@ export const PlayerFullscreenVideoModal = memo(
 		const qualityPillRef = useRef<View>(null)
 		const [isDraggingSlider, setIsDraggingSlider] = useState(false)
 		const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+		const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 		const hudOpacity = useSharedValue(1)
+
+		const { feedback: seekFeedback, triggerSeek } =
+			useVideoSeekFeedback(currentTrackId)
+
+		const triggerCenterFlash = useCallback((icon: 'play' | 'pause') => {
+			if (flashTimerRef.current) {
+				clearTimeout(flashTimerRef.current)
+			}
+			setCenterFlashIcon(icon)
+			flashTimerRef.current = setTimeout(() => {
+				flashTimerRef.current = null
+				setCenterFlashIcon(null)
+			}, 480)
+		}, [])
+
+		useEffect(() => {
+			return () => {
+				if (flashTimerRef.current) {
+					clearTimeout(flashTimerRef.current)
+					flashTimerRef.current = null
+				}
+			}
+		}, [])
+
+		const handleSingleTap = useCallback(() => {
+			setHudVisible((prev) => {
+				if (prev) setQualityMenuOpen(false)
+				return !prev
+			})
+		}, [])
+
+		const handleDoubleTapLeft = useCallback(() => {
+			triggerSeek('backward')
+		}, [triggerSeek])
+
+		const handleDoubleTapRight = useCallback(() => {
+			triggerSeek('forward')
+		}, [triggerSeek])
+
+		const handleDoubleTapCenter = useCallback(() => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+			if (isPlaying) {
+				triggerCenterFlash('pause')
+				void Orpheus.pause().catch(() => void 0)
+			} else {
+				triggerCenterFlash('play')
+				void Orpheus.play().catch(() => void 0)
+			}
+		}, [isPlaying, triggerCenterFlash])
+
+		const handleToggleRotationLock = useCallback(() => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+			void toggleRotationLock().then((locked) => {
+				toast.info(locked ? '已锁定当前屏幕方向' : '已解锁屏幕旋转', {
+					id: 'video-rotation-lock',
+				})
+			})
+		}, [toggleRotationLock])
+
+		const surface = useVideoSurfaceGestures({
+			width: screenWidth,
+			height: screenHeight,
+			resetKey: `${videoCtx?.trackKey ?? ''}|${resizeMode}|${Math.round(screenWidth)}x${Math.round(screenHeight)}`,
+			onSingleTap: handleSingleTap,
+			onDoubleTapLeft: handleDoubleTapLeft,
+			onDoubleTapCenter: handleDoubleTapCenter,
+			onDoubleTapRight: handleDoubleTapRight,
+		})
+
+		const isWaiting = Boolean(
+			active &&
+			videoCtx &&
+			!videoCtx.error &&
+			(!videoCtx.isFrameReady || videoCtx.isBuffering || videoCtx.loading),
+		)
+
+		useEffect(() => {
+			if (!isWaiting) {
+				setShowLoadingPill(false)
+				return
+			}
+			const timer = setTimeout(() => {
+				setShowLoadingPill(true)
+			}, LOADING_PILL_DELAY_MS)
+			return () => clearTimeout(timer)
+		}, [isWaiting])
 
 		useEffect(() => {
 			hudOpacity.set(
@@ -161,6 +268,14 @@ export const PlayerFullscreenVideoModal = memo(
 			[videoCtx],
 		)
 
+		const videoZoomStyle = useAnimatedStyle(() => ({
+			transform: [
+				{ translateX: surface.translateX.value },
+				{ translateY: surface.translateY.value },
+				{ scale: surface.scale.value },
+			],
+		}))
+
 		const hudAnimStyle = useAnimatedStyle(() => ({
 			opacity: hudOpacity.value,
 		}))
@@ -170,10 +285,9 @@ export const PlayerFullscreenVideoModal = memo(
 		const accentColor = isChristmasTheme
 			? PLAYER_CHRISTMAS_GOLD.champagneBright
 			: '#FFFFFF'
-		const isWaiting =
-			active &&
-			!videoCtx.error &&
-			(!videoCtx.isFrameReady || videoCtx.isBuffering || videoCtx.loading)
+		const activeBtnBg = isChristmasTheme
+			? 'rgba(232, 197, 123, 0.28)'
+			: 'rgba(255, 255, 255, 0.26)'
 
 		return (
 			<Animated.View
@@ -183,20 +297,22 @@ export const PlayerFullscreenVideoModal = memo(
 				testID='player-fullscreen-video'
 			>
 				{videoCtx.sourceUrl ? (
-					<NativeSyncedVideoView
-						style={StyleSheet.absoluteFill}
-						sourceUrl={videoCtx.sourceUrl}
-						backupUrls={videoCtx.backupUrls}
-						indexRangeEnd={videoCtx.indexRangeEnd}
-						headers={videoCtx.headers}
-						active={active}
-						paused={!active}
-						resizeMode={resizeMode}
-						reloadNonce={videoCtx.reloadNonce}
-						onReady={handleReady}
-						onBuffering={handleBuffering}
-						onError={handleError}
-					/>
+					<Animated.View style={[StyleSheet.absoluteFill, videoZoomStyle]}>
+						<NativeSyncedVideoView
+							style={StyleSheet.absoluteFill}
+							sourceUrl={videoCtx.sourceUrl}
+							backupUrls={videoCtx.backupUrls}
+							indexRangeEnd={videoCtx.indexRangeEnd}
+							headers={videoCtx.headers}
+							active={active}
+							paused={!active}
+							resizeMode={resizeMode}
+							reloadNonce={videoCtx.reloadNonce}
+							onReady={handleReady}
+							onBuffering={handleBuffering}
+							onError={handleError}
+						/>
+					</Animated.View>
 				) : null}
 
 				{videoCtx.sourceUrl && (
@@ -215,17 +331,22 @@ export const PlayerFullscreenVideoModal = memo(
 					/>
 				)}
 
-				<Pressable
-					style={StyleSheet.absoluteFill}
-					onPress={() => {
-						setHudVisible((prev) => {
-							if (prev) setQualityMenuOpen(false)
-							return !prev
-						})
-					}}
+				<GestureDetector gesture={surface.gesture}>
+					<View
+						style={StyleSheet.absoluteFill}
+						collapsable={false}
+						accessibilityLabel='全屏视频画面，轻点显示控制，双击左右快退或快进15秒，双击中间播放或暂停，双指缩放画面'
+					/>
+				</GestureDetector>
+
+				<VideoSeekFeedbackOverlay
+					feedback={seekFeedback}
+					onTapIncrement={triggerSeek}
+					accentColor={accentColor}
+					centerFlashIcon={centerFlashIcon}
 				/>
 
-				{isWaiting && (
+				{showLoadingPill && surface.pinchPercent === null && (
 					<View
 						pointerEvents='none'
 						style={styles.centerOverlay}
@@ -237,6 +358,19 @@ export const PlayerFullscreenVideoModal = memo(
 							/>
 							<Text style={styles.statusText}>
 								{!videoCtx.isFrameReady ? '正在同步视频…' : '缓冲中…'}
+							</Text>
+						</View>
+					</View>
+				)}
+
+				{surface.pinchPercent !== null && !videoCtx.error && (
+					<View
+						pointerEvents='none'
+						style={styles.centerOverlay}
+					>
+						<View style={styles.statusPill}>
+							<Text style={[styles.statusText, { color: accentColor }]}>
+								{surface.pinchPercent}%
 							</Text>
 						</View>
 					</View>
@@ -264,6 +398,43 @@ export const PlayerFullscreenVideoModal = memo(
 						</View>
 					</View>
 				)}
+
+				{/* 左侧悬浮旋转锁定按钮（参考 PiliPlus） */}
+				<Animated.View
+					pointerEvents={hudVisible ? 'box-none' : 'none'}
+					style={[
+						styles.sideLockWrap,
+						{ left: Math.max(insets.left, 16) },
+						hudAnimStyle,
+					]}
+				>
+					<Pressable
+						onPress={handleToggleRotationLock}
+						style={({ pressed }) => [
+							styles.sideLockBtn,
+							isRotationLocked && {
+								backgroundColor: activeBtnBg,
+								borderColor: isChristmasTheme
+									? 'rgba(255, 214, 140, 0.45)'
+									: 'rgba(255, 255, 255, 0.36)',
+							},
+							{ opacity: pressed ? 0.68 : 1 },
+						]}
+						accessibilityRole='button'
+						accessibilityLabel={
+							isRotationLocked ? '解锁屏幕旋转' : '锁定屏幕方向'
+						}
+						testID='fullscreen-video-rotation-lock'
+					>
+						<Icon
+							source={
+								isRotationLocked ? 'screen-rotation-lock' : 'screen-rotation'
+							}
+							size={20}
+							color={isRotationLocked ? accentColor : '#FFFFFF'}
+						/>
+					</Pressable>
+				</Animated.View>
 
 				{/* 顶部栏 */}
 				<Animated.View
@@ -341,9 +512,7 @@ export const PlayerFullscreenVideoModal = memo(
 							style={({ pressed }) => [
 								styles.circleBtn,
 								enableDanmaku && {
-									backgroundColor: isChristmasTheme
-										? 'rgba(232, 197, 123, 0.28)'
-										: 'rgba(255, 255, 255, 0.26)',
+									backgroundColor: activeBtnBg,
 								},
 								{ opacity: pressed ? 0.68 : 1 },
 							]}
@@ -368,9 +537,7 @@ export const PlayerFullscreenVideoModal = memo(
 							style={({ pressed }) => [
 								styles.circleBtn,
 								resizeMode === 'cover' && {
-									backgroundColor: isChristmasTheme
-										? 'rgba(232, 197, 123, 0.28)'
-										: 'rgba(255, 255, 255, 0.26)',
+									backgroundColor: activeBtnBg,
 								},
 								{ opacity: pressed ? 0.68 : 1 },
 							]}
@@ -442,9 +609,7 @@ export const PlayerFullscreenVideoModal = memo(
 										style={({ pressed }) => [
 											styles.qualityMenuItem,
 											isSelected && {
-												backgroundColor: isChristmasTheme
-													? 'rgba(232, 197, 123, 0.28)'
-													: 'rgba(255, 255, 255, 0.22)',
+												backgroundColor: activeBtnBg,
 											},
 											{ opacity: pressed ? 0.72 : 1 },
 										]}
@@ -461,6 +626,41 @@ export const PlayerFullscreenVideoModal = memo(
 								)
 							})}
 						</ScrollView>
+					</Animated.View>
+				)}
+
+				{/* 缩放态底部居中“还原屏幕”按钮（参考 PiliPlus） */}
+				{surface.isZoomed && (
+					<Animated.View
+						pointerEvents={hudVisible ? 'box-none' : 'none'}
+						style={[
+							styles.restoreWrap,
+							{ bottom: Math.max(insets.bottom, 16) + 132 },
+							hudAnimStyle,
+						]}
+					>
+						<Pressable
+							onPress={() => {
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								surface.resetZoom(true)
+							}}
+							style={({ pressed }) => [
+								styles.restoreBtn,
+								{ opacity: pressed ? 0.72 : 1 },
+							]}
+							accessibilityRole='button'
+							accessibilityLabel='还原屏幕'
+							testID='fullscreen-video-restore-zoom'
+						>
+							<Icon
+								source='restore'
+								size={16}
+								color={accentColor}
+							/>
+							<Text style={[styles.restoreBtnText, { color: accentColor }]}>
+								还原屏幕
+							</Text>
+						</Pressable>
 					</Animated.View>
 				)}
 
@@ -499,12 +699,14 @@ const styles = StyleSheet.create({
 	overlay: {
 		...StyleSheet.absoluteFill,
 		backgroundColor: '#000000',
+		overflow: 'hidden',
 		zIndex: 120,
 	},
 	centerOverlay: {
 		...StyleSheet.absoluteFill,
 		alignItems: 'center',
 		justifyContent: 'center',
+		zIndex: 8,
 	},
 	statusPill: {
 		flexDirection: 'row',
@@ -529,6 +731,7 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 		paddingHorizontal: 24,
 		gap: 14,
+		zIndex: 12,
 	},
 	errorText: {
 		color: '#FFFFFF',
@@ -555,6 +758,23 @@ const styles = StyleSheet.create({
 		color: '#FFFFFF',
 		fontSize: 13,
 		fontWeight: '600',
+	},
+	sideLockWrap: {
+		position: 'absolute',
+		top: 0,
+		bottom: 0,
+		justifyContent: 'center',
+		zIndex: 18,
+	},
+	sideLockBtn: {
+		width: 40,
+		height: 40,
+		borderRadius: 10,
+		backgroundColor: 'rgba(0, 0, 0, 0.44)',
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: 'rgba(255, 255, 255, 0.2)',
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	topBar: {
 		position: 'absolute',
@@ -636,6 +856,30 @@ const styles = StyleSheet.create({
 		fontSize: 12,
 		fontWeight: '600',
 	},
+	restoreWrap: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		alignItems: 'center',
+		zIndex: 22,
+	},
+	restoreBtn: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		paddingHorizontal: 14,
+		paddingVertical: 8,
+		borderRadius: 999,
+		backgroundColor: 'rgba(18, 18, 22, 0.78)',
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: 'rgba(255, 255, 255, 0.24)',
+	},
+	restoreBtnText: {
+		color: '#FFFFFF',
+		fontSize: 13,
+		fontWeight: '600',
+		includeFontPadding: false,
+	},
 	bottomBar: {
 		position: 'absolute',
 		left: 0,
@@ -644,6 +888,7 @@ const styles = StyleSheet.create({
 		paddingTop: 14,
 		backgroundColor: 'rgba(0, 0, 0, 0.52)',
 		gap: 8,
+		zIndex: 20,
 	},
 	sliderWrap: {
 		width: '100%',

@@ -205,6 +205,10 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
     private static let maxInitialProbeEnd = 524_287
     private static let expandProbeSteps = [262_143, 1_048_575, Fmp4SidxIndex.indexLimit - 1]
     private static let entryTtl: TimeInterval = 30 * 60
+    private static let maxCachedSegmentTotalBytes = 16 * 1024 * 1024
+    private static let maxSingleCachedSegmentBytes = 4 * 1024 * 1024
+    private static let prefetchAheadSegmentCount = 2
+    private static let maxConcurrentPrefetches = 2
 
     private let queue = DispatchQueue(label: "com.bbplayer.orpheus.videohlsproxy", qos: .userInitiated)
     private let accessToken = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -216,6 +220,17 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
     private var listenerWaiters: [(UInt16?) -> Void] = []
     private var needsRestartOnNextRequest = false
     private var foregroundObserver: NSObjectProtocol?
+    private var memoryWarningObserver: NSObjectProtocol?
+
+    private struct CachedSegment {
+        let key: String
+        let entryId: String
+        let data: Data
+        let totalLength: UInt64
+        let start: UInt64
+        let end: UInt64
+        var lastAccessOrder: UInt64
+    }
 
     private final class StreamEntry {
         let id: String
@@ -269,6 +284,23 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
         }
     }
 
+    private final class PrefetchSegmentState: @unchecked Sendable {
+        var buffer = Data()
+        var isFull200 = false
+        var receivedOffset: UInt64 = 0
+        var failedStatus = false
+        var parsedTotal: UInt64
+        var taskRef: URLSessionDataTask?
+
+        init(initialTotal: UInt64) {
+            self.parsedTotal = initialTotal
+        }
+    }
+
+    private final class ConnectionWaitState: @unchecked Sendable {
+        var clientClosed = false
+    }
+
     private final class UpstreamTransferState: @unchecked Sendable {
         var clientClosed = false
         var sentHeaders = false
@@ -277,12 +309,19 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
         var receivedOffset: UInt64 = 0
         var deliveredBytes: UInt64 = 0
         var expectedSliceLength: UInt64?
+        var resolvedTotalLength: UInt64 = 0
+        var cacheBuffer: Data?
         var taskRef: URLSessionDataTask?
     }
 
     private var entriesById: [String: StreamEntry] = [:]
     private var entryIdByPrimaryUrl: [String: String] = [:]
     private var tasksById: [Int: DataTaskHandler] = [:]
+    private var segmentCache: [String: CachedSegment] = [:]
+    private var segmentCacheTotalBytes = 0
+    private var segmentCacheAccessSeq: UInt64 = 0
+    private var inFlightPrefetchWaiters: [String: [(Data?) -> Void]] = [:]
+    private var inFlightPrefetchTasks: [String: URLSessionDataTask] = [:]
 
     private override init() {
         super.init()
@@ -292,7 +331,7 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
 
         let config = URLSessionConfiguration.default
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.httpMaximumConnectionsPerHost = 6
+        config.httpMaximumConnectionsPerHost = 8
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 60
         config.waitsForConnectivity = false
@@ -310,11 +349,28 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                 }
             }
         }
+
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.queue.async {
+                self.clearSegmentCache()
+            }
+        }
     }
 
     deinit {
         if let observer = foregroundObserver {
             NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        for task in inFlightPrefetchTasks.values {
+            task.cancel()
         }
         listener?.cancel()
     }
@@ -380,6 +436,7 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
             .map { $0.id }
         for id in expiredIds {
             if let removed = entriesById.removeValue(forKey: id) {
+                evictSegmentCache(forEntryId: id)
                 if entryIdByPrimaryUrl[removed.primaryKey] == id {
                     entryIdByPrimaryUrl.removeValue(forKey: removed.primaryKey)
                 }
@@ -416,6 +473,7 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                 break
             }
             entriesById.removeValue(forKey: oldest.id)
+            evictSegmentCache(forEntryId: oldest.id)
             if entryIdByPrimaryUrl[oldest.primaryKey] == oldest.id {
                 entryIdByPrimaryUrl.removeValue(forKey: oldest.primaryKey)
             }
@@ -793,14 +851,14 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
             let startInt = Int(range.start)
             let endInt = Int(end)
             let slice = entry.headData.subdata(in: startInt..<(endInt + 1))
-            let head = "HTTP/1.1 206 Partial Content\r\n"
-                + "Content-Type: video/mp4\r\n"
-                + "Accept-Ranges: bytes\r\n"
-                + "Content-Range: bytes \(range.start)-\(end)/\(entry.totalLength)\r\n"
-                + "Content-Length: \(slice.count)\r\n"
-                + "Cache-Control: no-store\r\n"
-                + "Connection: close\r\n\r\n"
-            sendResponse(connection: connection, header: Data(head.utf8), body: isHead ? Data() : slice)
+            serveCached206(
+                data: slice,
+                start: range.start,
+                end: end,
+                totalLength: entry.totalLength,
+                isHead: isHead,
+                connection: connection
+            )
             return
         }
 
@@ -814,6 +872,70 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
             return
         }
 
+        if !isHead,
+           let range = parsedRange,
+           let end = range.end,
+           end >= range.start,
+           entry.totalLength > 0 {
+            let cacheKey = "\(entry.id):\(range.start)-\(end)"
+            if let segIdx = findSidxSegmentIndex(entry: entry, start: range.start, end: end) {
+                prefetchUpcomingSegments(entry: entry, afterIndex: segIdx)
+            }
+            if var cached = segmentCache[cacheKey] {
+                segmentCacheAccessSeq += 1
+                cached.lastAccessOrder = segmentCacheAccessSeq
+                segmentCache[cacheKey] = cached
+                serveCached206(
+                    data: cached.data,
+                    start: cached.start,
+                    end: cached.end,
+                    totalLength: cached.totalLength,
+                    isHead: false,
+                    connection: connection
+                )
+                return
+            }
+            if var waiters = inFlightPrefetchWaiters[cacheKey] {
+                let waitState = ConnectionWaitState()
+                connection.stateUpdateHandler = { connState in
+                    switch connState {
+                    case .cancelled, .failed:
+                        waitState.clientClosed = true
+                    default:
+                        break
+                    }
+                }
+                waiters.append { [weak self] data in
+                    connection.stateUpdateHandler = nil
+                    guard let self = self, !waitState.clientClosed else {
+                        connection.cancel()
+                        return
+                    }
+                    if let data = data {
+                        self.serveCached206(
+                            data: data,
+                            start: range.start,
+                            end: end,
+                            totalLength: entry.totalLength,
+                            isHead: false,
+                            connection: connection
+                        )
+                    } else {
+                        self.streamFromUpstream(
+                            entry: entry,
+                            urlIndex: 0,
+                            rangeHeader: rangeHeader,
+                            parsedRange: parsedRange,
+                            isHead: false,
+                            connection: connection
+                        )
+                    }
+                }
+                inFlightPrefetchWaiters[cacheKey] = waiters
+                return
+            }
+        }
+
         streamFromUpstream(
             entry: entry,
             urlIndex: 0,
@@ -822,6 +944,249 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
             isHead: isHead,
             connection: connection
         )
+    }
+
+    // MARK: - Segment Cache & Prefetch
+
+    private func serveCached206(
+        data: Data,
+        start: UInt64,
+        end: UInt64,
+        totalLength: UInt64,
+        isHead: Bool,
+        connection: NWConnection
+    ) {
+        let head = "HTTP/1.1 206 Partial Content\r\n"
+            + "Content-Type: video/mp4\r\n"
+            + "Accept-Ranges: bytes\r\n"
+            + "Content-Range: bytes \(start)-\(end)/\(totalLength)\r\n"
+            + "Content-Length: \(data.count)\r\n"
+            + "Cache-Control: no-store\r\n"
+            + "Connection: close\r\n\r\n"
+        sendResponse(connection: connection, header: Data(head.utf8), body: isHead ? Data() : data)
+    }
+
+    private func clearSegmentCache() {
+        segmentCache.removeAll()
+        segmentCacheTotalBytes = 0
+    }
+
+    private func evictSegmentCache(forEntryId entryId: String) {
+        let keysToRemove = segmentCache.values.filter { $0.entryId == entryId }.map { $0.key }
+        for key in keysToRemove {
+            if let removed = segmentCache.removeValue(forKey: key) {
+                segmentCacheTotalBytes = max(0, segmentCacheTotalBytes - removed.data.count)
+            }
+        }
+        let prefix = "\(entryId):"
+        let taskKeys = inFlightPrefetchTasks.keys.filter { $0.hasPrefix(prefix) }
+        for key in taskKeys {
+            inFlightPrefetchTasks.removeValue(forKey: key)?.cancel()
+            if let waiters = inFlightPrefetchWaiters.removeValue(forKey: key) {
+                for waiter in waiters { waiter(nil) }
+            }
+        }
+    }
+
+    private func storeCachedSegment(
+        key: String,
+        entryId: String,
+        data: Data,
+        totalLength: UInt64,
+        start: UInt64,
+        end: UInt64
+    ) {
+        guard !data.isEmpty,
+              data.count <= Self.maxSingleCachedSegmentBytes,
+              totalLength > 0,
+              entriesById[entryId] != nil else {
+            return
+        }
+        if let existing = segmentCache.removeValue(forKey: key) {
+            segmentCacheTotalBytes = max(0, segmentCacheTotalBytes - existing.data.count)
+        }
+        segmentCacheAccessSeq += 1
+        segmentCache[key] = CachedSegment(
+            key: key,
+            entryId: entryId,
+            data: data,
+            totalLength: totalLength,
+            start: start,
+            end: end,
+            lastAccessOrder: segmentCacheAccessSeq
+        )
+        segmentCacheTotalBytes += data.count
+        while segmentCacheTotalBytes > Self.maxCachedSegmentTotalBytes {
+            guard let oldest = segmentCache.values.min(by: { $0.lastAccessOrder < $1.lastAccessOrder }) else {
+                break
+            }
+            if let removed = segmentCache.removeValue(forKey: oldest.key) {
+                segmentCacheTotalBytes = max(0, segmentCacheTotalBytes - removed.data.count)
+            }
+        }
+    }
+
+    private func findSidxSegmentIndex(entry: StreamEntry, start: UInt64, end: UInt64) -> Int? {
+        guard let segments = entry.sidxIndex?.segments, !segments.isEmpty else { return nil }
+        var lo = 0
+        var hi = segments.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            let seg = segments[mid]
+            let segEnd = seg.start + seg.bytes - 1
+            if seg.start == start && segEnd == end {
+                return mid
+            }
+            if seg.start < start {
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return nil
+    }
+
+    private func prefetchUpcomingSegments(entry: StreamEntry, afterIndex: Int) {
+        guard let sidx = entry.sidxIndex, entry.totalLength > 0 else { return }
+        for offset in 1...Self.prefetchAheadSegmentCount {
+            if inFlightPrefetchTasks.count >= Self.maxConcurrentPrefetches {
+                break
+            }
+            let idx = afterIndex + offset
+            guard idx < sidx.segments.count else { break }
+            let seg = sidx.segments[idx]
+            guard seg.bytes > 0, seg.bytes <= UInt64(Self.maxSingleCachedSegmentBytes) else {
+                continue
+            }
+            let start = seg.start
+            let end = seg.start + seg.bytes - 1
+            let cacheKey = "\(entry.id):\(start)-\(end)"
+            if segmentCache[cacheKey] != nil || inFlightPrefetchWaiters[cacheKey] != nil {
+                continue
+            }
+            startSegmentPrefetch(entry: entry, urlIndex: 0, start: start, end: end, cacheKey: cacheKey)
+        }
+    }
+
+    private func finishPrefetch(cacheKey: String, data: Data?) {
+        inFlightPrefetchTasks.removeValue(forKey: cacheKey)
+        let waiters = inFlightPrefetchWaiters.removeValue(forKey: cacheKey) ?? []
+        for waiter in waiters {
+            waiter(data)
+        }
+    }
+
+    private func startSegmentPrefetch(
+        entry: StreamEntry,
+        urlIndex: Int,
+        start: UInt64,
+        end: UInt64,
+        cacheKey: String
+    ) {
+        guard urlIndex < entry.urls.count, entriesById[entry.id] != nil else {
+            finishPrefetch(cacheKey: cacheKey, data: nil)
+            return
+        }
+        if inFlightPrefetchWaiters[cacheKey] == nil {
+            inFlightPrefetchWaiters[cacheKey] = []
+        }
+
+        let expectedBytes = Int(end - start + 1)
+        let url = entry.urls[urlIndex]
+        var request = makeRequest(url: url, headers: entry.headers)
+        request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+
+        let state = PrefetchSegmentState(initialTotal: entry.totalLength)
+        let handler = DataTaskHandler(
+            onResponse: { response, disposition in
+                if let http = response as? HTTPURLResponse {
+                    if http.statusCode >= 400 {
+                        state.failedStatus = true
+                        disposition(.cancel)
+                        return
+                    }
+                    state.isFull200 = (http.statusCode == 200)
+                    if let total = Self.parseTotalLength(from: http), total > 0 {
+                        state.parsedTotal = total
+                    } else if response.expectedContentLength > 0 && state.parsedTotal == 0 {
+                        state.parsedTotal = UInt64(response.expectedContentLength)
+                    }
+                }
+                disposition(.allow)
+            },
+            onData: { chunk in
+                if state.isFull200 {
+                    let chunkStart = state.receivedOffset
+                    let chunkEnd = chunkStart + UInt64(chunk.count)
+                    state.receivedOffset = chunkEnd
+                    let reqStart = start
+                    let reqEnd = end + 1
+                    let overlapStart = max(chunkStart, reqStart)
+                    let overlapEnd = min(chunkEnd, reqEnd)
+                    if overlapEnd > overlapStart {
+                        let localStart = chunk.startIndex + Int(overlapStart - chunkStart)
+                        let localEnd = chunk.startIndex + Int(overlapEnd - chunkStart)
+                        state.buffer.append(chunk[localStart..<localEnd])
+                    }
+                    if state.buffer.count >= expectedBytes {
+                        state.taskRef?.cancel()
+                    }
+                } else {
+                    let room = expectedBytes - state.buffer.count
+                    if room > 0 {
+                        state.buffer.append(chunk.prefix(room))
+                    }
+                    if state.buffer.count >= expectedBytes {
+                        state.taskRef?.cancel()
+                    }
+                }
+            },
+            onComplete: { [weak self] error in
+                state.taskRef = nil
+                guard let self = self else { return }
+                let nsErr = error as NSError?
+                let wasCancelledForLimit = nsErr?.domain == NSURLErrorDomain
+                    && nsErr?.code == NSURLErrorCancelled
+                    && state.buffer.count >= expectedBytes
+                let succeeded = !state.failedStatus
+                    && (error == nil || wasCancelledForLimit)
+                    && state.buffer.count == expectedBytes
+                if succeeded && self.entriesById[entry.id] != nil {
+                    if urlIndex > 0 {
+                        let healthy = entry.urls.remove(at: urlIndex)
+                        entry.urls.insert(healthy, at: 0)
+                    }
+                    let total = state.parsedTotal > 0 ? state.parsedTotal : entry.totalLength
+                    self.storeCachedSegment(
+                        key: cacheKey,
+                        entryId: entry.id,
+                        data: state.buffer,
+                        totalLength: total,
+                        start: start,
+                        end: end
+                    )
+                    self.finishPrefetch(cacheKey: cacheKey, data: state.buffer)
+                    return
+                }
+                if urlIndex + 1 < entry.urls.count && self.entriesById[entry.id] != nil {
+                    self.startSegmentPrefetch(
+                        entry: entry,
+                        urlIndex: urlIndex + 1,
+                        start: start,
+                        end: end,
+                        cacheKey: cacheKey
+                    )
+                    return
+                }
+                self.finishPrefetch(cacheKey: cacheKey, data: nil)
+            }
+        )
+
+        let task = session.dataTask(with: request)
+        state.taskRef = task
+        inFlightPrefetchTasks[cacheKey] = task
+        tasksById[task.taskIdentifier] = handler
+        task.resume()
     }
 
     private func streamFromUpstream(
@@ -845,6 +1210,13 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
         }
 
         let state = UpstreamTransferState()
+        if !isHead, let range = parsedRange, let end = range.end, end >= range.start {
+            let sliceLen = end - range.start + 1
+            if sliceLen <= UInt64(Self.maxSingleCachedSegmentBytes) {
+                state.expectedSliceLength = sliceLen
+                state.cacheBuffer = Data()
+            }
+        }
         connection.stateUpdateHandler = { connState in
             switch connState {
             case .cancelled, .failed:
@@ -894,6 +1266,7 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                     state.expectedSliceLength = sliceLen
                     let total = Self.parseTotalLength(from: http)
                         ?? (response.expectedContentLength > 0 ? UInt64(response.expectedContentLength) : entry.totalLength)
+                    state.resolvedTotalLength = total
                     headerLines.append("HTTP/1.1 206 Partial Content")
                     headerLines.append("Content-Type: video/mp4")
                     headerLines.append("Accept-Ranges: bytes")
@@ -905,6 +1278,11 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                     headerLines.append("Connection: close")
                 } else {
                     let statusText = http.statusCode == 206 ? "206 Partial Content" : "\(http.statusCode) OK"
+                    if let parsedTotal = Self.parseTotalLength(from: http), parsedTotal > 0 {
+                        state.resolvedTotalLength = parsedTotal
+                    } else if entry.totalLength > 0 {
+                        state.resolvedTotalLength = entry.totalLength
+                    }
                     headerLines.append("HTTP/1.1 \(statusText)")
                     headerLines.append("Content-Type: video/mp4")
                     headerLines.append("Accept-Ranges: bytes")
@@ -949,6 +1327,12 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                         let localEnd = chunk.startIndex + Int(overlapEnd - chunkStart)
                         let slice = Data(chunk[localStart..<localEnd])
                         state.deliveredBytes += UInt64(slice.count)
+                        if state.cacheBuffer != nil,
+                           (state.cacheBuffer?.count ?? 0) + slice.count <= Self.maxSingleCachedSegmentBytes {
+                            state.cacheBuffer?.append(slice)
+                        } else {
+                            state.cacheBuffer = nil
+                        }
                         connection.send(content: slice, completion: .contentProcessed { sendErr in
                             if sendErr != nil {
                                 state.clientClosed = true
@@ -961,6 +1345,13 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                         state.taskRef?.cancel()
                     }
                     return
+                }
+
+                if state.cacheBuffer != nil,
+                   (state.cacheBuffer?.count ?? 0) + chunk.count <= Self.maxSingleCachedSegmentBytes {
+                    state.cacheBuffer?.append(chunk)
+                } else {
+                    state.cacheBuffer = nil
                 }
 
                 connection.send(content: chunk, completion: .contentProcessed { sendErr in
@@ -1002,6 +1393,24 @@ final class BilibiliVideoHlsProxy: NSObject, URLSessionDataDelegate, @unchecked 
                         connection: connection
                     )
                     return
+                }
+                if !isHead,
+                   let range = parsedRange,
+                   let end = range.end,
+                   end >= range.start,
+                   let buf = state.cacheBuffer,
+                   buf.count == Int(end - range.start + 1),
+                   (error == nil || (state.isFull200Slicing && UInt64(buf.count) == state.expectedSliceLength)) {
+                    let total = state.resolvedTotalLength > 0 ? state.resolvedTotalLength : entry.totalLength
+                    let cacheKey = "\(entry.id):\(range.start)-\(end)"
+                    self.storeCachedSegment(
+                        key: cacheKey,
+                        entryId: entry.id,
+                        data: buf,
+                        totalLength: total,
+                        start: range.start,
+                        end: end
+                    )
                 }
                 connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
                     connection.cancel()

@@ -298,6 +298,7 @@ export default function PlayerPage() {
 	)
 	const isVideoMode = usePlayerVideoStore((state) => state.isVideoMode)
 	const isVideoFullscreen = usePlayerVideoStore((state) => state.isFullscreen)
+	const isVideoZoomed = usePlayerVideoStore((state) => state.isVideoZoomed)
 
 	useEffect(() => {
 		if (
@@ -1203,7 +1204,8 @@ export default function PlayerPage() {
 													}
 													scrollEnabled={
 														!playerSliderDragging$.get() &&
-														!(isVideoMode && isImmersiveActive)
+														!(isVideoMode && isImmersiveActive) &&
+														!(isVideoMode && isVideoZoomed)
 													}
 													ref={pagerRef}
 													style={styles.tabView}

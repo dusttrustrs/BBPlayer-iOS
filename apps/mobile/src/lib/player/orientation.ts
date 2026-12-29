@@ -1,10 +1,11 @@
 import * as ScreenOrientation from 'expo-screen-orientation'
-import { Platform } from 'react-native'
+import { Dimensions, Platform } from 'react-native'
 
 import { storage } from '@/utils/mmkv'
 
 let playerScreenRefCount = 0
 let cachedIPadMode: boolean | null = null
+let playerOrientationLock: ScreenOrientation.OrientationLock | null = null
 
 function readPersistedIPadMode(): boolean {
 	try {
@@ -29,6 +30,17 @@ export function applyAppOrientation(enableIPadMode?: boolean): void {
 	}
 	if (Platform.OS === 'web') return
 
+	if (
+		Platform.OS === 'ios' &&
+		playerScreenRefCount > 0 &&
+		playerOrientationLock !== null
+	) {
+		void ScreenOrientation.lockAsync(playerOrientationLock).catch(
+			() => undefined,
+		)
+		return
+	}
+
 	const iPadMode = isIPadModeEnabled()
 	const allowFreeLandscape =
 		iPadMode || (Platform.OS === 'ios' && playerScreenRefCount > 0)
@@ -42,11 +54,59 @@ export function applyAppOrientation(enableIPadMode?: boolean): void {
 	}
 }
 
+export async function lockPlayerToCurrentOrientation(): Promise<boolean> {
+	if (Platform.OS === 'web') return false
+
+	const current = await ScreenOrientation.getOrientationAsync().catch(
+		() => ScreenOrientation.Orientation.UNKNOWN,
+	)
+
+	let targetLock: ScreenOrientation.OrientationLock
+	switch (current) {
+		case ScreenOrientation.Orientation.PORTRAIT_UP:
+			targetLock = ScreenOrientation.OrientationLock.PORTRAIT_UP
+			break
+		case ScreenOrientation.Orientation.PORTRAIT_DOWN: {
+			const supportsDown = await ScreenOrientation.supportsOrientationLockAsync(
+				ScreenOrientation.OrientationLock.PORTRAIT_DOWN,
+			).catch(() => false)
+			targetLock = supportsDown
+				? ScreenOrientation.OrientationLock.PORTRAIT_DOWN
+				: ScreenOrientation.OrientationLock.PORTRAIT_UP
+			break
+		}
+		case ScreenOrientation.Orientation.LANDSCAPE_LEFT:
+			targetLock = ScreenOrientation.OrientationLock.LANDSCAPE_LEFT
+			break
+		case ScreenOrientation.Orientation.LANDSCAPE_RIGHT:
+			targetLock = ScreenOrientation.OrientationLock.LANDSCAPE_RIGHT
+			break
+		default: {
+			const { width, height } = Dimensions.get('window')
+			targetLock =
+				width > height
+					? ScreenOrientation.OrientationLock.LANDSCAPE
+					: ScreenOrientation.OrientationLock.PORTRAIT_UP
+			break
+		}
+	}
+
+	playerOrientationLock = targetLock
+	applyAppOrientation()
+	return true
+}
+
+export function unlockPlayerOrientation(): void {
+	playerOrientationLock = null
+	applyAppOrientation()
+}
+
 export function enterPlayerOrientationScope(): () => void {
 	playerScreenRefCount += 1
 	applyAppOrientation()
 	return () => {
 		playerScreenRefCount = Math.max(0, playerScreenRefCount - 1)
+		playerOrientationLock = null
 		applyAppOrientation()
 	}
 }

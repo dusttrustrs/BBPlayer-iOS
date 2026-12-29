@@ -1,5 +1,9 @@
 import { create } from 'zustand'
 
+import {
+	lockPlayerToCurrentOrientation,
+	unlockPlayerOrientation,
+} from '@/lib/player/orientation'
 import { storage } from '@/utils/mmkv'
 
 const PREFERRED_QUALITY_KEY = 'player_video_preferred_quality'
@@ -27,6 +31,8 @@ interface PlayerVideoStoreState {
 	preferredQuality: number
 	resizeMode: VideoResizeMode
 	enableDanmaku: boolean
+	isRotationLocked: boolean
+	isVideoZoomed: boolean
 	openVideo: () => void
 	closeVideo: () => void
 	toggleVideo: () => void
@@ -34,39 +40,93 @@ interface PlayerVideoStoreState {
 	setPreferredQuality: (qn: number) => void
 	toggleResizeMode: () => void
 	toggleDanmaku: () => void
+	setRotationLocked: (locked: boolean) => Promise<void>
+	toggleRotationLock: () => Promise<boolean>
+	setVideoZoomed: (zoomed: boolean) => void
 	reset: () => void
 }
 
-export const usePlayerVideoStore = create<PlayerVideoStoreState>((set) => ({
-	isVideoMode: false,
-	isFullscreen: false,
-	preferredQuality: readStoredQuality(),
-	resizeMode: 'contain',
-	enableDanmaku: readStoredDanmakuEnabled(),
-	openVideo: () => set({ isVideoMode: true }),
-	closeVideo: () => set({ isVideoMode: false, isFullscreen: false }),
-	toggleVideo: () =>
-		set((state) =>
-			state.isVideoMode
-				? { isVideoMode: false, isFullscreen: false }
-				: { isVideoMode: true },
-		),
-	setFullscreen: (isFullscreen) => set({ isFullscreen }),
-	setPreferredQuality: (qn) => {
-		if (Number.isFinite(qn) && qn > 0) {
-			storage.set(PREFERRED_QUALITY_KEY, qn)
-			set({ preferredQuality: qn })
-		}
-	},
-	toggleResizeMode: () =>
-		set((state) => ({
-			resizeMode: state.resizeMode === 'contain' ? 'cover' : 'contain',
-		})),
-	toggleDanmaku: () =>
-		set((state) => {
-			const next = !state.enableDanmaku
-			storage.set(DANMAKU_ENABLED_KEY, next)
-			return { enableDanmaku: next }
-		}),
-	reset: () => set({ isVideoMode: false, isFullscreen: false }),
-}))
+export const usePlayerVideoStore = create<PlayerVideoStoreState>(
+	(set, get) => ({
+		isVideoMode: false,
+		isFullscreen: false,
+		preferredQuality: readStoredQuality(),
+		resizeMode: 'contain',
+		enableDanmaku: readStoredDanmakuEnabled(),
+		isRotationLocked: false,
+		isVideoZoomed: false,
+		openVideo: () => set({ isVideoMode: true }),
+		closeVideo: () => {
+			unlockPlayerOrientation()
+			set({
+				isVideoMode: false,
+				isFullscreen: false,
+				isRotationLocked: false,
+				isVideoZoomed: false,
+			})
+		},
+		toggleVideo: () => {
+			if (get().isVideoMode) {
+				unlockPlayerOrientation()
+				set({
+					isVideoMode: false,
+					isFullscreen: false,
+					isRotationLocked: false,
+					isVideoZoomed: false,
+				})
+			} else {
+				set({ isVideoMode: true })
+			}
+		},
+		setFullscreen: (isFullscreen) =>
+			set({ isFullscreen, isVideoZoomed: false }),
+		setPreferredQuality: (qn) => {
+			if (Number.isFinite(qn) && qn > 0) {
+				storage.set(PREFERRED_QUALITY_KEY, qn)
+				set({ preferredQuality: qn })
+			}
+		},
+		toggleResizeMode: () =>
+			set((state) => ({
+				resizeMode: state.resizeMode === 'contain' ? 'cover' : 'contain',
+			})),
+		toggleDanmaku: () =>
+			set((state) => {
+				const next = !state.enableDanmaku
+				storage.set(DANMAKU_ENABLED_KEY, next)
+				return { enableDanmaku: next }
+			}),
+		setRotationLocked: async (locked) => {
+			if (locked) {
+				const ok = await lockPlayerToCurrentOrientation()
+				if (ok) {
+					set({ isRotationLocked: true })
+				}
+			} else {
+				unlockPlayerOrientation()
+				set({ isRotationLocked: false })
+			}
+		},
+		toggleRotationLock: async () => {
+			const nextLocked = !get().isRotationLocked
+			if (nextLocked) {
+				const ok = await lockPlayerToCurrentOrientation()
+				set({ isRotationLocked: ok })
+				return ok
+			}
+			unlockPlayerOrientation()
+			set({ isRotationLocked: false })
+			return false
+		},
+		setVideoZoomed: (isVideoZoomed) => set({ isVideoZoomed }),
+		reset: () => {
+			unlockPlayerOrientation()
+			set({
+				isVideoMode: false,
+				isFullscreen: false,
+				isRotationLocked: false,
+				isVideoZoomed: false,
+			})
+		},
+	}),
+)
