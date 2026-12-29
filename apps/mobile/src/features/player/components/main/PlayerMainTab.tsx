@@ -686,7 +686,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		portraitVideoHeightPre -
 		estimatedControlsHeight
 	const showVideoTitleBlock = availableVideoMetaSpace >= 76
-	const showVideoLyricsPreview = availableVideoMetaSpace >= 176
+	const showVideoLyricsPreview = availableVideoMetaSpace >= 168
 
 	const videoChromeFadeStyle = useAnimatedStyle(() => {
 		if (!isVideoModeSV.value) {
@@ -902,7 +902,13 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						>
 							{isVideoMode ? (
 								<View style={styles.portraitVideoContainer}>
-									<View style={styles.portraitVideoTopGroup}>
+									<View
+										style={[
+											styles.portraitVideoTopGroup,
+											showVideoLyricsPreview &&
+												styles.portraitVideoTopGroupExpanded,
+										]}
+									>
 										<Animated.View
 											style={[
 												styles.portraitVideoCard,
@@ -929,14 +935,22 @@ const PlayerMainTab = memo(function PlayerMainTab({
 												pointerEvents={immersiveMode ? 'none' : 'auto'}
 												style={[
 													styles.portraitVideoAlignedSlot,
-													{ width: portraitVideoWidth, marginTop: 14 },
+													styles.portraitVideoPreviewSlot,
+													{
+														width: portraitVideoWidth,
+														marginBottom: showVideoTitleBlock ? 12 : 8,
+													},
 													videoChromeFadeStyle,
 												]}
 											>
 												<PlayerVideoLyricsPreview
 													isPodcast={isPodcastMode}
+													expanded
 													onPress={() => jumpTo('lyrics')}
-													style={styles.portraitVideoPreviewCard}
+													style={[
+														styles.portraitVideoPreviewCard,
+														styles.portraitVideoPreviewCardExpanded,
+													]}
 												/>
 											</Animated.View>
 										)}
@@ -1188,6 +1202,10 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		width: '100%',
 	},
+	portraitVideoTopGroupExpanded: {
+		flex: 1,
+		minHeight: 0,
+	},
 	portraitVideoCard: {
 		alignSelf: 'center',
 	},
@@ -1197,9 +1215,17 @@ const styles = StyleSheet.create({
 	portraitVideoAlignedSlot: {
 		alignSelf: 'center',
 	},
+	portraitVideoPreviewSlot: {
+		flex: 1,
+		minHeight: 0,
+		marginTop: 12,
+	},
 	portraitVideoPreviewCard: {
 		marginHorizontal: 0,
 		marginTop: 0,
+	},
+	portraitVideoPreviewCardExpanded: {
+		flex: 1,
 	},
 	portraitVideoTitleSlot: {
 		marginBottom: 8,

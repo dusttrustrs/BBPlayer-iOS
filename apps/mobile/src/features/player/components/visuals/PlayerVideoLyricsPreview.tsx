@@ -47,10 +47,12 @@ function findActiveIndexByTimeMs(
 export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 	isPodcast,
 	onPress,
+	expanded = false,
 	style,
 }: {
 	isPodcast: boolean
 	onPress: () => void
+	expanded?: boolean
 	style?: StyleProp<ViewStyle>
 }) {
 	const { colors } = useTheme()
@@ -65,6 +67,7 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 	const { chapters } = usePlayerChapters()
 	const currentChapterIdx = useCurrentChapterIndex(chapters, isPodcast)
 	const [positionSec, setPositionSec] = useState(0)
+	const [bodyHeight, setBodyHeight] = useState(0)
 
 	useEffect(() => {
 		let cancelled = false
@@ -116,6 +119,13 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 	)
 
 	const content = useMemo(() => {
+		const useExpandedStack = expanded && bodyHeight >= 105
+		const showPrevLine = useExpandedStack && bodyHeight >= 130
+		const getUpcomingLimit = (hasPrev: boolean, hasTranslation: boolean) => {
+			const reserved = (hasPrev ? 26 : 0) + 42 + (hasTranslation ? 24 : 0) + 12
+			return Math.max(1, Math.min(5, Math.floor((bodyHeight - reserved) / 26)))
+		}
+
 		if (isPodcast) {
 			if (subtitleLines.length > 0) {
 				const idx = findActiveIndexByTimeMs(
@@ -125,26 +135,50 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 				const safeIdx = idx >= 0 ? idx : 0
 				const cur = subtitleLines[safeIdx]
 				const next = subtitleLines[safeIdx + 1]
+				const prev =
+					showPrevLine && safeIdx > 0
+						? subtitleLines[safeIdx - 1]?.content?.trim() || ''
+						: ''
+				const upcoming: string[] = []
+				if (useExpandedStack) {
+					const maxUpcoming = getUpcomingLimit(Boolean(prev), false)
+					for (let offset = 1; offset <= maxUpcoming; offset++) {
+						const lineText = subtitleLines[safeIdx + offset]?.content?.trim()
+						if (lineText) upcoming.push(lineText)
+					}
+				}
 				return {
 					badge: chapters[currentChapterIdx]?.title
 						? `章节 · ${chapters[currentChapterIdx].title}`
 						: '实时字幕',
+					prev,
 					primary: cur?.content?.trim() || '点击查看完整字幕',
+					translation: '',
 					secondary: next?.content?.trim() || '',
+					upcoming,
+					isFallback: false,
 				}
 			}
 			if (chapters.length > 0) {
 				const chapter = chapters[currentChapterIdx >= 0 ? currentChapterIdx : 0]
 				return {
 					badge: `章节 ${Math.max(1, currentChapterIdx + 1)} / ${chapters.length}`,
+					prev: '',
 					primary: chapter?.title ?? '点击查看章节列表',
+					translation: '',
 					secondary: '点击查看全部字幕与章节',
+					upcoming: [] as string[],
+					isFallback: true,
 				}
 			}
 			return {
 				badge: '字幕与章节',
+				prev: '',
 				primary: '点击查看完整字幕与章节',
+				translation: '',
 				secondary: '',
+				upcoming: [] as string[],
+				isFallback: true,
 			}
 		}
 
@@ -163,19 +197,44 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 				cur?.romaji?.trim() ||
 				''
 			const secondary = translation || next?.content?.trim() || ''
+			const prev =
+				showPrevLine && safeIdx > 0
+					? lyricLines[safeIdx - 1]?.content?.trim() || ''
+					: ''
+			const upcoming: string[] = []
+			if (useExpandedStack) {
+				const maxUpcoming = getUpcomingLimit(
+					Boolean(prev),
+					Boolean(translation),
+				)
+				for (let offset = 1; offset <= maxUpcoming; offset++) {
+					const lineText = lyricLines[safeIdx + offset]?.content?.trim()
+					if (lineText) upcoming.push(lineText)
+				}
+			}
 			return {
 				badge: '歌词',
+				prev,
 				primary,
+				translation,
 				secondary,
+				upcoming,
+				isFallback: false,
 			}
 		}
 
 		return {
 			badge: '歌词',
+			prev: '',
 			primary: '点击查看完整歌词',
+			translation: '',
 			secondary: '',
+			upcoming: [] as string[],
+			isFallback: true,
 		}
 	}, [
+		expanded,
+		bodyHeight,
 		isPodcast,
 		subtitleLines,
 		subtitleStartTimes,
@@ -187,11 +246,15 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 		lyricOffsetSec,
 	])
 
+	const useExpandedStack = expanded && bodyHeight >= 105 && !content.isFallback
+	const upcomingOpacities = [0.62, 0.48, 0.36, 0.28, 0.22]
+
 	return (
 		<Pressable
 			onPress={onPress}
 			style={({ pressed }) => [
 				styles.card,
+				expanded && styles.cardExpanded,
 				{
 					backgroundColor: isDark
 						? 'rgba(255, 255, 255, 0.07)'
@@ -228,22 +291,98 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 					/>
 				</View>
 			</View>
-			<Text
-				variant='bodyMedium'
-				numberOfLines={1}
-				style={[styles.primaryLine, { color: colors.onSurface }]}
+			<View
+				style={[
+					styles.body,
+					expanded && styles.bodyExpanded,
+					expanded && content.isFallback && styles.bodyCentered,
+				]}
+				onLayout={
+					expanded
+						? (e) => {
+								const nextH = Math.round(e.nativeEvent.layout.height)
+								if (nextH > 0) {
+									setBodyHeight((prev) =>
+										Math.abs(prev - nextH) <= 2 ? prev : nextH,
+									)
+								}
+							}
+						: undefined
+				}
 			>
-				{content.primary}
-			</Text>
-			{content.secondary ? (
-				<Text
-					variant='bodySmall'
-					numberOfLines={1}
-					style={{ color: colors.onSurfaceVariant }}
-				>
-					{content.secondary}
-				</Text>
-			) : null}
+				{useExpandedStack ? (
+					<>
+						{content.prev ? (
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+								style={[styles.prevLine, { color: colors.onSurfaceVariant }]}
+							>
+								{content.prev}
+							</Text>
+						) : null}
+						<Text
+							variant='bodyMedium'
+							numberOfLines={2}
+							style={[styles.primaryLine, { color: colors.onSurface }]}
+						>
+							{content.primary}
+						</Text>
+						{content.translation ? (
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+								style={[
+									styles.translationLine,
+									{ color: colors.onSurfaceVariant },
+								]}
+							>
+								{content.translation}
+							</Text>
+						) : null}
+						{content.upcoming.map((lineText, idx) => (
+							<Text
+								// oxlint-disable-next-line eslint/react/no-array-index-key -- preview slots represent fixed upcoming offsets
+								key={`upcoming-${idx}`}
+								variant='bodySmall'
+								numberOfLines={1}
+								style={{
+									color: colors.onSurfaceVariant,
+									opacity: upcomingOpacities[idx] ?? 0.22,
+								}}
+							>
+								{lineText}
+							</Text>
+						))}
+					</>
+				) : (
+					<>
+						<Text
+							variant='bodyMedium'
+							numberOfLines={content.isFallback && expanded ? 2 : 1}
+							style={[
+								styles.primaryLine,
+								expanded && content.isFallback && styles.fallbackCenteredText,
+								{ color: colors.onSurface },
+							]}
+						>
+							{content.primary}
+						</Text>
+						{content.secondary ? (
+							<Text
+								variant='bodySmall'
+								numberOfLines={1}
+								style={[
+									expanded && content.isFallback && styles.fallbackCenteredText,
+									{ color: colors.onSurfaceVariant },
+								]}
+							>
+								{content.secondary}
+							</Text>
+						) : null}
+					</>
+				)}
+			</View>
 		</Pressable>
 	)
 })
@@ -257,6 +396,23 @@ const styles = StyleSheet.create({
 		borderRadius: 14,
 		borderWidth: StyleSheet.hairlineWidth,
 		gap: 4,
+	},
+	cardExpanded: {
+		flex: 1,
+		paddingVertical: 12,
+	},
+	body: {
+		gap: 4,
+	},
+	bodyExpanded: {
+		flex: 1,
+		minHeight: 0,
+		justifyContent: 'center',
+		overflow: 'hidden',
+		gap: 6,
+	},
+	bodyCentered: {
+		alignItems: 'center',
 	},
 	headerRow: {
 		flexDirection: 'row',
@@ -274,7 +430,16 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		opacity: 0.75,
 	},
+	prevLine: {
+		opacity: 0.45,
+	},
 	primaryLine: {
 		fontWeight: '600',
+	},
+	translationLine: {
+		opacity: 0.85,
+	},
+	fallbackCenteredText: {
+		textAlign: 'center',
 	},
 })

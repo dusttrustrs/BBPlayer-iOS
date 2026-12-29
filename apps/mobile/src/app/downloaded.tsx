@@ -55,6 +55,7 @@ import UniversalCheckbox from '@/components/common/UniversalCheckbox'
 import { alert } from '@/components/modals/AlertModal'
 import ExportDownloadsProgressModal from '@/components/modals/settings/ExportDownloadsProgressModal'
 import { useTrackSelection } from '@/features/playlist/local/hooks/useTrackSelection'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import { useRemoveDownloadsMutation } from '@/hooks/mutations/orpheus'
 import {
 	useCompletedDownloads,
@@ -1171,36 +1172,33 @@ export default function DownloadedPage() {
 					title={selectMode ? `已选择 ${selected.size} 项` : '下载管理'}
 				/>
 				{selectMode ? (
-					<>
-						<Appbar.Action
-							icon='checkbox-multiple-marked-outline'
-							accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
-							iconColor={isAllSelected ? colors.primary : undefined}
-							onPress={() => {
-								setSelected(
-									isAllSelected
-										? new Set()
-										: new Set(filteredTasks.map((t) => t.id)),
-								)
-								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-							}}
-						/>
-						<Appbar.Action
-							icon='contrast-box'
-							accessibilityLabel='反选'
-							onPress={invertSelection}
-						/>
-						<Appbar.Action
-							icon='trash-can-outline'
-							onPress={handleBatchDelete}
-							disabled={selected.size === 0}
-						/>
-						<Appbar.Action
-							icon='export-variant'
-							onPress={handleExportTracks}
-							disabled={selected.size === 0 || isExporting}
-						/>
-					</>
+					<MultiSelectToolbar
+						actions={{
+							selectAll: {
+								active: isAllSelected,
+								accessibilityLabel: isAllSelected ? '取消全选' : '全选',
+								onPress: () => {
+									setSelected(
+										isAllSelected
+											? new Set()
+											: new Set(filteredTasks.map((t) => t.id)),
+									)
+									void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								},
+							},
+							invertSelect: {
+								onPress: invertSelection,
+							},
+							delete: {
+								disabled: selected.size === 0,
+								onPress: handleBatchDelete,
+							},
+							export: {
+								disabled: selected.size === 0 || isExporting,
+								onPress: () => void handleExportTracks(),
+							},
+						}}
+					/>
 				) : (
 					<>
 						<Appbar.Action

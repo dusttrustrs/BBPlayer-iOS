@@ -6,6 +6,7 @@ import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated'
 import { alert } from '@/components/modals/AlertModal'
 import { EASING_EMPHASIZED_DECEL } from '@/constants/motion'
 import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import type { BilibiliTrack } from '@/types/core/media'
 import * as Haptics from '@/utils/haptics'
@@ -17,6 +18,7 @@ interface MultiPageSelectionBarProps {
 	scope: string
 	blockedTrackKeys?: Set<string>
 	onToggleSelectAll: () => void
+	onInvertSelect?: () => void
 	onClose: () => void
 	onToggleBlockKeys?: (keys: string[]) => void
 	onDeleteParts?: (parts: BilibiliTrack[]) => void
@@ -28,6 +30,7 @@ export const MultiPageSelectionBar = memo(function MultiPageSelectionBar({
 	scope,
 	blockedTrackKeys,
 	onToggleSelectAll,
+	onInvertSelect,
 	onClose,
 	onToggleBlockKeys,
 	onDeleteParts,
@@ -146,69 +149,77 @@ export const MultiPageSelectionBar = memo(function MultiPageSelectionBar({
 			</View>
 
 			<View style={styles.actionsRow}>
-				<IconButton
-					icon={
-						allSelected
-							? 'checkbox-multiple-blank-outline'
-							: 'checkbox-multiple-marked-outline'
-					}
-					size={20}
-					disabled={busy || parts.length === 0}
-					onPress={() => {
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-						onToggleSelectAll()
+				<MultiSelectToolbar
+					compact
+					actions={{
+						selectAll: {
+							icon: allSelected
+								? 'checkbox-multiple-blank-outline'
+								: 'checkbox-multiple-marked-outline',
+							active: allSelected,
+							disabled: busy || parts.length === 0,
+							accessibilityLabel: allSelected ? '取消全选分 P' : '全选分 P',
+							onPress: () => {
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								onToggleSelectAll()
+							},
+						},
+						...(onInvertSelect
+							? {
+									invertSelect: {
+										disabled: busy || parts.length === 0,
+										onPress: () => {
+											void Haptics.performHaptics(
+												Haptics.AndroidHaptics.Clock_Tick,
+											)
+											onInvertSelect()
+										},
+									},
+								}
+							: {}),
+						addToLocal: {
+							disabled: busy || selectedParts.length === 0,
+							accessibilityLabel: '添加到本地歌单',
+							onPress: handleAddToLocalPlaylist,
+						},
+						addToBilibiliFav: {
+							disabled: busy || selectedParts.length === 0,
+							accessibilityLabel: '添加到 B 站收藏夹',
+							onPress: handleAddToBilibiliFav,
+						},
+						download: {
+							disabled: busy || selectedParts.length === 0,
+							accessibilityLabel: '批量下载分 P',
+							onPress: () => void handleDownload(),
+						},
+						...(onToggleBlockKeys
+							? {
+									hide: {
+										icon: allSelectedBlocked
+											? 'eye-outline'
+											: 'eye-off-outline',
+										active: allSelectedBlocked,
+										disabled: busy || selectedParts.length === 0,
+										accessibilityLabel: allSelectedBlocked
+											? '取消屏蔽所选分 P'
+											: '屏蔽所选分 P',
+										onPress: () =>
+											onToggleBlockKeys(
+												selectedParts.map((part) => part.uniqueKey),
+											),
+									},
+								}
+							: {}),
+						...(onDeleteParts
+							? {
+									delete: {
+										disabled: busy || selectedParts.length === 0,
+										accessibilityLabel: '移除所选分 P',
+										onPress: handleDelete,
+									},
+								}
+							: {}),
 					}}
-					accessibilityLabel={allSelected ? '取消全选分 P' : '全选分 P'}
-					style={styles.iconBtn}
-				/>
-				<IconButton
-					icon='download-outline'
-					size={20}
-					disabled={busy || selectedParts.length === 0}
-					onPress={() => void handleDownload()}
-					accessibilityLabel='批量下载分 P'
-					style={styles.iconBtn}
-				/>
-				{onToggleBlockKeys && (
-					<IconButton
-						icon={allSelectedBlocked ? 'eye-outline' : 'eye-off-outline'}
-						iconColor={allSelectedBlocked ? colors.primary : undefined}
-						size={20}
-						disabled={busy || selectedParts.length === 0}
-						onPress={() => {
-							onToggleBlockKeys(selectedParts.map((part) => part.uniqueKey))
-						}}
-						accessibilityLabel={
-							allSelectedBlocked ? '取消屏蔽所选分 P' : '屏蔽所选分 P'
-						}
-						style={styles.iconBtn}
-					/>
-				)}
-				{onDeleteParts && (
-					<IconButton
-						icon='trash-can-outline'
-						size={20}
-						disabled={busy || selectedParts.length === 0}
-						onPress={handleDelete}
-						accessibilityLabel='移除所选分 P'
-						style={styles.iconBtn}
-					/>
-				)}
-				<IconButton
-					icon='playlist-plus'
-					size={20}
-					disabled={busy || selectedParts.length === 0}
-					onPress={handleAddToLocalPlaylist}
-					accessibilityLabel='添加到本地歌单'
-					style={styles.iconBtn}
-				/>
-				<IconButton
-					icon='star-plus-outline'
-					size={20}
-					disabled={busy || selectedParts.length === 0}
-					onPress={handleAddToBilibiliFav}
-					accessibilityLabel='添加到 B 站收藏夹'
-					style={styles.iconBtn}
 				/>
 			</View>
 		</Animated.View>

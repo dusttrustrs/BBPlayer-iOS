@@ -34,6 +34,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { SearchBarChristmasDecor } from '@/components/christmas/ChristmasDecorations'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import useAppStore from '@/hooks/stores/useAppStore'
 import * as Haptics from '@/utils/haptics'
 
@@ -65,6 +66,7 @@ interface SearchResultHeaderProps {
 	onSearchStateChange?: (state: SearchInputOverlayState) => void
 	onBatchAdd?: () => void
 	onSelectAll?: () => void
+	onInvertSelect?: () => void
 	isAllSelected?: boolean
 	onBatchDownload?: () => void
 	onBatchAddToFav?: () => void
@@ -84,6 +86,7 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 	onSearchStateChange,
 	onBatchAdd,
 	onSelectAll,
+	onInvertSelect,
 	isAllSelected = false,
 	onBatchDownload,
 	onBatchAddToFav,
@@ -422,33 +425,49 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 							</Text>
 						</Pressable>
 						<View style={styles.selectModeActions}>
-							{onSelectAll && (
-								<Appbar.Action
-									icon='checkbox-multiple-marked-outline'
-									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
-									iconColor={isAllSelected ? colors.primary : undefined}
-									onPress={onSelectAll}
-								/>
-							)}
-							{onBatchDownload && (
-								<Appbar.Action
-									icon='download-outline'
-									accessibilityLabel='批量下载'
-									onPress={onBatchDownload}
-								/>
-							)}
-							<Appbar.Action
-								icon='playlist-plus'
-								accessibilityLabel='添加到本地歌单'
-								onPress={onBatchAdd}
+							<MultiSelectToolbar
+								actions={{
+									...(onSelectAll
+										? {
+												selectAll: {
+													active: isAllSelected,
+													accessibilityLabel: isAllSelected
+														? '取消全选'
+														: '全选',
+													onPress: onSelectAll,
+												},
+											}
+										: {}),
+									...(onInvertSelect
+										? {
+												invertSelect: {
+													onPress: onInvertSelect,
+												},
+											}
+										: {}),
+									...(onBatchAdd
+										? {
+												addToLocal: {
+													onPress: onBatchAdd,
+												},
+											}
+										: {}),
+									...(onBatchAddToFav
+										? {
+												addToBilibiliFav: {
+													onPress: onBatchAddToFav,
+												},
+											}
+										: {}),
+									...(onBatchDownload
+										? {
+												download: {
+													onPress: onBatchDownload,
+												},
+											}
+										: {}),
+								}}
 							/>
-							{onBatchAddToFav && (
-								<Appbar.Action
-									icon='star-plus-outline'
-									accessibilityLabel='添加到 B 站收藏夹'
-									onPress={onBatchAddToFav}
-								/>
-							)}
 						</View>
 					</View>
 				) : (

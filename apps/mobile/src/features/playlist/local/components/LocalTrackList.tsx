@@ -747,6 +747,20 @@ export function LocalTrackList({
 		})
 	}, [])
 
+	const invertSelectParts = useCallback(() => {
+		setPartSelection((prev) => {
+			if (!prev) return null
+			return {
+				...prev,
+				selectedKeys: new Set(
+					prev.parts
+						.filter((part) => !prev.selectedKeys.has(part.uniqueKey))
+						.map((part) => part.uniqueKey),
+				),
+			}
+		})
+	}, [])
+
 	const setPartSelectedKeys = useCallback((next: Set<string>) => {
 		setPartSelection((prev) => (prev ? { ...prev, selectedKeys: next } : null))
 	}, [])
@@ -941,6 +955,7 @@ export function LocalTrackList({
 					onToggleBlockKeys={onBatchToggleBlockKeys}
 					onDeleteParts={handleDeleteSelectedParts}
 					onToggleSelectAll={toggleSelectAllParts}
+					onInvertSelect={invertSelectParts}
 					onClose={() => setPartSelection(null)}
 				/>
 			)}

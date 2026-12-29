@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native'
 import type { SQL } from 'drizzle-orm'
-import { and, desc, eq, inArray, like, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, like, lt, ne, or, sql } from 'drizzle-orm'
 import { type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite'
 import { generateKeyBetween } from 'fractional-indexing'
 import { ResultAsync, errAsync, okAsync } from 'neverthrow'
@@ -636,14 +636,14 @@ export class PlaylistService {
 					return { removedTrackIds: [], missingTrackIds: [] }
 				}
 
-				// 验证播放列表是否存在且为 'local'
+				// 验证播放列表是否存在且非动态歌单
 				const playlist = await Sentry.startSpan(
 					{ name: 'db:query:playlist:exist', op: 'db' },
 					() =>
 						this.db.query.playlists.findFirst({
 							where: and(
 								eq(schema.playlists.id, playlistId),
-								eq(schema.playlists.type, 'local'),
+								ne(schema.playlists.type, 'dynamic'),
 							),
 							columns: { id: true },
 						}),

@@ -62,6 +62,7 @@ interface Settings {
 	immersivePlaybackMode?: ImmersivePlaybackMode
 	enableSyncedVideo?: boolean
 	listPlayOrderMode?: ListPlayOrderMode
+	multiSelectToolbarActions?: MultiSelectActionId[]
 	enableChristmasTheme?: boolean
 	enablePlayerChristmasTheme?: boolean
 	enableChristmasSnow?: boolean
@@ -70,6 +71,16 @@ interface Settings {
 	christmasLightsPlayingMode?: ChristmasLightsPlayingMode
 }
 
+type MultiSelectActionId =
+	| 'selectAll'
+	| 'addToLocal'
+	| 'addToBilibiliFav'
+	| 'download'
+	| 'hide'
+	| 'delete'
+	| 'invertSelect'
+	| 'export'
+	| 'group'
 type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'
 type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
 type ChristmasLightsIdleMode = 'rhythm' | 'steady'
@@ -124,5 +135,6 @@ export type {
 	ChristmasLightsPlayingMode,
 	ImmersivePlaybackMode,
 	ListPlayOrderMode,
+	MultiSelectActionId,
 	Settings,
 }

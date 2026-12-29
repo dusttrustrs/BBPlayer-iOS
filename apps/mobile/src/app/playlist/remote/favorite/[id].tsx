@@ -12,6 +12,8 @@ import useCheckLinkedToPlaylist from '@/features/playlist/remote/hooks/useCheckL
 import { usePlaylistMenu } from '@/features/playlist/remote/hooks/usePlaylistMenu'
 import { useRemotePlaylist } from '@/features/playlist/remote/hooks/useRemotePlaylist'
 import { useTrackSelection } from '@/features/playlist/remote/hooks/useTrackSelection'
+import { batchDownloadTracks } from '@/features/playlist/shared/batchDownloadTracks'
+import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
 import { PlaylistPageSkeleton } from '@/features/playlist/skeletons/PlaylistSkeleton'
 import { useBatchDeleteFavoriteListContents } from '@/hooks/mutations/bilibili/favorite'
 import { useInfiniteFavoriteList } from '@/hooks/queries/bilibili/favorite'
@@ -223,40 +225,54 @@ export default function FavoritePage() {
 					onPress={handleDoubleTap}
 				/>
 				{selectMode ? (
-					<>
-						{(() => {
-							const isAllSelected =
-								tracks.length > 0 && tracks.every((t) => selected.has(t.id))
-							return (
-								<Appbar.Action
-									icon='checkbox-multiple-marked-outline'
-									accessibilityLabel={isAllSelected ? '取消全选' : '全选'}
-									iconColor={isAllSelected ? colors.primary : undefined}
-									onPress={() =>
-										setSelected(
-											isAllSelected
-												? new Set()
-												: new Set(tracks.map((t) => t.id)),
-										)
-									}
-								/>
-							)
-						})()}
-						<Appbar.Action
-							icon='contrast-box'
-							accessibilityLabel='反选'
-							onPress={() =>
-								setSelected(
-									new Set(
-										tracks.filter((t) => !selected.has(t.id)).map((t) => t.id),
+					<MultiSelectToolbar
+						actions={{
+							selectAll: {
+								active:
+									tracks.length > 0 && tracks.every((t) => selected.has(t.id)),
+								accessibilityLabel:
+									tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+										? '取消全选'
+										: '全选',
+								onPress: () => {
+									const isAllSelected =
+										tracks.length > 0 && tracks.every((t) => selected.has(t.id))
+									setSelected(
+										isAllSelected
+											? new Set()
+											: new Set(tracks.map((t) => t.id)),
+									)
+								},
+							},
+							invertSelect: {
+								onPress: () =>
+									setSelected(
+										new Set(
+											tracks
+												.filter((t) => !selected.has(t.id))
+												.map((t) => t.id),
+										),
 									),
-								)
-							}
-						/>
-						{isOwnFavorite && (
-							<Appbar.Action
-								icon='trash-can'
-								onPress={() => {
+							},
+							addToLocal: {
+								onPress: () => {
+									const payloads = []
+									for (const selectedId of selected) {
+										const track = tracks.find((t) => t.id === selectedId)
+										if (track) {
+											payloads.push({
+												track: track as Track,
+												artist: track.artist!,
+											})
+										}
+									}
+									openModal('BatchAddTracksToLocalPlaylist', {
+										payloads,
+									})
+								},
+							},
+							addToBilibiliFav: {
+								onPress: () => {
 									const bvids = Array.from(
 										new Set(
 											tracks
@@ -265,65 +281,67 @@ export default function FavoritePage() {
 												.filter(Boolean),
 										),
 									)
-									if (bvids.length === 0) return
-									alert(
-										'移出收藏夹',
-										`确定从收藏夹移除选中的 ${bvids.length} 首歌曲？`,
-										[
-											{ text: '取消' },
-											{
-												text: '确定',
-												onPress: () => {
-													batchDeleteFavorite({
-														favoriteId: Number(id),
-														bvids,
-													})
-													exitSelectMode()
-												},
-											},
-										],
-										{ cancelable: true },
-									)
-								}}
-							/>
-						)}
-						<Appbar.Action
-							icon='playlist-plus'
-							onPress={() => {
-								const payloads = []
-								for (const selectedId of selected) {
-									const track = tracks.find((t) => t.id === selectedId)
-									if (track) {
-										payloads.push({
-											track: track as Track,
-											artist: track.artist!,
-										})
+									if (bvids.length === 0) {
+										toast.info('请先选择歌曲')
+										return
 									}
-								}
-								openModal('BatchAddTracksToLocalPlaylist', {
-									payloads,
-								})
-							}}
-						/>
-						<Appbar.Action
-							icon='star-plus-outline'
-							onPress={() => {
-								const bvids = Array.from(
-									new Set(
-										tracks
-											.filter((t) => selected.has(t.id))
-											.map((t) => t.bilibiliMetadata.bvid)
-											.filter(Boolean),
-									),
-								)
-								if (bvids.length === 0) {
-									toast.info('请先选择歌曲')
-									return
-								}
-								openModal('AddVideoToBilibiliFavorite', { bvids })
-							}}
-						/>
-					</>
+									openModal('AddVideoToBilibiliFavorite', { bvids })
+								},
+							},
+							download: {
+								onPress: () => {
+									const selectedTracks = tracks.filter((t) =>
+										selected.has(t.id),
+									)
+									if (selectedTracks.length === 0) {
+										toast.info('请先选择歌曲')
+										return
+									}
+									void batchDownloadTracks(selectedTracks, {
+										syncRemoteToLocal: true,
+										scope: 'UI.Playlist.Favorite',
+									}).then((count) => {
+										if (count > 0) exitSelectMode()
+									})
+								},
+							},
+							...(isOwnFavorite
+								? {
+										delete: {
+											onPress: () => {
+												const bvids = Array.from(
+													new Set(
+														tracks
+															.filter((t) => selected.has(t.id))
+															.map((t) => t.bilibiliMetadata.bvid)
+															.filter(Boolean),
+													),
+												)
+												if (bvids.length === 0) return
+												alert(
+													'移出收藏夹',
+													`确定从收藏夹移除选中的 ${bvids.length} 首歌曲？`,
+													[
+														{ text: '取消' },
+														{
+															text: '确定',
+															onPress: () => {
+																batchDeleteFavorite({
+																	favoriteId: Number(id),
+																	bvids,
+																})
+																exitSelectMode()
+															},
+														},
+													],
+													{ cancelable: true },
+												)
+											},
+										},
+									}
+								: {}),
+						}}
+					/>
 				) : null}
 			</Appbar.Header>
 

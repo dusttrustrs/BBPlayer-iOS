@@ -106,7 +106,7 @@ export default function PlaybackSettingsPage() {
 		(state) => state.settings.immersivePlaybackMode ?? 'manual',
 	)
 	const enableSyncedVideo = useAppStore(
-		(state) => state.settings.enableSyncedVideo ?? true,
+		(state) => state.settings.enableSyncedVideo ?? false,
 	)
 	const enableSwipeToOpenComments = useAppStore(
 		(state) => state.settings.enableSwipeToOpenComments ?? true,
@@ -562,12 +562,12 @@ export default function PlaybackSettingsPage() {
 					<View style={styles.segmentedItem}>
 						<View style={styles.segmentedTopRow}>
 							<View style={styles.segmentedTextContainer}>
-								<Text variant='titleSmall'>同步视频播放</Text>
+								<Text variant='titleSmall'>MV模式</Text>
 								<Text
 									variant='bodySmall'
 									style={{ color: colors.onSurfaceVariant }}
 								>
-									双击封面同步播放 B 站视频与弹幕
+									开启后双击封面可同步播放 B 站视频与弹幕
 								</Text>
 							</View>
 							<UniversalSwitch

@@ -187,6 +187,12 @@ export default function SearchResultsPage() {
 		setSelected(isAllSelected ? new Set() : new Set(tracks.map((t) => t.id)))
 	}, [isAllSelected, setSelected, tracks])
 
+	const handleInvertSelect = useCallback(() => {
+		setSelected(
+			new Set(tracks.filter((t) => !selected.has(t.id)).map((t) => t.id)),
+		)
+	}, [selected, setSelected, tracks])
+
 	const handleBatchDownload = useCallback(() => {
 		const selectedTracks = tracks.filter((t) => selected.has(t.id))
 		if (selectedTracks.length === 0) {
@@ -239,6 +245,7 @@ export default function SearchResultsPage() {
 				onSearchStateChange={setSearchOverlayState}
 				onBatchAdd={handleBatchAdd}
 				onSelectAll={handleSelectAll}
+				onInvertSelect={handleInvertSelect}
 				isAllSelected={isAllSelected}
 				onBatchDownload={handleBatchDownload}
 				onBatchAddToFav={handleBatchAddToFav}
