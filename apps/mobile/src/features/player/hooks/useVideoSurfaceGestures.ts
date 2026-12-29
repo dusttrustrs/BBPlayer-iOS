@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Gesture } from 'react-native-gesture-handler'
 import {
 	cancelAnimation,
@@ -40,15 +40,30 @@ export function useVideoSurfaceGestures({
 	const [isZoomed, setIsZoomed] = useState(false)
 	const [pinchPercent, setPinchPercent] = useState<number | null>(null)
 
+	const prevReportedZoomedRef = useRef(false)
+	useEffect(() => {
+		if (prevReportedZoomedRef.current !== isZoomed) {
+			prevReportedZoomedRef.current = isZoomed
+			onZoomActiveChange?.(isZoomed)
+		}
+	}, [isZoomed, onZoomActiveChange])
+
 	const scale = useSharedValue(1)
 	const translateX = useSharedValue(0)
 	const translateY = useSharedValue(0)
-	const startScale = useSharedValue(1)
-	const startTx = useSharedValue(0)
-	const startTy = useSharedValue(0)
-	const startFocalX = useSharedValue(0)
-	const startFocalY = useSharedValue(0)
+
+	const anchorScaleSV = useSharedValue(1)
+	const anchorEventScaleSV = useSharedValue(1)
+	const prevFocalXSV = useSharedValue(0)
+	const prevFocalYSV = useSharedValue(0)
+	const pinchAnchorPointersSV = useSharedValue(0)
+	const pinchAnchorValidSV = useSharedValue(false)
 	const isPinchingSV = useSharedValue(false)
+
+	const panLastTxSV = useSharedValue(0)
+	const panLastTySV = useSharedValue(0)
+	const panActiveSV = useSharedValue(false)
+
 	const lastReportedPercentSV = useSharedValue(-1)
 	const widthSV = useSharedValue(Math.max(1, width))
 	const heightSV = useSharedValue(Math.max(1, height))
@@ -58,13 +73,9 @@ export function useVideoSurfaceGestures({
 		heightSV.set(Math.max(1, height))
 	}, [width, height, widthSV, heightSV])
 
-	const reportZoomActive = useCallback(
-		(zoomed: boolean) => {
-			setIsZoomed((prev) => (prev === zoomed ? prev : zoomed))
-			onZoomActiveChange?.(zoomed)
-		},
-		[onZoomActiveChange],
-	)
+	const reportZoomActive = useCallback((zoomed: boolean) => {
+		setIsZoomed((prev) => (prev === zoomed ? prev : zoomed))
+	}, [])
 
 	const reportPinchPercent = useCallback((percent: number | null) => {
 		setPinchPercent((prev) => (prev === percent ? prev : percent))
@@ -92,9 +103,11 @@ export function useVideoSurfaceGestures({
 				translateX.set(0)
 				translateY.set(0)
 			}
-			startScale.set(1)
-			startTx.set(0)
-			startTy.set(0)
+			anchorScaleSV.set(1)
+			anchorEventScaleSV.set(1)
+			pinchAnchorValidSV.set(false)
+			pinchAnchorPointersSV.set(0)
+			panActiveSV.set(false)
 			lastReportedPercentSV.set(-1)
 			reportPinchPercent(null)
 			reportZoomActive(false)
@@ -103,9 +116,11 @@ export function useVideoSurfaceGestures({
 			scale,
 			translateX,
 			translateY,
-			startScale,
-			startTx,
-			startTy,
+			anchorScaleSV,
+			anchorEventScaleSV,
+			pinchAnchorValidSV,
+			pinchAnchorPointersSV,
+			panActiveSV,
 			lastReportedPercentSV,
 			reportPinchPercent,
 			reportZoomActive,
@@ -126,35 +141,80 @@ export function useVideoSurfaceGestures({
 				cancelAnimation(translateX)
 				cancelAnimation(translateY)
 				isPinchingSV.set(true)
-				startScale.set(scale.value)
-				startTx.set(translateX.value)
-				startTy.set(translateY.value)
-				startFocalX.set(e.focalX - widthSV.value * 0.5)
-				startFocalY.set(e.focalY - heightSV.value * 0.5)
+				panActiveSV.set(false)
+				pinchAnchorValidSV.set(false)
+				if (
+					e.numberOfPointers !== 1 &&
+					Number.isFinite(e.focalX) &&
+					Number.isFinite(e.focalY) &&
+					Number.isFinite(e.scale) &&
+					e.scale > 0
+				) {
+					anchorScaleSV.set(scale.value)
+					anchorEventScaleSV.set(e.scale)
+					prevFocalXSV.set(e.focalX - widthSV.value * 0.5)
+					prevFocalYSV.set(e.focalY - heightSV.value * 0.5)
+					pinchAnchorPointersSV.set(e.numberOfPointers)
+					pinchAnchorValidSV.set(true)
+				}
 				const pct = Math.round((scale.value * 100) / 5) * 5
 				lastReportedPercentSV.set(pct)
 				scheduleOnRN(reportPinchPercent, pct)
 			})
 			.onUpdate((e) => {
 				'worklet'
-				if (!Number.isFinite(e.scale) || e.scale <= 0) return
+				if (
+					!Number.isFinite(e.scale) ||
+					e.scale <= 0 ||
+					!Number.isFinite(e.focalX) ||
+					!Number.isFinite(e.focalY)
+				) {
+					return
+				}
+				// iOS 双指抬起其中一指时 UIPinchGestureRecognizer 仍会发送 numberOfPointers === 1 的尾帧，
+				// 若继续采信 focalX/Y，中点会瞬移到剩余手指导致画面大幅偏移
+				if (
+					e.numberOfPointers === 1 ||
+					(e.numberOfPointers === 0 && pinchAnchorPointersSV.value >= 2)
+				) {
+					pinchAnchorValidSV.set(false)
+					return
+				}
+				if (
+					!pinchAnchorValidSV.value ||
+					e.numberOfPointers !== pinchAnchorPointersSV.value
+				) {
+					anchorScaleSV.set(scale.value)
+					anchorEventScaleSV.set(e.scale)
+					prevFocalXSV.set(e.focalX - widthSV.value * 0.5)
+					prevFocalYSV.set(e.focalY - heightSV.value * 0.5)
+					pinchAnchorPointersSV.set(e.numberOfPointers)
+					pinchAnchorValidSV.set(true)
+					return
+				}
+				const relScale = e.scale / Math.max(0.01, anchorEventScaleSV.value)
 				const nextScale = Math.max(
 					MIN_ZOOM_SCALE,
-					Math.min(MAX_ZOOM_SCALE, startScale.value * e.scale),
+					Math.min(MAX_ZOOM_SCALE, anchorScaleSV.value * relScale),
 				)
+				const curFocalX = e.focalX - widthSV.value * 0.5
+				const curFocalY = e.focalY - heightSV.value * 0.5
 				let nextTx = 0
 				let nextTy = 0
 				if (nextScale > 1) {
-					const ratio = nextScale / Math.max(0.01, startScale.value)
-					const curFocalX = e.focalX - widthSV.value * 0.5
-					const curFocalY = e.focalY - heightSV.value * 0.5
-					const rawTx = curFocalX - (startFocalX.value - startTx.value) * ratio
-					const rawTy = curFocalY - (startFocalY.value - startTy.value) * ratio
+					const prevEffectiveScale = Math.max(1, scale.value)
+					const effectiveRatio = nextScale / prevEffectiveScale
+					const rawTx =
+						curFocalX - (prevFocalXSV.value - translateX.value) * effectiveRatio
+					const rawTy =
+						curFocalY - (prevFocalYSV.value - translateY.value) * effectiveRatio
 					const maxPanX = (nextScale - 1) * widthSV.value * 0.5
 					const maxPanY = (nextScale - 1) * heightSV.value * 0.5
 					nextTx = Math.max(-maxPanX, Math.min(maxPanX, rawTx))
 					nextTy = Math.max(-maxPanY, Math.min(maxPanY, rawTy))
 				}
+				prevFocalXSV.set(curFocalX)
+				prevFocalYSV.set(curFocalY)
 				scale.set(nextScale)
 				translateX.set(nextTx)
 				translateY.set(nextTy)
@@ -167,6 +227,7 @@ export function useVideoSurfaceGestures({
 			.onEnd(() => {
 				'worklet'
 				isPinchingSV.set(false)
+				pinchAnchorValidSV.set(false)
 				lastReportedPercentSV.set(-1)
 				scheduleOnRN(reportPinchPercent, null)
 				if (Math.abs(scale.value - 1) < SNAP_TO_ONE_THRESHOLD) {
@@ -177,9 +238,8 @@ export function useVideoSurfaceGestures({
 					scale.set(withTiming(1, timingConfig))
 					translateX.set(withTiming(0, timingConfig))
 					translateY.set(withTiming(0, timingConfig))
-					startScale.set(1)
-					startTx.set(0)
-					startTy.set(0)
+					anchorScaleSV.set(1)
+					anchorEventScaleSV.set(1)
 					scheduleOnRN(reportZoomActive, false)
 				} else {
 					const clampedScale = Math.max(
@@ -197,15 +257,15 @@ export function useVideoSurfaceGestures({
 					scale.set(clampedScale)
 					translateX.set(clampedX)
 					translateY.set(clampedY)
-					startScale.set(clampedScale)
-					startTx.set(clampedX)
-					startTy.set(clampedY)
-					scheduleOnRN(reportZoomActive, true)
+					anchorScaleSV.set(clampedScale)
+					anchorEventScaleSV.set(1)
+					scheduleOnRN(reportZoomActive, clampedScale !== 1)
 				}
 			})
 			.onFinalize(() => {
 				'worklet'
 				isPinchingSV.set(false)
+				pinchAnchorValidSV.set(false)
 				lastReportedPercentSV.set(-1)
 				scheduleOnRN(reportPinchPercent, null)
 			})
@@ -216,28 +276,50 @@ export function useVideoSurfaceGestures({
 			.maxPointers(1)
 			.activeOffsetX([-8, 8])
 			.activeOffsetY([-8, 8])
-			.onStart(() => {
+			.onStart((e) => {
 				'worklet'
-				if (isPinchingSV.value) return
+				if (
+					isPinchingSV.value ||
+					e.numberOfPointers !== 1 ||
+					scale.value <= 1.02
+				) {
+					panActiveSV.set(false)
+					return
+				}
 				cancelAnimation(translateX)
 				cancelAnimation(translateY)
-				startTx.set(translateX.value)
-				startTy.set(translateY.value)
+				panLastTxSV.set(e.translationX)
+				panLastTySV.set(e.translationY)
+				panActiveSV.set(true)
 			})
 			.onUpdate((e) => {
 				'worklet'
-				if (isPinchingSV.value || scale.value <= 1.02) return
+				if (
+					!panActiveSV.value ||
+					isPinchingSV.value ||
+					e.numberOfPointers !== 1 ||
+					scale.value <= 1.02
+				) {
+					return
+				}
+				const dx = e.translationX - panLastTxSV.value
+				const dy = e.translationY - panLastTySV.value
+				panLastTxSV.set(e.translationX)
+				panLastTySV.set(e.translationY)
 				const maxPanX = (scale.value - 1) * widthSV.value * 0.5
 				const maxPanY = (scale.value - 1) * heightSV.value * 0.5
-				const nextX = startTx.value + e.translationX
-				const nextY = startTy.value + e.translationY
+				const nextX = translateX.value + dx
+				const nextY = translateY.value + dy
 				translateX.set(Math.max(-maxPanX, Math.min(maxPanX, nextX)))
 				translateY.set(Math.max(-maxPanY, Math.min(maxPanY, nextY)))
 			})
 			.onEnd(() => {
 				'worklet'
-				startTx.set(translateX.value)
-				startTy.set(translateY.value)
+				panActiveSV.set(false)
+			})
+			.onFinalize(() => {
+				'worklet'
+				panActiveSV.set(false)
 			})
 
 		const doubleTapGesture = Gesture.Tap()
@@ -286,12 +368,16 @@ export function useVideoSurfaceGestures({
 		scale,
 		translateX,
 		translateY,
-		startScale,
-		startTx,
-		startTy,
-		startFocalX,
-		startFocalY,
+		anchorScaleSV,
+		anchorEventScaleSV,
+		prevFocalXSV,
+		prevFocalYSV,
+		pinchAnchorPointersSV,
+		pinchAnchorValidSV,
 		isPinchingSV,
+		panLastTxSV,
+		panLastTySV,
+		panActiveSV,
 		lastReportedPercentSV,
 		widthSV,
 		heightSV,
