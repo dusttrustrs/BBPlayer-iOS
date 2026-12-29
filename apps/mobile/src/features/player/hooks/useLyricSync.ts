@@ -1,4 +1,3 @@
-import { Orpheus } from '@bbplayer/orpheus'
 import type { LyricLine } from '@bbplayer/splash'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
@@ -7,6 +6,9 @@ import {
 	useSharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
+
+import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
+import { seekWithinTrack } from '@/lib/player/seek'
 
 /**
  * 基于 UI 线程高精度平滑进度（120fps）实时同步歌词行索引，彻底消除 JS 定时轮询带来的高亮延迟。
@@ -20,6 +22,7 @@ export default function useLyricSync(
 ) {
 	const currentLyricIndex = useSharedValue(-1)
 	const isUserScrolling = useSharedValue(false)
+	const trackId = useCurrentTrackId()
 	const manualScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
 	)
@@ -56,10 +59,13 @@ export default function useLyricSync(
 
 	const handleJumpToLyric = useCallback(
 		async (index: number) => {
-			if (lyrics.length === 0 || !lyrics[index]) return
+			if (lyrics.length === 0 || !trackId || !lyrics[index]) return
 			const requestId = ++latestJumpRequestRef.current
 			const targetSec = Math.max(0, lyrics[index].startTime / 1000 - offset)
-			await Orpheus.seekTo(targetSec)
+			// 走 seekWithinTrack：它会广播带 seeked 标记的进度，避免时钟把这次回退当成采样滞后
+			const target = await seekWithinTrack(trackId, targetSec)
+			// 等待期间切了歌，跳转没有发生，歌词界面也不能假装跳过去
+			if (target === null) return
 			if (latestJumpRequestRef.current !== requestId) return
 			if (manualScrollTimeoutRef.current) {
 				clearTimeout(manualScrollTimeoutRef.current)
@@ -77,6 +83,7 @@ export default function useLyricSync(
 			scrollToIndex,
 			currentLyricIndex,
 			isUserScrolling,
+			trackId,
 		],
 	)
 

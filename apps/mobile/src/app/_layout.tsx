@@ -32,6 +32,7 @@ import AppProviders from '@/components/providers'
 import { useFeatureTracking } from '@/hooks/analytics/useFeatureTracking'
 import useCheckUpdate from '@/hooks/app/useCheckUpdate'
 import { useFastMigrations } from '@/hooks/app/useFastMigrations'
+import usePendingUpdatePrompt from '@/hooks/app/usePendingUpdatePrompt'
 import {
 	nowPlayingBarStore$,
 	shouldHideNowPlayingBar,
@@ -200,7 +201,12 @@ function Toaster() {
 				: undefined,
 		[customFontFamily],
 	)
-	return <SonnerToaster toastOptions={toastOptions} />
+	return (
+		<SonnerToaster
+			closeButton
+			toastOptions={toastOptions}
+		/>
+	)
 }
 
 function RootLayout() {
@@ -223,6 +229,7 @@ function RootLayout() {
 	const { success: migrationsSuccess, error: migrationsError } =
 		useFastMigrations(drizzleDb, migrations)
 	useCheckUpdate()
+	usePendingUpdatePrompt()
 	useFeatureTracking()
 
 	useEffect(() => {
