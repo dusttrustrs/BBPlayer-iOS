@@ -220,7 +220,8 @@ const renderItemDefault = ({
 				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
 			}
 			highlightedOverride={highlightedOverride}
-			onBatchSelectStart={(absY, opts) => onBatchSelectStart(index, absY, opts)}
+			batchRowIndex={index}
+			onBatchSelectStart={onBatchSelectStart}
 			onBatchSelectUpdate={onBatchSelectUpdate}
 			onBatchSelectEnd={onBatchSelectEnd}
 		/>
@@ -546,14 +547,27 @@ export function TrackList({
 				return <MultiPageLoadingRow />
 			}
 			if (row.kind === 'multipage-part') {
+				const canSelectPart = !selection.active
 				return (
-					<MultiPageSubRow
-						partNumber={row.partNumber}
-						track={row.part}
-						isLastPart={row.isLastPart}
-						onPress={() => onPlayPart(row.parentTrack, row.part, row.allParts)}
-						menuItems={trackMenuItems(row.part)}
-					/>
+					<SwipeableTrackRow
+						resetKey={row.key}
+						enabled={canSelectPart}
+						canSelect={canSelectPart}
+						canDelete={false}
+						onSwipeSelect={() => {
+							selection.enter(row.parentTrack.id)
+						}}
+					>
+						<MultiPageSubRow
+							partNumber={row.partNumber}
+							track={row.part}
+							isLastPart={row.isLastPart}
+							onPress={() =>
+								onPlayPart(row.parentTrack, row.part, row.allParts)
+							}
+							menuItems={trackMenuItems(row.part)}
+						/>
+					</SwipeableTrackRow>
 				)
 			}
 			const itemNode = renderTrackItem({

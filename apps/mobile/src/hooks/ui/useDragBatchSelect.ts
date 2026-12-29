@@ -124,22 +124,8 @@ export function useDragBatchSelect<T extends string | number = number>({
 
 	const updateTargetForAbsY = useCallback(
 		(absY: number) => {
-			if (!activeRef.current) return
+			if (!activeRef.current || !paintModeRef.current) return
 			const target = computeTargetIndex(absY)
-			if (paintModeRef.current === null) {
-				if (target === anchorIndexRef.current) return
-				const targetId = itemIdsRef.current[target]
-				paintModeRef.current =
-					targetId !== null &&
-					targetId !== undefined &&
-					baseSelectedRef.current.has(targetId)
-						? 'deselect'
-						: 'select'
-				lastTargetIndexRef.current = target
-				void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-				applyRange(anchorIndexRef.current, target)
-				return
-			}
 			if (target === lastTargetIndexRef.current) return
 			lastTargetIndexRef.current = target
 			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
@@ -209,14 +195,8 @@ export function useDragBatchSelect<T extends string | number = number>({
 
 			const snapshot = new Set(selectedRef.current)
 			baseSelectedRef.current = snapshot
-			let initialMode: BatchSelectPaintMode | null
-			if (options?.mode) {
-				initialMode = options.mode
-			} else if (!snapshot.has(anchorId)) {
-				initialMode = 'select'
-			} else {
-				initialMode = null
-			}
+			const initialMode: BatchSelectPaintMode =
+				options?.mode ?? (snapshot.has(anchorId) ? 'deselect' : 'select')
 			paintModeRef.current = initialMode
 			activeRef.current = true
 			anchorIndexRef.current = rowIndex
@@ -236,10 +216,8 @@ export function useDragBatchSelect<T extends string | number = number>({
 			}
 
 			setIsBatchSelecting(true)
-			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-			if (initialMode !== null) {
-				applyRange(rowIndex, rowIndex)
-			}
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+			applyRange(rowIndex, rowIndex)
 			ensureAutoScroll()
 		},
 		[applyRange, ensureAutoScroll],

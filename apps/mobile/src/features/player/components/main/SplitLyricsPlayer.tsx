@@ -312,53 +312,140 @@ export function SplitLyricsPlayer({
 		}
 	})
 
-	const phoneLandscapeTopRowImmersiveStyle = useAnimatedStyle(() => {
+	const phoneLandscapePadLeft = Math.max(insets.left, 16)
+	const phoneLandscapePadRight = Math.max(insets.right, 16)
+	const phoneLandscapePadBottom = padBottomPhoneLandscape
+	const phoneLandscapeColumnGap = 18
+	const phoneLandscapeUsableWidth = Math.max(
+		400,
+		width -
+			phoneLandscapePadLeft -
+			phoneLandscapePadRight -
+			phoneLandscapeColumnGap,
+	)
+	const phoneLandscapeLeftColumnWidth = Math.min(
+		Math.max(phoneLandscapeUsableWidth * 0.45, 286),
+		368,
+	)
+	const phoneLandscapeAvailHeight = Math.max(
+		260,
+		height - headerTopInset - phoneLandscapePadBottom - 8,
+	)
+	const showPhoneLandscapeHalo =
+		enableSpectrumVisualizer || isPlayerChristmasTheme
+	const phoneLandscapeBaseCoverSize = Math.floor(
+		Math.min(Math.max(phoneLandscapeAvailHeight * 0.34, 86), 116),
+	)
+	const phoneLandscapeCoverSize = showPhoneLandscapeHalo
+		? Math.max(74, phoneLandscapeBaseCoverSize - 18)
+		: phoneLandscapeBaseCoverSize
+	const phoneLandscapeCoverSlotSize = showPhoneLandscapeHalo
+		? phoneLandscapeCoverSize + 28
+		: phoneLandscapeCoverSize
+	const phoneLandscapeVideoHeight = Math.max(
+		116,
+		Math.min(
+			phoneLandscapeLeftColumnWidth / videoAspectRatio,
+			phoneLandscapeAvailHeight - (phoneLandscapeAvailHeight < 310 ? 118 : 154),
+		),
+	)
+	const phoneLandscapeImmersiveCoverScale = Math.min(
+		1.48,
+		Math.max(1.18, (height * 0.41) / Math.max(phoneLandscapeCoverSlotSize, 1)),
+	)
+	const phoneLandscapeImmersiveCoverTargetY =
+		height * 0.43 - insets.bottom * 0.15
+	const phoneLandscapeImmersiveMetaTop = Math.max(
+		headerTopInset + 12,
+		phoneLandscapeImmersiveCoverTargetY +
+			(phoneLandscapeCoverSlotSize * phoneLandscapeImmersiveCoverScale) / 2 +
+			(showPhoneLandscapeHalo ? 12 : 16),
+	)
+	const phoneLandscapeVideoTargetCenterY =
+		(height - insets.bottom * 0.4) / 2 - 22
+	const phoneLandscapeVideoImmersiveMetaTop = Math.max(
+		headerTopInset + 12,
+		phoneLandscapeVideoTargetCenterY +
+			(phoneLandscapeVideoHeight * 1.05) / 2 +
+			16,
+	)
+
+	const phoneLandscapeCoverImmersiveStyle = useAnimatedStyle(() => {
 		const p = immersiveProgress ? immersiveProgress.value : 0
-		const deltaY =
-			height / 2 - (headerTopInset + 4 + phoneLandscapeTopHeightSV.value / 2)
+		const startCenterX = phoneLandscapeCoverSlotSize / 2
+		const startCenterY =
+			headerTopInset + 4 + phoneLandscapeTopHeightSV.value / 2
+		const deltaX = phoneLandscapeLeftColumnWidth / 2 - startCenterX
+		const deltaY = phoneLandscapeImmersiveCoverTargetY - startCenterY
+		return {
+			transform: [
+				{
+					translateX: interpolate(p, [0, 1], [0, deltaX], Extrapolation.CLAMP),
+				},
+				{
+					translateY: interpolate(p, [0, 1], [0, deltaY], Extrapolation.CLAMP),
+				},
+				{
+					scale: interpolate(
+						p,
+						[0, 1],
+						[1, phoneLandscapeImmersiveCoverScale],
+						Extrapolation.CLAMP,
+					),
+				},
+			],
+		}
+	}, [
+		headerTopInset,
+		phoneLandscapeCoverSlotSize,
+		phoneLandscapeImmersiveCoverScale,
+		phoneLandscapeImmersiveCoverTargetY,
+		phoneLandscapeLeftColumnWidth,
+	])
+
+	const phoneLandscapeSideMetaFadeStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0, 0.42], [1, 0], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateX: interpolate(p, [0, 0.42], [0, 12], Extrapolation.CLAMP),
+				},
+			],
+		}
+	})
+
+	const phoneLandscapeCenteredMetaStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		return {
+			opacity: interpolate(p, [0.38, 1], [0, 1], Extrapolation.CLAMP),
+			transform: [
+				{
+					translateY: interpolate(p, [0.38, 1], [12, 0], Extrapolation.CLAMP),
+				},
+			],
+		}
+	})
+
+	const phoneLandscapeVideoImmersiveStyle = useAnimatedStyle(() => {
+		const p = immersiveProgress ? immersiveProgress.value : 0
+		const startCenterY = headerTopInset + 4 + phoneLandscapeVideoHeight / 2
+		const deltaY = phoneLandscapeVideoTargetCenterY - startCenterY
 		return {
 			transform: [
 				{
 					translateY: interpolate(p, [0, 1], [0, deltaY], Extrapolation.CLAMP),
 				},
-			],
-		}
-	}, [height, headerTopInset])
-
-	const phoneLandscapeCoverScaleStyle = useAnimatedStyle(() => {
-		const p = immersiveProgress ? immersiveProgress.value : 0
-		return {
-			transform: [
-				{ scale: interpolate(p, [0, 1], [1, 1.16], Extrapolation.CLAMP) },
-			],
-		}
-	})
-
-	const phoneLandscapeActionFadeStyle = useAnimatedStyle(() => {
-		const p = immersiveProgress ? immersiveProgress.value : 0
-		return {
-			opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
-			transform: [
-				{ scale: interpolate(p, [0, 0.55], [1, 0.85], Extrapolation.CLAMP) },
-			],
-		}
-	})
-
-	const phoneLandscapeTextShiftStyle = useAnimatedStyle(() => {
-		const p = immersiveProgress ? immersiveProgress.value : 0
-		return {
-			transform: [
 				{
-					translateY: isBilibiliVideo
-						? interpolate(p, [0, 1], [0, 23], Extrapolation.CLAMP)
-						: 0,
-				},
-				{
-					translateX: interpolate(p, [0, 1], [0, 8], Extrapolation.CLAMP),
+					scale: interpolate(p, [0, 1], [1, 1.05], Extrapolation.CLAMP),
 				},
 			],
 		}
-	}, [isBilibiliVideo])
+	}, [
+		headerTopInset,
+		phoneLandscapeVideoHeight,
+		phoneLandscapeVideoTargetCenterY,
+	])
 
 	const ipadCoverImmersiveStyle = useAnimatedStyle(() => {
 		const p = immersiveProgress ? immersiveProgress.value : 0
@@ -1038,22 +1125,17 @@ export function SplitLyricsPlayer({
 
 	// iPhone 横屏分栏布局：专为 375~440pt 矮屏定制的左控右词双栏，无需滚动、组件比例均衡
 	if (isPhoneLandscape) {
-		const padLeft = Math.max(insets.left, 16)
-		const padRight = Math.max(insets.right, 16)
-		const padBottom = padBottomPhoneLandscape
-		const columnGap = 18
-		const usableWidth = Math.max(400, width - padLeft - padRight - columnGap)
-		const leftColumnWidth = Math.min(Math.max(usableWidth * 0.45, 286), 368)
-		const availHeight = Math.max(260, height - headerTopInset - padBottom - 8)
-		const showPhoneLandscapeHalo =
-			enableSpectrumVisualizer || isPlayerChristmasTheme
-		const baseCoverSize = Math.floor(
-			Math.min(Math.max(availHeight * 0.34, 86), 116),
-		)
-		const coverSize = showPhoneLandscapeHalo
-			? Math.max(74, baseCoverSize - 18)
-			: baseCoverSize
-		const coverSlotSize = showPhoneLandscapeHalo ? coverSize + 28 : coverSize
+		const padLeft = phoneLandscapePadLeft
+		const padRight = phoneLandscapePadRight
+		const padBottom = phoneLandscapePadBottom
+		const columnGap = phoneLandscapeColumnGap
+		const leftColumnWidth = phoneLandscapeLeftColumnWidth
+		const availHeight = phoneLandscapeAvailHeight
+		const coverSize = phoneLandscapeCoverSize
+		const coverSlotSize = phoneLandscapeCoverSlotSize
+		const immersiveMetaTop = isVideoMode
+			? phoneLandscapeVideoImmersiveMetaTop
+			: phoneLandscapeImmersiveMetaTop
 
 		return (
 			<Show if={playbackContextStore$.ready}>
@@ -1080,36 +1162,29 @@ export function SplitLyricsPlayer({
 						]}
 					>
 						{isVideoMode ? (
-							<PlayerSyncedVideoCard
-								width={leftColumnWidth}
-								height={Math.max(
-									116,
-									Math.min(
-										leftColumnWidth / videoAspectRatio,
-										availHeight - (availHeight < 310 ? 118 : 154),
-									),
-								)}
-								borderRadius={14}
-								active={isFocused && !suspendVisuals}
-								paused={isVideoPaused || suspendVisuals || !isFocused}
-								onRequestClose={() =>
-									usePlayerVideoStore.getState().closeVideo()
-								}
-								onRequestFullscreen={() =>
-									usePlayerVideoStore.getState().setFullscreen(true)
-								}
-								compact
-							/>
+							<Animated.View style={phoneLandscapeVideoImmersiveStyle}>
+								<PlayerSyncedVideoCard
+									width={leftColumnWidth}
+									height={phoneLandscapeVideoHeight}
+									borderRadius={14}
+									active={isFocused && !suspendVisuals}
+									paused={isVideoPaused || suspendVisuals || !isFocused}
+									onRequestClose={() =>
+										usePlayerVideoStore.getState().closeVideo()
+									}
+									onRequestFullscreen={() =>
+										usePlayerVideoStore.getState().setFullscreen(true)
+									}
+									compact
+								/>
+							</Animated.View>
 						) : (
-							<Animated.View
+							<View
 								onLayout={(e) => {
 									const h = e.nativeEvent.layout.height
 									if (h > 0) phoneLandscapeTopHeightSV.set(h)
 								}}
-								style={[
-									styles.phoneLandscapeTopRow,
-									phoneLandscapeTopRowImmersiveStyle,
-								]}
+								style={styles.phoneLandscapeTopRow}
 							>
 								<Animated.View
 									style={[
@@ -1118,8 +1193,9 @@ export function SplitLyricsPlayer({
 											height: coverSlotSize,
 											alignItems: 'center',
 											justifyContent: 'center',
+											zIndex: 2,
 										},
-										phoneLandscapeCoverScaleStyle,
+										phoneLandscapeCoverImmersiveStyle,
 									]}
 								>
 									<TrackInfo
@@ -1138,13 +1214,14 @@ export function SplitLyricsPlayer({
 										suspendVisuals={suspendVisuals}
 									/>
 								</Animated.View>
-								<View style={styles.phoneLandscapeMetaCol}>
-									<Animated.View
-										style={[
-											styles.phoneLandscapeTextCol,
-											phoneLandscapeTextShiftStyle,
-										]}
-									>
+								<Animated.View
+									pointerEvents={immersiveMode ? 'none' : 'auto'}
+									style={[
+										styles.phoneLandscapeMetaCol,
+										phoneLandscapeSideMetaFadeStyle,
+									]}
+								>
+									<View style={styles.phoneLandscapeTextCol}>
 										<TouchableRipple
 											onPress={() => setIsTitleExpanded((prev) => !prev)}
 										>
@@ -1180,18 +1257,60 @@ export function SplitLyricsPlayer({
 												</Text>
 											</TouchableRipple>
 										)}
-									</Animated.View>
-									{isBilibiliVideo && (
-										<Animated.View
-											pointerEvents={immersiveMode ? 'none' : 'auto'}
-											style={phoneLandscapeActionFadeStyle}
-										>
-											{renderActionButtons(38, 20)}
-										</Animated.View>
-									)}
-								</View>
-							</Animated.View>
+									</View>
+									{isBilibiliVideo && renderActionButtons(38, 20)}
+								</Animated.View>
+							</View>
 						)}
+
+						<Animated.View
+							pointerEvents={immersiveMode ? 'auto' : 'none'}
+							style={[
+								styles.phoneLandscapeCenteredMetaOverlay,
+								{ top: immersiveMetaTop },
+								phoneLandscapeCenteredMetaStyle,
+							]}
+						>
+							<TouchableRipple
+								onPress={() => setIsTitleExpanded((prev) => !prev)}
+							>
+								<Text
+									variant={isVideoMode ? 'titleMedium' : 'titleLarge'}
+									style={[
+										styles.trackTitle,
+										styles.centeredMetaText,
+										isVideoMode && styles.phoneLandscapeVideoCaptionTitle,
+									]}
+									numberOfLines={isVideoMode ? 1 : 2}
+									ellipsizeMode='tail'
+								>
+									{currentTrack.title}
+								</Text>
+							</TouchableRipple>
+							{currentTrack.artist?.name && (
+								<TouchableRipple
+									onPress={() =>
+										currentTrack.artist?.remoteId
+											? router.navigate({
+													pathname: '/playlist/remote/uploader/[mid]',
+													params: { mid: currentTrack.artist.remoteId },
+												})
+											: void 0
+									}
+								>
+									<Text
+										variant={isVideoMode ? 'bodySmall' : 'bodyMedium'}
+										style={[
+											{ color: colors.onSurfaceVariant },
+											styles.centeredMetaText,
+										]}
+										numberOfLines={1}
+									>
+										{currentTrack.artist.name}
+									</Text>
+								</TouchableRipple>
+							)}
+						</Animated.View>
 
 						<Animated.View
 							pointerEvents={immersiveMode ? 'none' : 'auto'}
@@ -1687,5 +1806,17 @@ const styles = StyleSheet.create({
 	phoneLandscapeControls: {
 		width: '100%',
 		gap: 6,
+	},
+	phoneLandscapeCenteredMetaOverlay: {
+		position: 'absolute',
+		left: 0,
+		right: 0,
+		alignItems: 'center',
+		gap: 4,
+		paddingHorizontal: 6,
+	},
+	phoneLandscapeVideoCaptionTitle: {
+		fontSize: 16,
+		lineHeight: 21,
 	},
 })

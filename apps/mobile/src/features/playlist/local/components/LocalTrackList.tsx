@@ -214,39 +214,6 @@ const renderItem = ({
 		return <MultiPageLoadingRow />
 	}
 
-	if (row.kind === 'multipage-part') {
-		const partDownloadState = downloadStatus?.[row.track.uniqueKey]
-		const isUnplayableOffline =
-			isOffline &&
-			playableOfflineKeys &&
-			!playableOfflineKeys.has(row.track.uniqueKey)
-		const isPartBlocked = blockedTrackKeys?.has(row.track.uniqueKey) ?? false
-		return (
-			<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
-				<MultiPageSubRow
-					partNumber={row.partNumber}
-					track={row.track}
-					isLastPart={row.isLastPart}
-					downloadState={partDownloadState}
-					isBlocked={isPartBlocked}
-					onPress={() => {
-						if (onPlayMultiPageGroup) {
-							onPlayMultiPageGroup(
-								row.parentBvid,
-								row.parentTrack,
-								row.allParts,
-								row.track.uniqueKey,
-							)
-						} else {
-							handleTrackPress(row.track)
-						}
-					}}
-					menuItems={trackMenuItems(row.track, partDownloadState)}
-				/>
-			</View>
-		)
-	}
-
 	const canSwipeSelect = !selection.active && !isReadOnly
 	const canSwipeDelete =
 		!selection.active &&
@@ -254,6 +221,64 @@ const renderItem = ({
 		playlist.type === 'local' &&
 		(typeof onDeleteTrack === 'function' ||
 			typeof onDeleteTracks === 'function')
+
+	if (row.kind === 'multipage-part') {
+		const partDownloadState = downloadStatus?.[row.track.uniqueKey]
+		const isUnplayableOffline =
+			isOffline &&
+			playableOfflineKeys &&
+			!playableOfflineKeys.has(row.track.uniqueKey)
+		const isPartBlocked = blockedTrackKeys?.has(row.track.uniqueKey) ?? false
+		const canDeletePart = row.isLocalPart && canSwipeDelete
+		return (
+			<SwipeableTrackRow
+				resetKey={row.key}
+				enabled={canSwipeSelect || canDeletePart}
+				canSelect={canSwipeSelect}
+				canDelete={canDeletePart}
+				onSwipeSelect={() => {
+					selection.enter(row.isLocalPart ? row.track.id : row.parentTrack.id)
+				}}
+				onSwipeDelete={() => {
+					alert(
+						'移除歌曲',
+						`确定从播放列表移除「${row.track.title}」吗？`,
+						[
+							{ text: '取消' },
+							{
+								text: '确定',
+								onPress: () => onDeleteTrack?.(row.track.id),
+							},
+						],
+						{ cancelable: true },
+					)
+				}}
+			>
+				<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
+					<MultiPageSubRow
+						partNumber={row.partNumber}
+						track={row.track}
+						isLastPart={row.isLastPart}
+						downloadState={partDownloadState}
+						isBlocked={isPartBlocked}
+						onPress={() => {
+							if (onPlayMultiPageGroup) {
+								onPlayMultiPageGroup(
+									row.parentBvid,
+									row.parentTrack,
+									row.allParts,
+									row.track.uniqueKey,
+								)
+							} else {
+								handleTrackPress(row.track)
+							}
+						}}
+						menuItems={trackMenuItems(row.track, partDownloadState)}
+					/>
+				</View>
+			</SwipeableTrackRow>
+		)
+	}
 
 	if (row.kind === 'multipage-group') {
 		const firstPart = row.parts[0]
@@ -319,9 +344,8 @@ const renderItem = ({
 					}
 					highlightedOverride={isHighlighted}
 					isBlocked={isGroupBlocked}
-					onBatchSelectStart={(absY, opts) =>
-						onBatchSelectStart(rowIndex, absY, opts)
-					}
+					batchRowIndex={rowIndex}
+					onBatchSelectStart={onBatchSelectStart}
 					onBatchSelectUpdate={onBatchSelectUpdate}
 					onBatchSelectEnd={onBatchSelectEnd}
 				/>
@@ -436,9 +460,8 @@ const renderItem = ({
 				}
 				highlightedOverride={isHighlighted}
 				isBlocked={isItemBlocked}
-				onBatchSelectStart={(absY, opts) =>
-					onBatchSelectStart(rowIndex, absY, opts)
-				}
+				batchRowIndex={rowIndex}
+				onBatchSelectStart={onBatchSelectStart}
 				onBatchSelectUpdate={onBatchSelectUpdate}
 				onBatchSelectEnd={onBatchSelectEnd}
 			/>

@@ -266,9 +266,8 @@ export default function MultipagePage() {
 						void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
 						selection.enter(item.id)
 					}}
-					onBatchSelectStart={(absY, opts) =>
-						onBatchSelectStart(index, absY, opts)
-					}
+					batchRowIndex={index}
+					onBatchSelectStart={onBatchSelectStart}
 					onBatchSelectUpdate={onBatchSelectUpdate}
 					onBatchSelectEnd={onBatchSelectEnd}
 				/>

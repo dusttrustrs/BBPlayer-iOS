@@ -263,7 +263,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
         }
 
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 8.0
+        item.preferredForwardBufferDuration = 2.0
         currentItem = item
 
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
@@ -376,7 +376,8 @@ public final class OrpheusSyncedVideoView: ExpoView {
     private func maybeEmitReady() {
         guard !hasEmittedReady, let item = currentItem else { return }
         guard item.status == .readyToPlay else { return }
-        guard playerLayer.isReadyForDisplay || item.presentationSize != .zero else { return }
+        // 优先等待首帧真正合成到 playerLayer，避免黑闪；同时保留 presentationSize 报告画幅比例
+        guard playerLayer.isReadyForDisplay else { return }
 
         hasEmittedReady = true
         let width = item.presentationSize.width.isFinite ? Double(item.presentationSize.width) : 0
@@ -474,7 +475,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
         if !audioPlaying {
             player.pause()
             if abs(drift) > 0.25 && !isSeeking {
-                performSeek(item: item, target: clampedTarget, tolerance: 0.15, resumeRate: nil)
+                performSeek(item: item, target: clampedTarget, tolerance: hasCompletedInitialSync ? 0.15 : 0.5, resumeRate: nil)
             }
             return
         }
@@ -496,7 +497,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
             if unbufferedCorrection {
                 lastUnbufferedSeekAt = now
             }
-            performSeek(item: item, target: clampedTarget, tolerance: 0.15, resumeRate: audioRate)
+            // 首次对齐放宽容差以优先命中关键帧，加速出画；随后由速率微调平滑收敛到音频时钟
+            let seekTolerance = hasCompletedInitialSync ? 0.15 : 0.5
+            performSeek(item: item, target: clampedTarget, tolerance: seekTolerance, resumeRate: audioRate)
             return
         }
 
@@ -515,7 +518,9 @@ public final class OrpheusSyncedVideoView: ExpoView {
             adjustedRate = max(0.25, audioRate * 0.94)
         }
 
-        if player.timeControlStatus == .paused || abs(player.rate - adjustedRate) > 0.01 {
+        if player.timeControlStatus == .paused {
+            player.playImmediately(atRate: adjustedRate)
+        } else if abs(player.rate - adjustedRate) > 0.01 {
             player.rate = adjustedRate
         }
     }
@@ -532,7 +537,7 @@ public final class OrpheusSyncedVideoView: ExpoView {
                 self.isSeeking = false
                 self.hasCompletedInitialSync = true
                 if let rate = resumeRate, self.isActive, !self.isPaused, self.isInWindow, OrpheusPlayerManager.shared.isPlaying() {
-                    self.player.rate = rate
+                    self.player.playImmediately(atRate: rate)
                 }
                 self.maybeEmitReady()
             }

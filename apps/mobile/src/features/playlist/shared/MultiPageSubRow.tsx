@@ -3,6 +3,7 @@ import type { Icon as ExpoIcon } from '@expo/ui'
 import Color from 'color'
 import { memo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
+import { Touchable } from 'react-native-gesture-handler'
 import { Icon, Text, useTheme } from 'react-native-paper'
 import Animated, { FadeInDown } from 'react-native-reanimated'
 
@@ -191,13 +192,16 @@ export const MultiPageSubRow = memo(function MultiPageSubRow({
 					</Pressable>
 				) : menuItems && menuItems.length > 0 ? (
 					<MenuView {...menuActions}>
-						<View style={styles.menuButton}>
+						<Touchable
+							androidRipple={{}}
+							style={styles.menuButton}
+						>
 							<Icon
 								source='dots-vertical'
 								size={18}
 								color={colors.primary}
 							/>
-						</View>
+						</Touchable>
 					</MenuView>
 				) : null}
 			</View>

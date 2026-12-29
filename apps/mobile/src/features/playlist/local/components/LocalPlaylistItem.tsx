@@ -1,6 +1,6 @@
 import { DownloadState } from '@bbplayer/orpheus'
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo, useCallback, useEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import {
 	Easing as RNEasing,
 	StyleSheet,
@@ -48,6 +48,7 @@ export interface TrackMenuItem {
 
 interface TrackListItemProps {
 	index: number
+	batchRowIndex?: number
 	onTrackPress: () => void
 	menuItems?: TrackMenuItem[]
 	onMenuPress?: () => void
@@ -80,6 +81,7 @@ interface TrackListItemProps {
 	highlightedOverride?: boolean
 	isBlocked?: boolean
 	onBatchSelectStart?: (
+		rowIndex: number,
 		absoluteY: number,
 		options?: { mode?: 'select' | 'deselect' },
 	) => void
@@ -94,6 +96,7 @@ const DOUBLE_TAP_WINDOW_MS = 240
  */
 export const TrackListItem = memo(function TrackListItem({
 	index,
+	batchRowIndex,
 	onTrackPress,
 	menuItems,
 	onMenuPress,
@@ -184,65 +187,95 @@ export const TrackListItem = memo(function TrackListItem({
 		onDoubleTapExpand()
 	}, [onDoubleTapExpand])
 
-	const didDragRef = useRef(false)
-	const dragPan = usePanGesture({
-		activateAfterLongPress: 200,
-		runOnJS: true,
-		onActivate: (e) => {
-			didDragRef.current = true
-			onDragStart?.(e.absoluteY)
-		},
-		onUpdate: (e) => {
-			if (didDragRef.current) onDragUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didDragRef.current) return
-			didDragRef.current = false
-			onDragEnd?.()
-		},
+	const effectiveBatchRowIndex = batchRowIndex ?? index
+	const hasBatchSelect = Boolean(onBatchSelectStart)
+	const hasDragHandlers = Boolean(onDragStart)
+	const dragHandlersRef = useRef({ onDragStart, onDragUpdate, onDragEnd })
+	const batchHandlersRef = useRef({
+		rowIndex: effectiveBatchRowIndex,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 	})
+
+	useEffect(() => {
+		dragHandlersRef.current = { onDragStart, onDragUpdate, onDragEnd }
+	}, [onDragStart, onDragUpdate, onDragEnd])
+
+	useEffect(() => {
+		batchHandlersRef.current = {
+			rowIndex: effectiveBatchRowIndex,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		}
+	}, [
+		effectiveBatchRowIndex,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
+	])
+
+	const didDragRef = useRef(false)
+	const dragPanConfig = useMemo(
+		() => ({
+			enabled: hasDragHandlers,
+			activateAfterLongPress: 200,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didDragRef.current = true
+				dragHandlersRef.current.onDragStart?.(e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didDragRef.current) {
+					dragHandlersRef.current.onDragUpdate?.(e.absoluteY)
+				}
+			},
+			onFinalize: () => {
+				if (!didDragRef.current) return
+				didDragRef.current = false
+				dragHandlersRef.current.onDragEnd?.()
+			},
+		}),
+		[hasDragHandlers],
+	)
+	const dragPan = usePanGesture(dragPanConfig)
 
 	const didBatchDragRef = useRef(false)
 	const lastBatchDragEndAtRef = useRef(0)
-	const checkboxBatchPan = usePanGesture({
-		enabled: selectMode && Boolean(onBatchSelectStart) && !isReadOnly,
-		activeOffsetY: [-8, 8],
-		failOffsetX: [-24, 24],
-		runOnJS: true,
-		onActivate: (e) => {
-			didBatchDragRef.current = true
-			onBatchSelectStart?.(e.absoluteY)
-		},
-		onUpdate: (e) => {
-			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didBatchDragRef.current) return
-			didBatchDragRef.current = false
-			lastBatchDragEndAtRef.current = Date.now()
-			onBatchSelectEnd?.()
-		},
-	})
 
-	const rowBatchPan = usePanGesture({
-		enabled:
-			selectMode && isSelected && Boolean(onBatchSelectStart) && !isReadOnly,
-		activateAfterLongPress: 220,
-		runOnJS: true,
-		onActivate: (e) => {
-			didBatchDragRef.current = true
-			onBatchSelectStart?.(e.absoluteY, { mode: 'select' })
-		},
-		onUpdate: (e) => {
-			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didBatchDragRef.current) return
+	useEffect(() => {
+		if (!selectMode) {
 			didBatchDragRef.current = false
-			lastBatchDragEndAtRef.current = Date.now()
-			onBatchSelectEnd?.()
-		},
-	})
+			lastBatchDragEndAtRef.current = 0
+		}
+	}, [selectMode])
+
+	const rowBatchPanConfig = useMemo(
+		() => ({
+			enabled: selectMode && hasBatchSelect && !isReadOnly,
+			activateAfterLongPress: 250,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didBatchDragRef.current = true
+				const handlers = batchHandlersRef.current
+				handlers.onBatchSelectStart?.(handlers.rowIndex, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didBatchDragRef.current) {
+					batchHandlersRef.current.onBatchSelectUpdate?.(e.absoluteY)
+				}
+			},
+			onFinalize: () => {
+				if (!didBatchDragRef.current) return
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = Date.now()
+				batchHandlersRef.current.onBatchSelectEnd?.()
+			},
+		}),
+		[selectMode, hasBatchSelect, isReadOnly],
+	)
+	const rowBatchPan = usePanGesture(rowBatchPanConfig)
 
 	const renderDownloadStatus = useCallback(() => {
 		if (!downloadState) return null
@@ -307,7 +340,7 @@ export const TrackListItem = memo(function TrackListItem({
 					onPress={() => {
 						if (
 							didBatchDragRef.current ||
-							Date.now() - lastBatchDragEndAtRef.current < 160
+							Date.now() - lastBatchDragEndAtRef.current < 120
 						) {
 							return
 						}
@@ -344,10 +377,11 @@ export const TrackListItem = memo(function TrackListItem({
 						if (isCurrentTrack) return
 						onTrackPress()
 					}}
-					onLongPress={() => {
-						if (selectMode || isReadOnly) return
-						enterSelectMode(data.id)
-					}}
+					onLongPress={
+						selectMode || isReadOnly
+							? undefined
+							: () => enterSelectMode(data.id)
+					}
 				>
 					<Surface
 						style={styles.surface}
@@ -366,31 +400,29 @@ export const TrackListItem = memo(function TrackListItem({
 						/>
 						<View style={styles.itemContainer}>
 							{/* Index Number & Checkbox Container */}
-							<GestureDetector gesture={checkboxBatchPan}>
-								<View
-									style={[
-										styles.indexContainer,
-										selectMode && styles.indexContainerSelectMode,
-									]}
-								>
-									{selectMode && (
-										<View style={styles.checkboxContainer}>
-											<UniversalCheckbox
-												status={isSelected ? 'checked' : 'unchecked'}
-											/>
-										</View>
-									)}
-
-									<View style={{ opacity: selectMode ? 0 : 1 }}>
-										<VariantPlainText
-											variant='bodyMedium'
-											style={{ color: theme.colors.onSurfaceVariant }}
-										>
-											{String(index + 1)}
-										</VariantPlainText>
+							<View
+								style={[
+									styles.indexContainer,
+									selectMode && styles.indexContainerSelectMode,
+								]}
+							>
+								{selectMode && (
+									<View style={styles.checkboxContainer}>
+										<UniversalCheckbox
+											status={isSelected ? 'checked' : 'unchecked'}
+										/>
 									</View>
+								)}
+
+								<View style={{ opacity: selectMode ? 0 : 1 }}>
+									<VariantPlainText
+										variant='bodyMedium'
+										style={{ color: theme.colors.onSurfaceVariant }}
+									>
+										{String(index + 1)}
+									</VariantPlainText>
 								</View>
-							</GestureDetector>
+							</View>
 
 							{/* Cover Image */}
 							{showCoverImage ? (

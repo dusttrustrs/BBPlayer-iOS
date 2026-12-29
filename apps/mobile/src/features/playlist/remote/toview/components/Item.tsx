@@ -1,5 +1,5 @@
 import { Icon as ExpoIcon } from '@expo/ui'
-import { memo, useCallback, useEffect, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import {
 	GestureDetector,
@@ -53,6 +53,7 @@ export interface TrackNecessaryData {
 
 interface TrackListItemProps {
 	index: number
+	batchRowIndex?: number
 	onTrackPress: () => void
 	menuItems: TrackMenuItem[]
 	showCoverImage?: boolean
@@ -68,6 +69,7 @@ interface TrackListItemProps {
 	onDoubleTapExpand?: () => void
 	highlightedOverride?: boolean
 	onBatchSelectStart?: (
+		rowIndex: number,
 		absoluteY: number,
 		options?: { mode?: 'select' | 'deselect' },
 	) => void
@@ -80,6 +82,7 @@ interface TrackListItemProps {
  */
 export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 	index,
+	batchRowIndex,
 	onTrackPress,
 	menuItems,
 	showCoverImage = true,
@@ -124,47 +127,64 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 		onDoubleTapExpand()
 	}, [onDoubleTapExpand])
 
-	const didBatchDragRef = useRef(false)
-	const lastBatchDragEndAtRef = useRef(0)
-	const checkboxBatchPan = usePanGesture({
-		enabled: selectMode && Boolean(onBatchSelectStart) && !disabled,
-		activeOffsetY: [-8, 8],
-		failOffsetX: [-24, 24],
-		runOnJS: true,
-		onActivate: (e) => {
-			didBatchDragRef.current = true
-			onBatchSelectStart?.(e.absoluteY)
-		},
-		onUpdate: (e) => {
-			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didBatchDragRef.current) return
-			didBatchDragRef.current = false
-			lastBatchDragEndAtRef.current = Date.now()
-			onBatchSelectEnd?.()
-		},
+	const effectiveBatchRowIndex = batchRowIndex ?? index
+	const hasBatchSelect = Boolean(onBatchSelectStart)
+	const batchHandlersRef = useRef({
+		rowIndex: effectiveBatchRowIndex,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
 	})
 
-	const rowBatchPan = usePanGesture({
-		enabled:
-			selectMode && isSelected && Boolean(onBatchSelectStart) && !disabled,
-		activateAfterLongPress: 220,
-		runOnJS: true,
-		onActivate: (e) => {
-			didBatchDragRef.current = true
-			onBatchSelectStart?.(e.absoluteY, { mode: 'select' })
-		},
-		onUpdate: (e) => {
-			if (didBatchDragRef.current) onBatchSelectUpdate?.(e.absoluteY)
-		},
-		onFinalize: () => {
-			if (!didBatchDragRef.current) return
+	useEffect(() => {
+		batchHandlersRef.current = {
+			rowIndex: effectiveBatchRowIndex,
+			onBatchSelectStart,
+			onBatchSelectUpdate,
+			onBatchSelectEnd,
+		}
+	}, [
+		effectiveBatchRowIndex,
+		onBatchSelectStart,
+		onBatchSelectUpdate,
+		onBatchSelectEnd,
+	])
+
+	const didBatchDragRef = useRef(false)
+	const lastBatchDragEndAtRef = useRef(0)
+
+	useEffect(() => {
+		if (!selectMode) {
 			didBatchDragRef.current = false
-			lastBatchDragEndAtRef.current = Date.now()
-			onBatchSelectEnd?.()
-		},
-	})
+			lastBatchDragEndAtRef.current = 0
+		}
+	}, [selectMode])
+
+	const rowBatchPanConfig = useMemo(
+		() => ({
+			enabled: selectMode && hasBatchSelect && !disabled,
+			activateAfterLongPress: 250,
+			runOnJS: true,
+			onActivate: (e: { absoluteY: number }) => {
+				didBatchDragRef.current = true
+				const handlers = batchHandlersRef.current
+				handlers.onBatchSelectStart?.(handlers.rowIndex, e.absoluteY)
+			},
+			onUpdate: (e: { absoluteY: number }) => {
+				if (didBatchDragRef.current) {
+					batchHandlersRef.current.onBatchSelectUpdate?.(e.absoluteY)
+				}
+			},
+			onFinalize: () => {
+				if (!didBatchDragRef.current) return
+				didBatchDragRef.current = false
+				lastBatchDragEndAtRef.current = Date.now()
+				batchHandlersRef.current.onBatchSelectEnd?.()
+			},
+		}),
+		[selectMode, hasBatchSelect, disabled],
+	)
+	const rowBatchPan = usePanGesture(rowBatchPanConfig)
 
 	const menuActions = useMenuActions(
 		menuItems.map(({ leadingIcon, ...menuItem }) => ({
@@ -196,7 +216,7 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 				onPress={() => {
 					if (
 						didBatchDragRef.current ||
-						Date.now() - lastBatchDragEndAtRef.current < 160
+						Date.now() - lastBatchDragEndAtRef.current < 120
 					) {
 						return
 					}
@@ -230,10 +250,7 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 					if (isCurrentTrack) return
 					onTrackPress()
 				}}
-				onLongPress={() => {
-					if (selectMode) return
-					enterSelectMode(data.id)
-				}}
+				onLongPress={selectMode ? undefined : () => enterSelectMode(data.id)}
 			>
 				<Surface
 					style={styles.surface}
@@ -241,31 +258,29 @@ export const ToViewTrackListItem = memo(function ToViewTrackListItem({
 				>
 					<View style={styles.itemContainer}>
 						{/* Index Number & Checkbox Container */}
-						<GestureDetector gesture={checkboxBatchPan}>
-							<View
-								style={[
-									styles.indexContainer,
-									selectMode && styles.indexContainerSelectMode,
-								]}
-							>
-								{selectMode && (
-									<View style={styles.checkboxContainer}>
-										<UniversalCheckbox
-											status={isSelected ? 'checked' : 'unchecked'}
-										/>
-									</View>
-								)}
-
-								<View style={{ opacity: selectMode ? 0 : 1 }}>
-									<VariantPlainText
-										variant='bodyMedium'
-										style={{ color: colors.onSurfaceVariant }}
-									>
-										{String(index + 1)}
-									</VariantPlainText>
+						<View
+							style={[
+								styles.indexContainer,
+								selectMode && styles.indexContainerSelectMode,
+							]}
+						>
+							{selectMode && (
+								<View style={styles.checkboxContainer}>
+									<UniversalCheckbox
+										status={isSelected ? 'checked' : 'unchecked'}
+									/>
 								</View>
+							)}
+
+							<View style={{ opacity: selectMode ? 0 : 1 }}>
+								<VariantPlainText
+									variant='bodyMedium'
+									style={{ color: colors.onSurfaceVariant }}
+								>
+									{String(index + 1)}
+								</VariantPlainText>
 							</View>
-						</GestureDetector>
+						</View>
 
 						{/* Cover Image */}
 						{showCoverImage ? (
@@ -466,7 +481,8 @@ const renderToViewItem = ({
 				isMultiPage && onToggleExpand ? () => onToggleExpand(item) : undefined
 			}
 			highlightedOverride={highlightedOverride}
-			onBatchSelectStart={(absY, opts) => onBatchSelectStart(index, absY, opts)}
+			batchRowIndex={index}
+			onBatchSelectStart={onBatchSelectStart}
 			onBatchSelectUpdate={onBatchSelectUpdate}
 			onBatchSelectEnd={onBatchSelectEnd}
 		/>

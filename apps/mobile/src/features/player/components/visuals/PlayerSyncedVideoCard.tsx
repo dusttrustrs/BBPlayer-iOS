@@ -8,7 +8,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -19,6 +19,7 @@ import Animated, {
 	withTiming,
 } from 'react-native-reanimated'
 
+import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { EASING_EMPHASIZED_DECEL, SPRING_SMOOTH } from '@/constants/motion'
 import {
 	PLAYER_CHRISTMAS_GOLD,
