@@ -5,7 +5,7 @@ import type {
 } from '@legendapp/list/react-native'
 import { LegendList } from '@legendapp/list/react-native'
 import type { RefObject } from 'react'
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Divider, Text, useTheme } from 'react-native-paper'
 import type { MD3Theme } from 'react-native-paper'
@@ -17,6 +17,7 @@ import {
 	type LocalDisplayRow,
 	buildLocalDisplayRows,
 } from '@/features/playlist/shared/multiPageHelpers'
+import { MultiPageSelectionBar } from '@/features/playlist/shared/MultiPageSelectionBar'
 import {
 	MultiPageLoadingRow,
 	MultiPageSubRow,
@@ -24,6 +25,7 @@ import {
 import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useBatchDownloadStatus } from '@/hooks/queries/orpheus'
+import usePreventRemove from '@/hooks/router/usePreventRemove'
 import {
 	type BatchSelectPaintMode,
 	useDragBatchSelect,
@@ -45,6 +47,14 @@ const EMPTY_SET: Set<string> = new Set()
 const EMPTY_COUNT_MAP: Record<string, number> = {}
 const EMPTY_PARTS_MAP: Record<string, BilibiliTrack[]> = {}
 const LOCAL_BATCH_ROW_HEIGHT = 68 + StyleSheet.hairlineWidth
+const PART_BATCH_ROW_HEIGHT = 52
+
+interface PartSelectionState {
+	bvid: string
+	parts: BilibiliTrack[]
+	isLocalParts: boolean
+	selectedKeys: Set<string>
+}
 
 const ListDivider = () => <Divider />
 
@@ -88,6 +98,8 @@ interface LocalTrackListProps extends Omit<
 	playableOfflineKeys?: Set<string>
 	/** 当前歌单被屏蔽的曲目 uniqueKey 集合 */
 	blockedTrackKeys?: Set<string>
+	/** 分 P 多选时批量屏蔽/取消屏蔽回调 */
+	onBatchToggleBlockKeys?: (keys: string[]) => void
 	/** 是否处于搜索状态 */
 	isSearching?: boolean
 	/** 外部预取的下载状态映射（可选） */
@@ -139,6 +151,21 @@ interface ExtraData {
 		blockTargetKeys?: string[],
 	) => TrackMenuItem[]
 	selection: SelectionState
+	partSelection: PartSelectionState | null
+	onEnterPartSelection: (
+		bvid: string,
+		parts: BilibiliTrack[],
+		isLocalParts: boolean,
+		initialKey: string,
+	) => void
+	onTogglePartSelected: (uniqueKey: string) => void
+	onPartBatchSelectStart: (
+		rowIndex: number,
+		absoluteY: number,
+		options?: { mode?: BatchSelectPaintMode },
+	) => void
+	onPartBatchSelectUpdate: (absoluteY: number) => void
+	onPartBatchSelectEnd: () => void
 	playlist: Playlist
 	downloadStatus?: Record<string, DownloadState>
 	isStale?: boolean
@@ -186,6 +213,12 @@ const renderItem = ({
 		handleTrackPress,
 		trackMenuItems,
 		selection,
+		partSelection,
+		onEnterPartSelection,
+		onTogglePartSelected,
+		onPartBatchSelectStart,
+		onPartBatchSelectUpdate,
+		onPartBatchSelectEnd,
 		playlist,
 		downloadStatus,
 		isStale,
@@ -210,13 +243,23 @@ const renderItem = ({
 		isReadOnly,
 	} = extraData
 
+	const isPartSelectActive = partSelection !== null
+
 	if (row.kind === 'multipage-loading') {
-		return <MultiPageLoadingRow />
+		return (
+			<View
+				pointerEvents={isPartSelectActive ? 'none' : 'auto'}
+				style={isPartSelectActive ? styles.dimmedRow : undefined}
+			>
+				<MultiPageLoadingRow />
+			</View>
+		)
 	}
 
-	const canSwipeSelect = !selection.active && !isReadOnly
+	const canSwipeSelect = !selection.active && !isPartSelectActive && !isReadOnly
 	const canSwipeDelete =
 		!selection.active &&
+		!isPartSelectActive &&
 		!isReadOnly &&
 		playlist.type === 'local' &&
 		(typeof onDeleteTrack === 'function' ||
@@ -230,6 +273,11 @@ const renderItem = ({
 			!playableOfflineKeys.has(row.track.uniqueKey)
 		const isPartBlocked = blockedTrackKeys?.has(row.track.uniqueKey) ?? false
 		const canDeletePart = row.isLocalPart && canSwipeDelete
+		const isInPartScope =
+			isPartSelectActive && partSelection.bvid === row.parentBvid
+		const isDimmedPart = isPartSelectActive && !isInPartScope
+		const isPartSelected =
+			isInPartScope && partSelection.selectedKeys.has(row.track.uniqueKey)
 		return (
 			<SwipeableTrackRow
 				resetKey={row.key}
@@ -237,7 +285,12 @@ const renderItem = ({
 				canSelect={canSwipeSelect}
 				canDelete={canDeletePart}
 				onSwipeSelect={() => {
-					selection.enter(row.isLocalPart ? row.track.id : row.parentTrack.id)
+					onEnterPartSelection(
+						row.parentBvid,
+						row.allParts,
+						row.isLocalPart,
+						row.track.uniqueKey,
+					)
 				}}
 				onSwipeDelete={() => {
 					alert(
@@ -254,13 +307,40 @@ const renderItem = ({
 					)
 				}}
 			>
-				<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
+				<View
+					style={{
+						opacity: isStale || isUnplayableOffline ? 0.4 : 1,
+					}}
+				>
 					<MultiPageSubRow
 						partNumber={row.partNumber}
 						track={row.track}
 						isLastPart={row.isLastPart}
 						downloadState={partDownloadState}
 						isBlocked={isPartBlocked}
+						selectMode={isInPartScope}
+						isSelected={isPartSelected}
+						dimmed={isDimmedPart}
+						onToggleSelect={() => onTogglePartSelected(row.track.uniqueKey)}
+						onLongPressEnterSelect={
+							canSwipeSelect
+								? () =>
+										onEnterPartSelection(
+											row.parentBvid,
+											row.allParts,
+											row.isLocalPart,
+											row.track.uniqueKey,
+										)
+								: undefined
+						}
+						batchRowIndex={isInPartScope ? rowIndex : undefined}
+						onBatchSelectStart={
+							isInPartScope ? onPartBatchSelectStart : undefined
+						}
+						onBatchSelectUpdate={
+							isInPartScope ? onPartBatchSelectUpdate : undefined
+						}
+						onBatchSelectEnd={isInPartScope ? onPartBatchSelectEnd : undefined}
 						onPress={() => {
 							if (onPlayMultiPageGroup) {
 								onPlayMultiPageGroup(
@@ -296,7 +376,16 @@ const renderItem = ({
 			partKeys.every((k) => blockedTrackKeys?.has(k) ?? false)
 
 		const groupNode = (
-			<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
+			<View
+				pointerEvents={isPartSelectActive ? 'none' : 'auto'}
+				style={{
+					opacity: isPartSelectActive
+						? 0.45
+						: isStale || isUnplayableOffline
+							? 0.4
+							: 1,
+				}}
+			>
 				<TrackListItem
 					index={row.displayIndex}
 					onTrackPress={() => {
@@ -414,7 +503,16 @@ const renderItem = ({
 	const isItemBlocked = blockedTrackKeys?.has(item.uniqueKey) ?? false
 
 	const itemNode = (
-		<View style={{ opacity: isStale || isUnplayableOffline ? 0.4 : 1 }}>
+		<View
+			pointerEvents={isPartSelectActive ? 'none' : 'auto'}
+			style={{
+				opacity: isPartSelectActive
+					? 0.45
+					: isStale || isUnplayableOffline
+						? 0.4
+						: 1,
+			}}
+		>
 			<TrackListItem
 				index={row.displayIndex}
 				onTrackPress={() => {
@@ -523,6 +621,7 @@ export function LocalTrackList({
 	isOffline,
 	playableOfflineKeys,
 	blockedTrackKeys,
+	onBatchToggleBlockKeys,
 	isSearching,
 	downloadStatus: downloadStatusProp,
 	onDeleteTrack,
@@ -586,6 +685,72 @@ export function LocalTrackList({
 		],
 	)
 
+	const [partSelection, setPartSelection] = useState<PartSelectionState | null>(
+		null,
+	)
+	usePreventRemove(Boolean(partSelection), () => setPartSelection(null))
+
+	useEffect(() => {
+		if (!partSelection) return
+		if (
+			selection.active ||
+			isSearching ||
+			!(expandedBvids?.has(partSelection.bvid) ?? false)
+		) {
+			setPartSelection(null)
+		}
+	}, [partSelection, selection.active, isSearching, expandedBvids])
+
+	const enterPartSelection = useCallback(
+		(
+			bvid: string,
+			parts: BilibiliTrack[],
+			isLocalParts: boolean,
+			initialKey: string,
+		) => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+			setPartSelection({
+				bvid,
+				parts,
+				isLocalParts,
+				selectedKeys: new Set([initialKey]),
+			})
+		},
+		[],
+	)
+
+	const togglePartSelected = useCallback((uniqueKey: string) => {
+		setPartSelection((prev) => {
+			if (!prev) return null
+			const next = new Set(prev.selectedKeys)
+			if (next.has(uniqueKey)) {
+				next.delete(uniqueKey)
+			} else {
+				next.add(uniqueKey)
+			}
+			return { ...prev, selectedKeys: next }
+		})
+	}, [])
+
+	const toggleSelectAllParts = useCallback(() => {
+		setPartSelection((prev) => {
+			if (!prev) return null
+			const allSelected =
+				prev.parts.length > 0 &&
+				prev.parts.every((part) => prev.selectedKeys.has(part.uniqueKey))
+			return {
+				...prev,
+				selectedKeys: allSelected
+					? new Set()
+					: new Set(prev.parts.map((part) => part.uniqueKey)),
+			}
+		})
+	}, [])
+
+	const setPartSelectedKeys = useCallback((next: Set<string>) => {
+		setPartSelection((prev) => (prev ? { ...prev, selectedKeys: next } : null))
+	}, [])
+
 	const batchItemIds = useMemo(
 		() =>
 			displayRows.map((row) =>
@@ -596,6 +761,18 @@ export function LocalTrackList({
 						: null,
 			),
 		[displayRows],
+	)
+
+	const partBatchItemIds = useMemo(
+		() =>
+			displayRows.map((row) =>
+				partSelection &&
+				row.kind === 'multipage-part' &&
+				row.parentBvid === partSelection.bvid
+					? row.track.uniqueKey
+					: null,
+			),
+		[displayRows, partSelection],
 	)
 
 	const scrollToOffset = useCallback(
@@ -623,6 +800,25 @@ export function LocalTrackList({
 		containerRef,
 	})
 
+	const emptyPartSelected = useMemo(() => new Set<string>(), [])
+	const {
+		isBatchSelecting: isPartBatchSelecting,
+		startBatchSelect: startPartBatchSelect,
+		updateBatchSelect: updatePartBatchSelect,
+		endBatchSelect: endPartBatchSelect,
+		handleBatchScroll: handlePartBatchScroll,
+		handleBatchLayout: handlePartBatchLayout,
+		handleBatchContentSizeChange: handlePartBatchContentSizeChange,
+	} = useDragBatchSelect<string>({
+		enabled: Boolean(partSelection),
+		rowHeight: PART_BATCH_ROW_HEIGHT,
+		itemIds: partBatchItemIds,
+		selected: partSelection?.selectedKeys ?? emptyPartSelected,
+		onSetSelected: setPartSelectedKeys,
+		scrollToOffset,
+		containerRef,
+	})
+
 	const handleViewableItemsChanged = useCallback(
 		({ viewableItems }: { viewableItems: { item: LocalDisplayRow }[] }) => {
 			if (!onViewableTrackKeysChange) return
@@ -644,6 +840,12 @@ export function LocalTrackList({
 	const extraData = useMemo<ExtraData>(
 		() => ({
 			selection,
+			partSelection,
+			onEnterPartSelection: enterPartSelection,
+			onTogglePartSelected: togglePartSelected,
+			onPartBatchSelectStart: startPartBatchSelect,
+			onPartBatchSelectUpdate: updatePartBatchSelect,
+			onPartBatchSelectEnd: endPartBatchSelect,
 			handleTrackPress,
 			trackMenuItems,
 			playlist,
@@ -671,6 +873,12 @@ export function LocalTrackList({
 		}),
 		[
 			selection,
+			partSelection,
+			enterPartSelection,
+			togglePartSelected,
+			startPartBatchSelect,
+			updatePartBatchSelect,
+			endPartBatchSelect,
 			handleTrackPress,
 			trackMenuItems,
 			playlist,
@@ -698,12 +906,44 @@ export function LocalTrackList({
 		],
 	)
 
+	const handleDeleteSelectedParts =
+		partSelection &&
+		partSelection.isLocalParts &&
+		!isReadOnly &&
+		playlist.type === 'local' &&
+		(onDeleteTracks || onDeleteTrack)
+			? (partsToDelete: BilibiliTrack[]) => {
+					const partIds = partsToDelete.map((p) => p.id)
+					if (onDeleteTracks) {
+						onDeleteTracks(partIds)
+					} else if (onDeleteTrack) {
+						for (const pid of partIds) onDeleteTrack(pid)
+					}
+				}
+			: undefined
+
 	return (
 		<View
 			ref={containerRef}
 			style={styles.listContainer}
-			onLayout={(event) => handleBatchLayout(event.nativeEvent.layout.height)}
+			onLayout={(event) => {
+				const h = event.nativeEvent.layout.height
+				handleBatchLayout(h)
+				handlePartBatchLayout(h)
+			}}
 		>
+			{partSelection && (
+				<MultiPageSelectionBar
+					parts={partSelection.parts}
+					selectedKeys={partSelection.selectedKeys}
+					scope='LocalTrackList.MultiPage'
+					blockedTrackKeys={blockedTrackKeys}
+					onToggleBlockKeys={onBatchToggleBlockKeys}
+					onDeleteParts={handleDeleteSelectedParts}
+					onToggleSelectAll={toggleSelectAllParts}
+					onClose={() => setPartSelection(null)}
+				/>
+			)}
 			<LegendList
 				ref={activeListRef}
 				data={displayRows}
@@ -737,13 +977,18 @@ export function LocalTrackList({
 				}
 				onEndReached={onEndReached}
 				onEndReachedThreshold={0.8}
-				scrollEnabled={!isBatchSelecting && (scrollEnabled ?? true)}
+				scrollEnabled={
+					!isBatchSelecting && !isPartBatchSelecting && (scrollEnabled ?? true)
+				}
 				onScroll={(event) => {
-					handleBatchScroll(event.nativeEvent.contentOffset.y)
+					const offsetY = event.nativeEvent.contentOffset.y
+					handleBatchScroll(offsetY)
+					handlePartBatchScroll(offsetY)
 					onScroll?.(event)
 				}}
 				onContentSizeChange={(width, height) => {
 					handleBatchContentSizeChange(height)
+					handlePartBatchContentSizeChange(height)
 					onContentSizeChange?.(width, height)
 				}}
 				{...flashListProps}
@@ -755,6 +1000,9 @@ export function LocalTrackList({
 const styles = StyleSheet.create({
 	listContainer: {
 		flex: 1,
+	},
+	dimmedRow: {
+		opacity: 0.45,
 	},
 	footerLoadingContainer: {
 		flexDirection: 'row',

@@ -176,6 +176,7 @@ export function LandscapePlayer({
 	coverHidden = false,
 	immersiveMode = false,
 	immersiveProgress,
+	headerTopInset = 0,
 	suppressEntranceAnimation = false,
 	suspendVisuals = false,
 }: {
@@ -196,6 +197,7 @@ export function LandscapePlayer({
 	coverHidden?: boolean
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
+	headerTopInset?: number
 	suppressEntranceAnimation?: boolean
 	suspendVisuals?: boolean
 }) {
@@ -570,6 +572,12 @@ export function LandscapePlayer({
 		)
 	}, [p, suppressEntranceAnimation])
 
+	useEffect(() => {
+		if (isVideoMode && immersiveMode && index !== 1) {
+			jumpTo('lyrics')
+		}
+	}, [isVideoMode, immersiveMode, index, jumpTo])
+
 	const coverStyle = useAnimatedStyle(() => ({
 		transform: [
 			{ translateY: swipeTranslateY.value },
@@ -577,6 +585,26 @@ export function LandscapePlayer({
 		],
 		opacity: 0.5 + 0.5 * p.value,
 	}))
+
+	const landscapeVideoImmersiveStyle = useAnimatedStyle(() => {
+		const prog = immersiveProgress
+			? immersiveProgress.value
+			: immersiveMode
+				? 1
+				: 0
+		return {
+			transform: [
+				{
+					translateY: interpolate(
+						prog,
+						[0, 1],
+						[0, -headerTopInset / 2],
+						Extrapolation.CLAMP,
+					),
+				},
+			],
+		}
+	}, [headerTopInset, immersiveMode, immersiveProgress])
 
 	const outgoingCoverFadeStyle = useAnimatedStyle(() => {
 		const vh = Math.max(1, viewportHeightSV.value)
@@ -673,25 +701,28 @@ export function LandscapePlayer({
 					>
 						<Animated.View style={[styles.leftInner, coverStyle]}>
 							{isVideoMode ? (
-								<PlayerSyncedVideoCard
-									width={Math.max(180, availWidth)}
-									height={Math.max(
-										130,
-										Math.min(
-											Math.max(180, availWidth) / videoAspectRatio,
-											availHeight * 0.86,
-										),
-									)}
-									active={!suspendVisuals}
-									paused={isVideoPaused || suspendVisuals}
-									onRequestClose={() =>
-										usePlayerVideoStore.getState().closeVideo()
-									}
-									onRequestFullscreen={() =>
-										usePlayerVideoStore.getState().setFullscreen(true)
-									}
-									compact={!isTabletScreen}
-								/>
+								<Animated.View style={landscapeVideoImmersiveStyle}>
+									<PlayerSyncedVideoCard
+										width={Math.max(180, availWidth)}
+										height={Math.max(
+											130,
+											Math.min(
+												Math.max(180, availWidth) / videoAspectRatio,
+												availHeight * 0.86,
+											),
+										)}
+										active={!suspendVisuals}
+										paused={isVideoPaused || suspendVisuals}
+										onRequestClose={() =>
+											usePlayerVideoStore.getState().closeVideo()
+										}
+										onRequestFullscreen={() =>
+											usePlayerVideoStore.getState().setFullscreen(true)
+										}
+										onLongPress={onLongPressCover}
+										compact={!isTabletScreen}
+									/>
+								</Animated.View>
 							) : (
 								<TrackInfo
 									part='cover'
@@ -892,6 +923,7 @@ export function LandscapePlayer({
 												sourcePickerRightOffset={
 													isTabletScreen ? iPadFabRightOffset : undefined
 												}
+												sourcePickerTopOffset={6}
 												immersiveMode={immersiveMode}
 												immersiveProgress={immersiveProgress}
 											/>

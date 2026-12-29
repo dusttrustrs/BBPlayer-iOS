@@ -37,6 +37,7 @@ import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 
 const LIGHT_STRIP_PAD = 7
+const LIGHT_STRIP_INSET = 0.7
 const LIGHT_BULB_COUNT = 24
 const DARK_BULB_COLORS = ['#FF4D5A', '#FFD54F', '#36D67E', '#5CC8FF'] as const
 const LIGHT_BULB_COLORS = ['#E83546', '#F5B400', '#1DB964', '#269CE8'] as const
@@ -50,13 +51,15 @@ interface StadiumBulb {
 }
 
 function buildStadiumBulbs(width: number, height: number): StadiumBulb[] {
-	const r = height / 2
-	const straightLen = Math.max(0, width - height)
+	const innerW = Math.max(2, width - LIGHT_STRIP_INSET * 2)
+	const innerH = Math.max(2, height - LIGHT_STRIP_INSET * 2)
+	const r = innerH / 2
+	const straightLen = Math.max(0, innerW - innerH)
 	const arcLen = Math.PI * r
 	const perimeter = straightLen * 2 + arcLen * 2
-	const cxLeft = LIGHT_STRIP_PAD + r
-	const cxRight = LIGHT_STRIP_PAD + width - r
-	const cy = LIGHT_STRIP_PAD + r
+	const cxLeft = LIGHT_STRIP_PAD + LIGHT_STRIP_INSET + r
+	const cxRight = LIGHT_STRIP_PAD + LIGHT_STRIP_INSET + innerW - r
+	const cy = LIGHT_STRIP_PAD + LIGHT_STRIP_INSET + r
 
 	const bulbs: StadiumBulb[] = []
 	for (let i = 0; i < LIGHT_BULB_COUNT; i++) {
@@ -285,12 +288,12 @@ export const LiquidGlassChristmasLights = memo(
 					style={StyleSheet.absoluteFill}
 				>
 					<Rect
-						x={LIGHT_STRIP_PAD}
-						y={LIGHT_STRIP_PAD}
-						width={width}
-						height={height}
-						rx={height / 2}
-						ry={height / 2}
+						x={LIGHT_STRIP_PAD + LIGHT_STRIP_INSET}
+						y={LIGHT_STRIP_PAD + LIGHT_STRIP_INSET}
+						width={Math.max(2, width - LIGHT_STRIP_INSET * 2)}
+						height={Math.max(2, height - LIGHT_STRIP_INSET * 2)}
+						rx={Math.max(1, (height - LIGHT_STRIP_INSET * 2) / 2)}
+						ry={Math.max(1, (height - LIGHT_STRIP_INSET * 2) / 2)}
 						fill='none'
 						stroke={cordColor}
 						strokeWidth={1.35}
@@ -370,6 +373,19 @@ export const LiquidGlassChristmasLights = memo(
 	},
 )
 
+function framesNearlyEqual(
+	a: NativeTabBarPillFrame,
+	b: NativeTabBarPillFrame,
+	tolerance = 0.5,
+): boolean {
+	return (
+		Math.abs(a.x - b.x) <= tolerance &&
+		Math.abs(a.bottom - b.bottom) <= tolerance &&
+		Math.abs(a.width - b.width) <= tolerance &&
+		Math.abs(a.height - b.height) <= tolerance
+	)
+}
+
 /**
  * iOS 26 原生液态玻璃底栏 360° 贴边环绕圣诞彩色 LED 灯带（动态测量原生胶囊尺寸）
  */
@@ -389,24 +405,51 @@ export const NativeTabBarChristmasOverlay = memo(
 			key: string
 			frame: NativeTabBarPillFrame
 		} | null>(null)
+		const [fallbackReadyKey, setFallbackReadyKey] = useState<string | null>(
+			null,
+		)
+		const [refreshNonce, setRefreshNonce] = useState(0)
 		const lockedLayoutKeyRef = useRef<string | null>(null)
+		const lastReadingRef = useRef<{
+			key: string
+			frame: NativeTabBarPillFrame
+		} | null>(null)
 
 		const isOnTabs = segments[0] === '(tabs)'
+		const activeTabSegment = (segments as string[])[1] ?? ''
 		const shouldShow =
 			Platform.OS === 'ios' && enabled && !enableFloatingTabBar && isOnTabs
 		const isLandscape = windowWidth > windowHeight
 		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}:${Math.round(tabBarHeight)}`
 
 		useEffect(() => {
+			if (!shouldShow) return
+			const sub = AppState.addEventListener('change', (state) => {
+				if (state === 'active') {
+					lockedLayoutKeyRef.current = null
+					lastReadingRef.current = null
+					setRefreshNonce((n) => n + 1)
+				}
+			})
+			return () => sub.remove()
+		}, [shouldShow])
+
+		useEffect(() => {
+			if (!shouldShow) return
+			lockedLayoutKeyRef.current = null
+			lastReadingRef.current = null
+		}, [shouldShow, activeTabSegment])
+
+		useEffect(() => {
 			if (!shouldShow || !Orpheus.getNativeTabBarPillFrame) {
 				return
 			}
-			if (lockedLayoutKeyRef.current === layoutKey) {
+			if (lockedLayoutKeyRef.current === layoutKey && refreshNonce === 0) {
 				return
 			}
 
 			let cancelled = false
-			const measure = (lockOnSuccess: boolean) => {
+			const measure = () => {
 				if (cancelled || lockedLayoutKeyRef.current === layoutKey) return
 				const fn = Orpheus.getNativeTabBarPillFrame
 				if (!fn) return
@@ -419,41 +462,46 @@ export const NativeTabBarChristmasOverlay = memo(
 							frame.height >= 32 &&
 							frame.height <= 80
 						) {
+							const prevReading = lastReadingRef.current
+							const isStable =
+								prevReading !== null &&
+								prevReading.key === layoutKey &&
+								framesNearlyEqual(prevReading.frame, frame, 0.5)
+							lastReadingRef.current = { key: layoutKey, frame }
 							setMeasuredEntry((prev) =>
 								prev &&
 								prev.key === layoutKey &&
-								Math.abs(prev.frame.x - frame.x) <= 0.5 &&
-								Math.abs(prev.frame.bottom - frame.bottom) <= 0.5 &&
-								Math.abs(prev.frame.width - frame.width) <= 0.5 &&
-								Math.abs(prev.frame.height - frame.height) <= 0.5
+								framesNearlyEqual(prev.frame, frame, 0.5)
 									? prev
 									: { key: layoutKey, frame },
 							)
-							if (lockOnSuccess) {
+							if (isStable) {
 								lockedLayoutKeyRef.current = layoutKey
 							}
 						}
 					})
 					.catch(() => {
-						// Fallback geometry remains active if native measurement fails
+						// Fallback geometry becomes available after 420ms if native measurement fails
 					})
 			}
 
-			measure(false)
-			const t0 = setTimeout(() => measure(false), 200)
-			const t1 = setTimeout(() => measure(true), 500)
-			const t2 = setTimeout(() => {
-				if (lockedLayoutKeyRef.current !== layoutKey) {
-					measure(true)
-				}
-			}, 1000)
+			measure()
+			const timers = [
+				setTimeout(measure, 180),
+				setTimeout(() => {
+					measure()
+					if (!cancelled) {
+						setFallbackReadyKey(layoutKey)
+					}
+				}, 420),
+				setTimeout(measure, 850),
+				setTimeout(measure, 1400),
+			]
 			return () => {
 				cancelled = true
-				clearTimeout(t0)
-				clearTimeout(t1)
-				clearTimeout(t2)
+				for (const t of timers) clearTimeout(t)
 			}
-		}, [shouldShow, layoutKey])
+		}, [shouldShow, layoutKey, activeTabSegment, refreshNonce])
 
 		if (!shouldShow) {
 			return null
@@ -461,6 +509,9 @@ export const NativeTabBarChristmasOverlay = memo(
 
 		const measuredFrame =
 			measuredEntry?.key === layoutKey ? measuredEntry.frame : null
+		if (!measuredFrame && fallbackReadyKey !== layoutKey) {
+			return null
+		}
 
 		const availWidth = Math.max(260, windowWidth - insets.left - insets.right)
 		const fallbackHeight = isLandscape ? 46 : 62

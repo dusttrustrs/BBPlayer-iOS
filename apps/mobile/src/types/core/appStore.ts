@@ -60,6 +60,7 @@ interface Settings {
 	enableLongPressCoverSwitchLayout?: boolean
 	enableImmersivePlayback?: boolean
 	immersivePlaybackMode?: ImmersivePlaybackMode
+	enableSyncedVideo?: boolean
 	listPlayOrderMode?: ListPlayOrderMode
 	enableChristmasTheme?: boolean
 	enablePlayerChristmasTheme?: boolean

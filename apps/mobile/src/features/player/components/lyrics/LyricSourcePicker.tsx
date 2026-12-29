@@ -61,6 +61,7 @@ interface LyricSourcePickerProps {
 	onOpenOffsetMenu: () => void
 	bottomOffset?: number
 	rightOffset?: number
+	topOffset?: number
 	compact?: boolean
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
@@ -76,6 +77,7 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 	onOpenOffsetMenu,
 	bottomOffset: customBottomOffset,
 	rightOffset = 12,
+	topOffset = 0,
 	compact = false,
 	immersiveMode = false,
 	immersiveProgress,
@@ -307,14 +309,15 @@ export const LyricSourcePicker = memo(function LyricSourcePicker({
 		Math.max(220, effectiveWidth - rightOffset * 2),
 	)
 	const popoverBottom = bottomOffset + fabSize + (isShortViewport ? 6 : 10)
-	const topSafeGap = isShortViewport ? 6 : 10
+	const topSafeGap = Math.max(topOffset + 6, isShortViewport ? 6 : 10)
 	const maxPopoverHeight = Math.max(
-		150,
+		120,
 		effectiveHeight - popoverBottom - topSafeGap,
 	)
+	const isCompactPopover = isShortViewport || maxPopoverHeight < 260
 	const maxListHeight = Math.min(
 		248,
-		Math.max(56, maxPopoverHeight - (isShortViewport ? 104 : 118)),
+		Math.max(48, maxPopoverHeight - (isCompactPopover ? 96 : 118)),
 	)
 	const surfaceBg = isDark
 		? 'rgba(26, 26, 30, 0.94)'

@@ -1,7 +1,13 @@
 import { NativeSyncedVideoView, useIsPlaying } from '@bbplayer/orpheus'
 import { useValue } from '@legendapp/state/react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import {
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	useWindowDimensions,
+	View,
+} from 'react-native'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -21,6 +27,7 @@ import {
 	usePlayerChristmasThemeEnabled,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
@@ -31,12 +38,15 @@ const FULLSCREEN_HUD_AUTO_HIDE_MS = 3500
 export const PlayerFullscreenVideoModal = memo(
 	function PlayerFullscreenVideoModal({ active }: { active: boolean }) {
 		const insets = useSafeAreaInsets()
+		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
 		const currentTrack = useCurrentTrack()
 		const videoCtx = usePlayerVideoContext()
 		const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
 		const toggleResizeMode = usePlayerVideoStore(
 			(state) => state.toggleResizeMode,
 		)
+		const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)
+		const toggleDanmaku = usePlayerVideoStore((state) => state.toggleDanmaku)
 		const setFullscreen = usePlayerVideoStore((state) => state.setFullscreen)
 		const closeVideo = usePlayerVideoStore((state) => state.closeVideo)
 		const isPlaying = useIsPlaying()
@@ -45,6 +55,11 @@ export const PlayerFullscreenVideoModal = memo(
 
 		const [hudVisible, setHudVisible] = useState(true)
 		const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
+		const [qualityAnchor, setQualityAnchor] = useState<{
+			top: number
+			right: number
+		} | null>(null)
+		const qualityPillRef = useRef<View>(null)
 		const [isDraggingSlider, setIsDraggingSlider] = useState(false)
 		const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 		const hudOpacity = useSharedValue(1)
@@ -97,6 +112,22 @@ export const PlayerFullscreenVideoModal = memo(
 		}, [hudVisible, scheduleHudAutoHide, clearHudTimer])
 
 		useEffect(() => clearHudTimer, [clearHudTimer])
+
+		const handleToggleQualityMenu = useCallback(() => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+			setQualityMenuOpen((prev) => {
+				if (prev) return false
+				qualityPillRef.current?.measureInWindow((x, y, w, h) => {
+					if (w > 0 && h > 0) {
+						setQualityAnchor({
+							top: y + h + 6,
+							right: Math.max(8, screenWidth - (x + w)),
+						})
+					}
+				})
+				return true
+			})
+		}, [screenWidth])
 
 		const handleReady = useCallback(
 			(event: {
@@ -155,6 +186,8 @@ export const PlayerFullscreenVideoModal = memo(
 					<NativeSyncedVideoView
 						style={StyleSheet.absoluteFill}
 						sourceUrl={videoCtx.sourceUrl}
+						backupUrls={videoCtx.backupUrls}
+						indexRangeEnd={videoCtx.indexRangeEnd}
 						headers={videoCtx.headers}
 						active={active}
 						paused={!active}
@@ -165,6 +198,22 @@ export const PlayerFullscreenVideoModal = memo(
 						onError={handleError}
 					/>
 				) : null}
+
+				{videoCtx.sourceUrl && (
+					<VideoDanmakuOverlay
+						items={videoCtx.danmakuItems}
+						width={screenWidth}
+						height={screenHeight}
+						active={
+							active &&
+							enableDanmaku &&
+							videoCtx.isFrameReady &&
+							!videoCtx.error
+						}
+						paused={!active}
+						compact={false}
+					/>
+				)}
 
 				<Pressable
 					style={StyleSheet.absoluteFill}
@@ -267,21 +316,50 @@ export const PlayerFullscreenVideoModal = memo(
 
 					<View style={styles.topActions}>
 						{videoCtx.availableQualities.length > 0 && (
-							<Pressable
-								onPress={() => {
-									void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
-									setQualityMenuOpen((prev) => !prev)
-								}}
-								style={({ pressed }) => [
-									styles.qualityPill,
-									{ opacity: pressed ? 0.72 : 1 },
-								]}
+							<View
+								ref={qualityPillRef}
+								collapsable={false}
 							>
-								<Text style={[styles.qualityText, { color: accentColor }]}>
-									{videoCtx.activeQuality?.label ?? '清晰度'}
-								</Text>
-							</Pressable>
+								<Pressable
+									onPress={handleToggleQualityMenu}
+									style={({ pressed }) => [
+										styles.qualityPill,
+										{ opacity: pressed ? 0.72 : 1 },
+									]}
+								>
+									<Text style={[styles.qualityText, { color: accentColor }]}>
+										{videoCtx.activeQuality?.label ?? '清晰度'}
+									</Text>
+								</Pressable>
+							</View>
 						)}
+						<Pressable
+							onPress={() => {
+								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+								toggleDanmaku()
+							}}
+							style={({ pressed }) => [
+								styles.circleBtn,
+								enableDanmaku && {
+									backgroundColor: isChristmasTheme
+										? 'rgba(232, 197, 123, 0.28)'
+										: 'rgba(255, 255, 255, 0.26)',
+								},
+								{ opacity: pressed ? 0.68 : 1 },
+							]}
+							accessibilityRole='button'
+							accessibilityLabel={enableDanmaku ? '关闭弹幕' : '开启弹幕'}
+						>
+							<Icon
+								source={
+									enableDanmaku ? 'comment-text-outline' : 'comment-off-outline'
+								}
+								size={19}
+								color={
+									enableDanmaku ? accentColor : 'rgba(255, 255, 255, 0.66)'
+								}
+							/>
+						</Pressable>
 						<Pressable
 							onPress={() => {
 								void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
@@ -289,6 +367,11 @@ export const PlayerFullscreenVideoModal = memo(
 							}}
 							style={({ pressed }) => [
 								styles.circleBtn,
+								resizeMode === 'cover' && {
+									backgroundColor: isChristmasTheme
+										? 'rgba(232, 197, 123, 0.28)'
+										: 'rgba(255, 255, 255, 0.26)',
+								},
 								{ opacity: pressed ? 0.68 : 1 },
 							]}
 							accessibilityRole='button'
@@ -301,7 +384,7 @@ export const PlayerFullscreenVideoModal = memo(
 										: 'aspect-ratio'
 								}
 								size={20}
-								color='#FFFFFF'
+								color={resizeMode === 'cover' ? accentColor : '#FFFFFF'}
 							/>
 						</Pressable>
 						<Pressable
@@ -334,44 +417,50 @@ export const PlayerFullscreenVideoModal = memo(
 						style={[
 							styles.qualityMenu,
 							{
-								top: Math.max(insets.top, 12) + 52,
-								right: Math.max(insets.right, 16),
+								top: qualityAnchor?.top ?? Math.max(insets.top, 12) + 52,
+								right: qualityAnchor?.right ?? Math.max(insets.right, 16),
 							},
 						]}
 					>
-						{videoCtx.availableQualities.map((q) => {
-							const isSelected = videoCtx.activeQuality?.qn === q.qn
-							return (
-								<Pressable
-									key={q.qn}
-									onPress={() => {
-										void Haptics.performHaptics(
-											Haptics.AndroidHaptics.Clock_Tick,
-										)
-										videoCtx.selectQuality(q.qn)
-										setQualityMenuOpen(false)
-									}}
-									style={({ pressed }) => [
-										styles.qualityMenuItem,
-										isSelected && {
-											backgroundColor: isChristmasTheme
-												? 'rgba(232, 197, 123, 0.28)'
-												: 'rgba(255, 255, 255, 0.22)',
-										},
-										{ opacity: pressed ? 0.72 : 1 },
-									]}
-								>
-									<Text
-										style={[
-											styles.qualityMenuText,
-											isSelected && { color: accentColor },
+						<ScrollView
+							style={styles.qualityMenuScroll}
+							contentContainerStyle={styles.qualityMenuContent}
+							showsVerticalScrollIndicator={false}
+						>
+							{videoCtx.availableQualities.map((q) => {
+								const isSelected = videoCtx.activeQuality?.qn === q.qn
+								return (
+									<Pressable
+										key={q.qn}
+										onPress={() => {
+											void Haptics.performHaptics(
+												Haptics.AndroidHaptics.Clock_Tick,
+											)
+											videoCtx.selectQuality(q.qn)
+											setQualityMenuOpen(false)
+										}}
+										style={({ pressed }) => [
+											styles.qualityMenuItem,
+											isSelected && {
+												backgroundColor: isChristmasTheme
+													? 'rgba(232, 197, 123, 0.28)'
+													: 'rgba(255, 255, 255, 0.22)',
+											},
+											{ opacity: pressed ? 0.72 : 1 },
 										]}
 									>
-										{q.label}
-									</Text>
-								</Pressable>
-							)
-						})}
+										<Text
+											style={[
+												styles.qualityMenuText,
+												isSelected && { color: accentColor },
+											]}
+										>
+											{q.label}
+										</Text>
+									</Pressable>
+								)
+							})}
+						</ScrollView>
 					</Animated.View>
 				)}
 
@@ -477,6 +566,8 @@ const styles = StyleSheet.create({
 		gap: 12,
 		paddingBottom: 16,
 		backgroundColor: 'rgba(0, 0, 0, 0.48)',
+		zIndex: 20,
+		overflow: 'visible',
 	},
 	titleCol: {
 		flex: 1,
@@ -517,22 +608,28 @@ const styles = StyleSheet.create({
 	},
 	qualityMenu: {
 		position: 'absolute',
-		flexDirection: 'row',
-		flexWrap: 'wrap',
-		gap: 6,
-		padding: 8,
+		padding: 6,
 		borderRadius: 14,
-		backgroundColor: 'rgba(18, 18, 22, 0.88)',
+		backgroundColor: 'rgba(18, 18, 22, 0.92)',
 		borderWidth: StyleSheet.hairlineWidth,
 		borderColor: 'rgba(255, 255, 255, 0.18)',
-		maxWidth: 280,
+		minWidth: 108,
+		maxHeight: 240,
 		zIndex: 130,
+	},
+	qualityMenuScroll: {
+		maxHeight: 228,
+	},
+	qualityMenuContent: {
+		flexDirection: 'column',
+		gap: 4,
 	},
 	qualityMenuItem: {
 		paddingHorizontal: 12,
-		paddingVertical: 6,
-		borderRadius: 999,
+		paddingVertical: 7,
+		borderRadius: 10,
 		backgroundColor: 'rgba(255, 255, 255, 0.08)',
+		alignItems: 'center',
 	},
 	qualityMenuText: {
 		color: '#FFFFFF',

@@ -191,6 +191,7 @@ export const useAppStore = create<AppState>()(
 					enableLongPressCoverSwitchLayout: true,
 					enableImmersivePlayback: false,
 					immersivePlaybackMode: 'manual',
+					enableSyncedVideo: true,
 					listPlayOrderMode: 'sequential',
 				},
 				bilibiliUserInfo: null,

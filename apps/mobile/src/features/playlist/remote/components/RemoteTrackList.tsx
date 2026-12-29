@@ -16,12 +16,14 @@ import {
 	buildSubPartTracks,
 	playMultiPageFromFirstPart,
 } from '@/features/playlist/shared/multiPageHelpers'
+import { MultiPageSelectionBar } from '@/features/playlist/shared/MultiPageSelectionBar'
 import {
 	MultiPageLoadingRow,
 	MultiPageSubRow,
 } from '@/features/playlist/shared/MultiPageSubRow'
 import { SwipeableTrackRow } from '@/features/playlist/shared/SwipeableTrackRow'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
+import usePreventRemove from '@/hooks/router/usePreventRemove'
 import useAppStore from '@/hooks/stores/useAppStore'
 import {
 	type BatchSelectPaintMode,
@@ -45,6 +47,13 @@ import { TrackListItem, type TrackMenuItem } from './PlaylistItem'
 
 const ListDivider = () => <Divider />
 const REMOTE_BATCH_ROW_HEIGHT = 68 + StyleSheet.hairlineWidth
+const PART_BATCH_ROW_HEIGHT = 52
+
+interface PartSelectionState {
+	bvid: string
+	parts: BilibiliTrack[]
+	selectedKeys: Set<string>
+}
 
 interface TrackListProps extends Omit<
 	LegendListProps<BilibiliTrack>,
@@ -472,9 +481,77 @@ export function TrackList({
 		loadingBvids,
 	])
 
+	const [partSelection, setPartSelection] = useState<PartSelectionState | null>(
+		null,
+	)
+	usePreventRemove(Boolean(partSelection), () => setPartSelection(null))
+
+	useEffect(() => {
+		if (!partSelection) return
+		if (selection.active || !expandedBvids.has(partSelection.bvid)) {
+			setPartSelection(null)
+		}
+	}, [partSelection, selection.active, expandedBvids])
+
+	const enterPartSelection = useCallback(
+		(bvid: string, parts: BilibiliTrack[], initialKey: string) => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+			setPartSelection({
+				bvid,
+				parts,
+				selectedKeys: new Set([initialKey]),
+			})
+		},
+		[],
+	)
+
+	const togglePartSelected = useCallback((uniqueKey: string) => {
+		setPartSelection((prev) => {
+			if (!prev) return null
+			const next = new Set(prev.selectedKeys)
+			if (next.has(uniqueKey)) {
+				next.delete(uniqueKey)
+			} else {
+				next.add(uniqueKey)
+			}
+			return { ...prev, selectedKeys: next }
+		})
+	}, [])
+
+	const toggleSelectAllParts = useCallback(() => {
+		setPartSelection((prev) => {
+			if (!prev) return null
+			const allSelected =
+				prev.parts.length > 0 &&
+				prev.parts.every((part) => prev.selectedKeys.has(part.uniqueKey))
+			return {
+				...prev,
+				selectedKeys: allSelected
+					? new Set()
+					: new Set(prev.parts.map((part) => part.uniqueKey)),
+			}
+		})
+	}, [])
+
+	const setPartSelectedKeys = useCallback((next: Set<string>) => {
+		setPartSelection((prev) => (prev ? { ...prev, selectedKeys: next } : null))
+	}, [])
+
 	const batchItemIds = useMemo(
 		() => displayRows.map((row) => (row.kind === 'track' ? row.item.id : null)),
 		[displayRows],
+	)
+
+	const partBatchItemIds = useMemo(
+		() =>
+			displayRows.map((row) =>
+				partSelection &&
+				row.kind === 'multipage-part' &&
+				row.parentTrack.bilibiliMetadata.bvid === partSelection.bvid
+					? row.part.uniqueKey
+					: null,
+			),
+		[displayRows, partSelection],
 	)
 
 	const scrollToOffset = useCallback(
@@ -498,6 +575,25 @@ export function TrackList({
 		itemIds: batchItemIds,
 		selected: selection.selected,
 		onSetSelected: selection.setSelected,
+		scrollToOffset,
+		containerRef,
+	})
+
+	const emptyPartSelected = useMemo(() => new Set<string>(), [])
+	const {
+		isBatchSelecting: isPartBatchSelecting,
+		startBatchSelect: startPartBatchSelect,
+		updateBatchSelect: updatePartBatchSelect,
+		endBatchSelect: endPartBatchSelect,
+		handleBatchScroll: handlePartBatchScroll,
+		handleBatchLayout: handlePartBatchLayout,
+		handleBatchContentSizeChange: handlePartBatchContentSizeChange,
+	} = useDragBatchSelect<string>({
+		enabled: Boolean(partSelection),
+		rowHeight: PART_BATCH_ROW_HEIGHT,
+		itemIds: partBatchItemIds,
+		selected: partSelection?.selectedKeys ?? emptyPartSelected,
+		onSetSelected: setPartSelectedKeys,
 		scrollToOffset,
 		containerRef,
 	})
@@ -542,12 +638,32 @@ export function TrackList({
 	const renderTrackItem = renderCustomItem ?? renderItemDefault
 
 	const renderDisplayRow = useCallback(
-		({ item: row }: { item: RemoteDisplayRow }) => {
+		({
+			item: row,
+			index: rowIndex,
+		}: {
+			item: RemoteDisplayRow
+			index: number
+		}) => {
+			const isPartSelectActive = partSelection !== null
 			if (row.kind === 'multipage-loading') {
-				return <MultiPageLoadingRow />
+				return (
+					<View
+						pointerEvents={isPartSelectActive ? 'none' : 'auto'}
+						style={isPartSelectActive ? styles.dimmedRow : undefined}
+					>
+						<MultiPageLoadingRow />
+					</View>
+				)
 			}
 			if (row.kind === 'multipage-part') {
-				const canSelectPart = !selection.active
+				const parentBvid = row.parentTrack.bilibiliMetadata.bvid
+				const canSelectPart = !selection.active && !isPartSelectActive
+				const isInPartScope =
+					isPartSelectActive && partSelection.bvid === parentBvid
+				const isDimmedPart = isPartSelectActive && !isInPartScope
+				const isPartSelected =
+					isInPartScope && partSelection.selectedKeys.has(row.part.uniqueKey)
 				return (
 					<SwipeableTrackRow
 						resetKey={row.key}
@@ -555,13 +671,35 @@ export function TrackList({
 						canSelect={canSelectPart}
 						canDelete={false}
 						onSwipeSelect={() => {
-							selection.enter(row.parentTrack.id)
+							enterPartSelection(parentBvid, row.allParts, row.part.uniqueKey)
 						}}
 					>
 						<MultiPageSubRow
 							partNumber={row.partNumber}
 							track={row.part}
 							isLastPart={row.isLastPart}
+							selectMode={isInPartScope}
+							isSelected={isPartSelected}
+							dimmed={isDimmedPart}
+							onToggleSelect={() => togglePartSelected(row.part.uniqueKey)}
+							onLongPressEnterSelect={
+								canSelectPart
+									? () =>
+											enterPartSelection(
+												parentBvid,
+												row.allParts,
+												row.part.uniqueKey,
+											)
+									: undefined
+							}
+							batchRowIndex={isInPartScope ? rowIndex : undefined}
+							onBatchSelectStart={
+								isInPartScope ? startPartBatchSelect : undefined
+							}
+							onBatchSelectUpdate={
+								isInPartScope ? updatePartBatchSelect : undefined
+							}
+							onBatchSelectEnd={isInPartScope ? endPartBatchSelect : undefined}
 							onPress={() =>
 								onPlayPart(row.parentTrack, row.part, row.allParts)
 							}
@@ -580,9 +718,11 @@ export function TrackList({
 			} as unknown as ListRenderItemInfoWithExtraData<BilibiliTrack, ExtraData>)
 			if (!itemNode) return null
 
-			const canSwipeSelect = !selection.active
+			const canSwipeSelect = !selection.active && !isPartSelectActive
 			const canSwipeDelete =
-				!selection.active && typeof onDeleteTrack === 'function'
+				!selection.active &&
+				!isPartSelectActive &&
+				typeof onDeleteTrack === 'function'
 
 			return (
 				<SwipeableTrackRow
@@ -608,31 +748,60 @@ export function TrackList({
 						)
 					}}
 				>
-					{itemNode}
+					<View
+						pointerEvents={isPartSelectActive ? 'none' : 'auto'}
+						style={isPartSelectActive ? styles.dimmedRow : undefined}
+					>
+						{itemNode}
+					</View>
 				</SwipeableTrackRow>
 			)
 		},
 		[
+			endPartBatchSelect,
+			enterPartSelection,
 			extraData,
 			onDeleteTrack,
 			onPlayPart,
+			partSelection,
 			renderTrackItem,
 			selection,
+			startPartBatchSelect,
+			togglePartSelected,
 			trackMenuItems,
 			tracks,
+			updatePartBatchSelect,
 		],
+	)
+
+	const listExtraData = useMemo(
+		() => ({ ...extraData, partSelection }),
+		[extraData, partSelection],
 	)
 
 	return (
 		<View
 			ref={containerRef}
 			style={styles.listContainer}
-			onLayout={(event) => handleBatchLayout(event.nativeEvent.layout.height)}
+			onLayout={(event) => {
+				const h = event.nativeEvent.layout.height
+				handleBatchLayout(h)
+				handlePartBatchLayout(h)
+			}}
 		>
+			{partSelection && (
+				<MultiPageSelectionBar
+					parts={partSelection.parts}
+					selectedKeys={partSelection.selectedKeys}
+					scope='RemoteTrackList.MultiPage'
+					onToggleSelectAll={toggleSelectAllParts}
+					onClose={() => setPartSelection(null)}
+				/>
+			)}
 			<LegendList
 				ref={activeListRef}
 				data={displayRows}
-				extraData={extraData}
+				extraData={listExtraData}
 				renderItem={renderDisplayRow}
 				getItemType={getItemType}
 				recycleItems
@@ -665,13 +834,18 @@ export function TrackList({
 						</Text>
 					)
 				}
-				scrollEnabled={!isBatchSelecting && (scrollEnabled ?? true)}
+				scrollEnabled={
+					!isBatchSelecting && !isPartBatchSelecting && (scrollEnabled ?? true)
+				}
 				onScroll={(event) => {
-					handleBatchScroll(event.nativeEvent.contentOffset.y)
+					const offsetY = event.nativeEvent.contentOffset.y
+					handleBatchScroll(offsetY)
+					handlePartBatchScroll(offsetY)
 					onScroll?.(event)
 				}}
 				onContentSizeChange={(width, height) => {
 					handleBatchContentSizeChange(height)
+					handlePartBatchContentSizeChange(height)
 					onContentSizeChange?.(width, height)
 				}}
 				{...(flashListProps as unknown as Partial<
@@ -685,6 +859,9 @@ export function TrackList({
 const styles = StyleSheet.create({
 	listContainer: {
 		flex: 1,
+	},
+	dimmedRow: {
+		opacity: 0.45,
 	},
 	footerLoadingContainer: {
 		flexDirection: 'row',

@@ -8,7 +8,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Icon, Text } from 'react-native-paper'
 import Animated, {
 	FadeIn,
@@ -26,6 +26,7 @@ import {
 	usePlayerChristmasThemeEnabled,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import * as Haptics from '@/utils/haptics'
 
@@ -41,6 +42,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	paused = false,
 	onRequestClose,
 	onRequestFullscreen,
+	onLongPress,
 	compact = false,
 	style,
 }: {
@@ -51,6 +53,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	paused?: boolean
 	onRequestClose: () => void
 	onRequestFullscreen: () => void
+	onLongPress?: () => void
 	compact?: boolean
 	style?: ComponentProps<typeof Animated.View>['style']
 }) {
@@ -59,6 +62,8 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	const toggleResizeMode = usePlayerVideoStore(
 		(state) => state.toggleResizeMode,
 	)
+	const enableDanmaku = usePlayerVideoStore((state) => state.enableDanmaku)
+	const toggleDanmaku = usePlayerVideoStore((state) => state.toggleDanmaku)
 	const isPlaying = useIsPlaying()
 	const isChristmasTheme = usePlayerChristmasThemeEnabled()
 
@@ -68,9 +73,11 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 
 	const lastTapAtRef = useRef(0)
 	const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const longPressHandledRef = useRef(false)
 	const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
 	const enterScale = useSharedValue(0.95)
+	const fillScale = useSharedValue(1)
 	const posterOpacity = useSharedValue(1)
 	const hudOpacity = useSharedValue(1)
 
@@ -83,8 +90,22 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	const loading = videoCtx?.loading ?? false
 	const error = videoCtx?.error ?? null
 	const sourceUrl = videoCtx?.sourceUrl ?? null
+	const videoAspect = videoCtx?.aspectRatio ?? 16 / 9
 	const isWaiting =
 		active && !paused && !error && (!isFrameReady || isBuffering || loading)
+
+	// 小屏卡片比例接近视频比例时，cover 模式下补充轻度放大以保证“填充”有明确视觉反馈
+	useEffect(() => {
+		const cardAspect = width / Math.max(1, height)
+		const needsExtraZoom =
+			resizeMode === 'cover' && Math.abs(cardAspect / videoAspect - 1) < 0.08
+		fillScale.set(
+			withTiming(needsExtraZoom ? 1.16 : 1, {
+				duration: 220,
+				easing: EASING_EMPHASIZED_DECEL,
+			}),
+		)
+	}, [resizeMode, width, height, videoAspect, fillScale])
 
 	useEffect(() => {
 		posterOpacity.set(
@@ -157,6 +178,10 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	}, [clearHudTimer])
 
 	const handleSurfacePress = useCallback(() => {
+		if (longPressHandledRef.current) {
+			longPressHandledRef.current = false
+			return
+		}
 		const now = Date.now()
 		if (now - lastTapAtRef.current <= DOUBLE_TAP_WINDOW_MS) {
 			lastTapAtRef.current = 0
@@ -180,6 +205,18 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 			})
 		}, DOUBLE_TAP_WINDOW_MS)
 	}, [onRequestClose])
+
+	const handleSurfaceLongPress = useCallback(() => {
+		if (!onLongPress) return
+		longPressHandledRef.current = true
+		if (singleTapTimerRef.current) {
+			clearTimeout(singleTapTimerRef.current)
+			singleTapTimerRef.current = null
+		}
+		lastTapAtRef.current = 0
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Long_Press)
+		onLongPress()
+	}, [onLongPress])
 
 	const handleReady = useCallback(
 		(event: {
@@ -217,6 +254,10 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 		transform: [{ scale: enterScale.value }],
 	}))
 
+	const videoFillScaleStyle = useAnimatedStyle(() => ({
+		transform: [{ scale: fillScale.value }],
+	}))
+
 	const posterAnimStyle = useAnimatedStyle(() => ({
 		opacity: posterOpacity.value,
 	}))
@@ -233,9 +274,13 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	const accentColor = isChristmasTheme
 		? PLAYER_CHRISTMAS_GOLD.champagneBright
 		: '#FFFFFF'
+	const activeBtnBg = isChristmasTheme
+		? 'rgba(232, 197, 123, 0.28)'
+		: 'rgba(255, 255, 255, 0.24)'
 	const btnSize = compact ? 30 : 34
 	const iconSize = compact ? 17 : 19
 	const showQualitySwitcher = videoCtx.availableQualities.length > 0
+	const qualityDropdownMaxH = Math.max(76, height - (compact ? 48 : 56))
 
 	return (
 		<Animated.View
@@ -255,19 +300,33 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 			testID='player-synced-video-card'
 		>
 			{sourceUrl ? (
-				<NativeSyncedVideoView
-					style={StyleSheet.absoluteFill}
-					sourceUrl={sourceUrl}
-					headers={videoCtx.headers}
-					active={active && !paused}
-					paused={paused}
-					resizeMode={resizeMode}
-					reloadNonce={videoCtx.reloadNonce}
-					onReady={handleReady}
-					onBuffering={handleBuffering}
-					onError={handleError}
-				/>
+				<Animated.View style={[StyleSheet.absoluteFill, videoFillScaleStyle]}>
+					<NativeSyncedVideoView
+						style={StyleSheet.absoluteFill}
+						sourceUrl={sourceUrl}
+						backupUrls={videoCtx.backupUrls}
+						indexRangeEnd={videoCtx.indexRangeEnd}
+						headers={videoCtx.headers}
+						active={active && !paused}
+						paused={paused}
+						resizeMode={resizeMode}
+						reloadNonce={videoCtx.reloadNonce}
+						onReady={handleReady}
+						onBuffering={handleBuffering}
+						onError={handleError}
+					/>
+				</Animated.View>
 			) : null}
+
+			{/* B 站弹幕覆盖层 */}
+			<VideoDanmakuOverlay
+				items={videoCtx.danmakuItems}
+				width={width}
+				height={height}
+				active={active && enableDanmaku && isFrameReady && !error}
+				paused={paused}
+				compact={compact}
+			/>
 
 			{/* 首帧就绪前展示当前封面作为过渡遮罩，避免黑屏闪烁 */}
 			<Animated.View
@@ -291,12 +350,17 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 				<View style={styles.posterScrim} />
 			</Animated.View>
 
-			{/* 轻点显隐控制层，双击退出视频模式 */}
+			{/* 轻点显隐控制层，双击退出视频模式，长按切换原生/分栏布局 */}
 			<Pressable
 				style={StyleSheet.absoluteFill}
+				onPressIn={() => {
+					longPressHandledRef.current = false
+				}}
 				onPress={handleSurfacePress}
+				onLongPress={onLongPress ? handleSurfaceLongPress : undefined}
+				delayLongPress={420}
 				accessibilityRole='button'
-				accessibilityLabel='同步视频画面，轻点显示控制，双击返回封面'
+				accessibilityLabel='同步视频画面，轻点显示控制，双击返回封面，长按切换播放器布局'
 			/>
 
 			{/* 加载/缓冲提示胶囊 */}
@@ -371,7 +435,10 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 					hudAnimStyle,
 				]}
 			>
-				<View style={styles.qualityRow}>
+				<View
+					pointerEvents='box-none'
+					style={styles.qualityAnchor}
+				>
 					{showQualitySwitcher && (
 						<Pressable
 							onPress={() => {
@@ -395,45 +462,96 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 							>
 								{videoCtx.activeQuality?.label ?? '清晰度'}
 							</Text>
+							<Icon
+								source={qualityMenuOpen ? 'chevron-up' : 'chevron-down'}
+								size={compact ? 12 : 14}
+								color={accentColor}
+							/>
 						</Pressable>
 					)}
-					{qualityMenuOpen &&
-						videoCtx.availableQualities.map((q) => {
-							const isSelected = videoCtx.activeQuality?.qn === q.qn
-							return (
-								<Pressable
-									key={q.qn}
-									onPress={() => {
-										void Haptics.performHaptics(
-											Haptics.AndroidHaptics.Clock_Tick,
-										)
-										videoCtx.selectQuality(q.qn)
-										setQualityMenuOpen(false)
-									}}
-									style={({ pressed }) => [
-										styles.qualityOptionPill,
-										isSelected && {
-											backgroundColor: isChristmasTheme
-												? 'rgba(232, 197, 123, 0.34)'
-												: 'rgba(255, 255, 255, 0.28)',
-										},
-										{ opacity: pressed ? 0.72 : 1 },
-									]}
-								>
-									<Text
-										style={[
-											styles.qualityText,
-											compact && styles.qualityTextCompact,
-										]}
-									>
-										{q.label}
-									</Text>
-								</Pressable>
-							)
-						})}
+					{qualityMenuOpen && (
+						<Animated.View
+							entering={FadeIn.duration(140)}
+							exiting={FadeOut.duration(120)}
+							style={styles.qualityDropdown}
+						>
+							<ScrollView
+								nestedScrollEnabled
+								showsVerticalScrollIndicator={false}
+								style={{ maxHeight: qualityDropdownMaxH }}
+								contentContainerStyle={styles.qualityDropdownContent}
+							>
+								{videoCtx.availableQualities.map((q) => {
+									const isSelected = videoCtx.activeQuality?.qn === q.qn
+									return (
+										<Pressable
+											key={q.qn}
+											onPress={() => {
+												void Haptics.performHaptics(
+													Haptics.AndroidHaptics.Clock_Tick,
+												)
+												videoCtx.selectQuality(q.qn)
+												setQualityMenuOpen(false)
+											}}
+											style={({ pressed }) => [
+												styles.qualityOptionPill,
+												compact && styles.qualityOptionPillCompact,
+												isSelected && {
+													backgroundColor: activeBtnBg,
+													borderColor: isChristmasTheme
+														? 'rgba(255, 214, 140, 0.45)'
+														: 'rgba(255, 255, 255, 0.42)',
+												},
+												{ opacity: pressed ? 0.72 : 1 },
+											]}
+										>
+											<Text
+												style={[
+													styles.qualityText,
+													compact && styles.qualityTextCompact,
+													isSelected && { color: accentColor },
+												]}
+											>
+												{q.label}
+											</Text>
+										</Pressable>
+									)
+								})}
+							</ScrollView>
+						</Animated.View>
+					)}
 				</View>
 
 				<View style={styles.hudRightButtons}>
+					<Pressable
+						onPress={() => {
+							void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+							toggleDanmaku()
+						}}
+						hitSlop={6}
+						style={({ pressed }) => [
+							styles.hudIconBtn,
+							{
+								width: btnSize,
+								height: btnSize,
+								borderRadius: btnSize / 2,
+								backgroundColor: enableDanmaku
+									? activeBtnBg
+									: 'rgba(12, 12, 16, 0.58)',
+								opacity: pressed ? 0.68 : 1,
+							},
+						]}
+						accessibilityRole='button'
+						accessibilityLabel={enableDanmaku ? '关闭弹幕' : '开启弹幕'}
+					>
+						<Icon
+							source={
+								enableDanmaku ? 'comment-text-outline' : 'comment-off-outline'
+							}
+							size={iconSize}
+							color={enableDanmaku ? accentColor : 'rgba(255, 255, 255, 0.7)'}
+						/>
+					</Pressable>
 					<Pressable
 						onPress={() => {
 							void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
@@ -446,6 +564,10 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 								width: btnSize,
 								height: btnSize,
 								borderRadius: btnSize / 2,
+								backgroundColor:
+									resizeMode === 'cover'
+										? activeBtnBg
+										: 'rgba(12, 12, 16, 0.58)',
 								opacity: pressed ? 0.68 : 1,
 							},
 						]}
@@ -461,7 +583,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 									: 'aspect-ratio'
 							}
 							size={iconSize}
-							color='#FFFFFF'
+							color={resizeMode === 'cover' ? accentColor : '#FFFFFF'}
 						/>
 					</Pressable>
 					<Pressable
@@ -600,24 +722,26 @@ const styles = StyleSheet.create({
 		left: 10,
 		right: 10,
 		flexDirection: 'row',
-		alignItems: 'center',
+		alignItems: 'flex-start',
 		justifyContent: 'space-between',
 		gap: 8,
+		zIndex: 10,
 	},
 	hudTopBarCompact: {
 		top: 8,
 		left: 8,
 		right: 8,
 	},
-	qualityRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		flexWrap: 'wrap',
-		gap: 6,
-		flexShrink: 1,
+	qualityAnchor: {
+		alignItems: 'flex-start',
+		position: 'relative',
 	},
 	qualityPill: {
-		paddingHorizontal: 10,
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 2,
+		paddingLeft: 10,
+		paddingRight: 7,
 		paddingVertical: 5,
 		borderRadius: 999,
 		backgroundColor: 'rgba(12, 12, 16, 0.58)',
@@ -625,16 +749,34 @@ const styles = StyleSheet.create({
 		borderColor: 'rgba(255, 255, 255, 0.18)',
 	},
 	qualityPillCompact: {
-		paddingHorizontal: 8,
+		paddingLeft: 8,
+		paddingRight: 5,
 		paddingVertical: 4,
 	},
-	qualityOptionPill: {
-		paddingHorizontal: 9,
-		paddingVertical: 5,
-		borderRadius: 999,
-		backgroundColor: 'rgba(12, 12, 16, 0.72)',
+	qualityDropdown: {
+		marginTop: 6,
+		borderRadius: 12,
+		backgroundColor: 'rgba(12, 12, 16, 0.78)',
 		borderWidth: StyleSheet.hairlineWidth,
 		borderColor: 'rgba(255, 255, 255, 0.16)',
+		overflow: 'hidden',
+	},
+	qualityDropdownContent: {
+		padding: 4,
+		gap: 4,
+	},
+	qualityOptionPill: {
+		paddingHorizontal: 10,
+		paddingVertical: 5,
+		borderRadius: 8,
+		backgroundColor: 'transparent',
+		borderWidth: StyleSheet.hairlineWidth,
+		borderColor: 'transparent',
+		alignItems: 'center',
+	},
+	qualityOptionPillCompact: {
+		paddingHorizontal: 8,
+		paddingVertical: 4,
 	},
 	qualityText: {
 		color: '#FFFFFF',

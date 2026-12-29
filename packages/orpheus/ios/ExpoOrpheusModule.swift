@@ -1008,8 +1008,13 @@ public class ExpoOrpheusModule: Module {
 
   @MainActor
   private static func isTabBarInteracting(in root: UIView, depth: Int) -> Bool {
-      if depth > 5 { return false }
-      if !root.transform.isIdentity { return true }
+      if depth > 6 { return false }
+      if depth == 0 {
+          let t = root.transform
+          if abs(t.a - 1.0) > 0.02 || abs(t.d - 1.0) > 0.02 {
+              return true
+          }
+      }
       if let control = root as? UIControl, control.isTracking || control.isHighlighted {
           return true
       }
@@ -1029,49 +1034,100 @@ public class ExpoOrpheusModule: Module {
       return false
   }
 
+  private static func isExcludedLiquidGlassClass(_ className: String) -> Bool {
+      let excludedTokens = ["Shadow", "Glow", "Aura", "Portal", "Lens", "Selection", "Indicator", "Highlight"]
+      for token in excludedTokens where className.contains(token) {
+          return true
+      }
+      return false
+  }
+
   @MainActor
   private static func findLiquidGlassPillFrame(
       in root: UIView,
       window: UIWindow,
       depth: Int,
+      buttonUnion: CGRect?,
       best: inout (rect: CGRect, score: CGFloat)?
   ) {
-      if depth > 7 { return }
+      if depth > 9 { return }
       let winWidth = window.bounds.width
       let winHeight = window.bounds.height
 
       for subview in root.subviews {
-          if subview.isHidden || subview.alpha <= 0.01 || !subview.transform.isIdentity { continue }
-          let rect = subview.convert(subview.bounds, to: window)
-          let cr = max(subview.layer.cornerRadius, subview.layer.sublayers?.first?.cornerRadius ?? 0)
-          let minCorner = min(16.0, rect.height * 0.35)
-          let centerOffset = abs(rect.midX - winWidth / 2.0)
-          if rect.width >= 140,
-             rect.width <= winWidth - 24,
-             rect.height >= 34,
-             rect.height <= 78,
-             rect.minY > winHeight * 0.5,
-             cr >= minCorner,
-             centerOffset <= 80 {
-              // 优先贴合居中的胶囊主体（高度接近常规胶囊且水平偏移小）
-              let score = rect.width - centerOffset * 2.0
-              if best == nil || score > best!.score {
-                  best = (rect: rect, score: score)
+          if subview.isHidden || subview.alpha <= 0.01 { continue }
+          let className = NSStringFromClass(type(of: subview))
+          if !isExcludedLiquidGlassClass(className) {
+              let rect = subview.convert(subview.bounds, to: window)
+              let sublayerCorner = subview.layer.sublayers?.reduce(CGFloat(0)) { max($0, $1.cornerRadius) } ?? 0
+              let maxCorner = max(subview.layer.cornerRadius, sublayerCorner)
+              let centerOffset = abs(rect.midX - winWidth / 2.0)
+              let isGlassView = (subview is UIVisualEffectView)
+                  || className.contains("Glass")
+                  || className.contains("Platter")
+              let hasPillCorner = maxCorner >= rect.height * 0.36
+
+              if rect.width >= 140,
+                 rect.width <= winWidth - 20,
+                 rect.height >= 34,
+                 rect.height <= 74,
+                 rect.width >= rect.height * 2.1,
+                 rect.minY > winHeight * 0.5,
+                 centerOffset <= 60,
+                 (hasPillCorner || isGlassView) {
+                  let isClipped = subview.clipsToBounds || subview.layer.masksToBounds
+                  let isExactCapsuleCorner = abs(maxCorner - rect.height / 2.0) <= 4.0
+                  let visualBonus: CGFloat = ((subview is UIVisualEffectView) ? 40.0 : 0.0)
+                      + (isClipped ? 24.0 : 0.0)
+                      + (isExactCapsuleCorner ? 20.0 : 0.0)
+                      + (isGlassView ? 12.0 : 0.0)
+
+                  if let union = buttonUnion {
+                      let encloses = rect.minX <= union.minX + 4.0
+                          && rect.maxX >= union.maxX - 4.0
+                          && rect.minY <= union.minY + 4.0
+                          && rect.maxY >= union.maxY - 4.0
+                      let notBloated = rect.width <= union.width + 44.0
+                          && rect.height <= union.height + 24.0
+                      if encloses && notBloated {
+                          let excessW = max(0, rect.width - union.width)
+                          let excessH = max(0, rect.height - union.height)
+                          let score = visualBonus - excessW * 2.0 - excessH * 3.0 - centerOffset * 2.0
+                          if best == nil || score > best!.score {
+                              best = (rect: rect, score: score)
+                          }
+                      }
+                  } else {
+                      let areaPenalty = (rect.width * rect.height) * 0.002
+                      let score = visualBonus - areaPenalty - centerOffset * 2.0
+                      if best == nil || score > best!.score {
+                          best = (rect: rect, score: score)
+                      }
+                  }
               }
           }
-          findLiquidGlassPillFrame(in: subview, window: window, depth: depth + 1, best: &best)
+          findLiquidGlassPillFrame(in: subview, window: window, depth: depth + 1, buttonUnion: buttonUnion, best: &best)
       }
   }
 
   @MainActor
   private static func collectTabBarButtonUnion(in root: UIView, window: UIWindow, depth: Int, unionRect: inout CGRect?) {
-      if depth > 7 { return }
+      if depth > 9 { return }
+      let winWidth = window.bounds.width
       for subview in root.subviews {
           if subview.isHidden || subview.alpha <= 0.01 { continue }
           let className = NSStringFromClass(type(of: subview))
-          let isButtonLike = (subview is UIControl) || className.contains("TabBarButton")
+          let isButtonLike = (subview is UIControl)
+              || className.contains("TabBarButton")
+              || className.contains("TabButton")
+              || className.contains("TabBarItem")
+              || className.contains("PlatterItem")
           let rect = subview.convert(subview.bounds, to: window)
-          if isButtonLike && rect.width >= 28 && rect.height >= 26 && rect.height <= 72 {
+          if isButtonLike
+              && rect.width >= 26
+              && rect.width <= winWidth * 0.45
+              && rect.height >= 24
+              && rect.height <= 74 {
               unionRect = unionRect.map { $0.union(rect) } ?? rect
           } else {
               collectTabBarButtonUnion(in: subview, window: window, depth: depth + 1, unionRect: &unionRect)
@@ -1093,17 +1149,19 @@ public class ExpoOrpheusModule: Module {
       guard let tabBar = findVisibleTabBar(in: window) else { return nil }
       if isTabBarInteracting(in: tabBar, depth: 0) { return nil }
 
+      var buttonUnion: CGRect?
+      collectTabBarButtonUnion(in: tabBar, window: window, depth: 0, unionRect: &buttonUnion)
+
       var best: (rect: CGRect, score: CGFloat)?
-      findLiquidGlassPillFrame(in: tabBar, window: window, depth: 0, best: &best)
+      findLiquidGlassPillFrame(in: tabBar, window: window, depth: 0, buttonUnion: buttonUnion, best: &best)
 
       let pillRect: CGRect
       if let found = best?.rect {
           pillRect = found
+      } else if let union = buttonUnion {
+          pillRect = union.insetBy(dx: -4, dy: -2)
       } else {
-          var buttonUnion: CGRect?
-          collectTabBarButtonUnion(in: tabBar, window: window, depth: 0, unionRect: &buttonUnion)
-          guard let union = buttonUnion else { return nil }
-          pillRect = union.insetBy(dx: -6, dy: -4)
+          return nil
       }
 
       let winHeight = window.bounds.height

@@ -70,8 +70,11 @@ export {
 } from './LiquidGlassView'
 
 export {
+	fetchBilibiliDanmaku,
 	isNativeSyncedVideoSupported,
 	NativeSyncedVideoView,
+	prewarmSyncedVideo,
+	type BilibiliDanmakuItem,
 	type NativeSyncedVideoViewProps,
 	type SyncedVideoBufferingEvent,
 	type SyncedVideoErrorEvent,

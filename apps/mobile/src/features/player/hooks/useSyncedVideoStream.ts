@@ -1,5 +1,10 @@
-import { Orpheus, type BilibiliCdnPreference } from '@bbplayer/orpheus'
+import {
+	Orpheus,
+	prewarmSyncedVideo,
+	type BilibiliCdnPreference,
+} from '@bbplayer/orpheus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Platform } from 'react-native'
 
 import { useAppStore, serializeCookieObject } from '@/hooks/stores/useAppStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
@@ -21,6 +26,14 @@ export interface VideoQualityCandidate {
 	height: number
 	urls: string[]
 	isProgressive: boolean
+	codecs: string
+	isHevc: boolean
+	indexRangeEnd?: number
+	avcFallback?: {
+		urls: string[]
+		codecs: string
+		indexRangeEnd?: number
+	}
 }
 
 interface CachedVideoStream {
@@ -86,6 +99,15 @@ function extractUrlDeadlineMs(url: string | undefined): number | null {
 	}
 }
 
+function parseIndexRangeEnd(item: BilibiliVideoDashItem): number | undefined {
+	const raw =
+		item.segment_base?.index_range ?? item.SegmentBase?.indexRange ?? ''
+	if (!raw) return undefined
+	const parts = raw.split('-')
+	const end = Number(parts[1])
+	return Number.isFinite(end) && end > 0 ? Math.floor(end) : undefined
+}
+
 function readCachedStream(key: string): CachedVideoStream | null {
 	const entry = streamCache.get(key)
 	if (!entry) return null
@@ -93,7 +115,6 @@ function readCachedStream(key: string): CachedVideoStream | null {
 		streamCache.delete(key)
 		return null
 	}
-	// LRU refresh
 	streamCache.delete(key)
 	streamCache.set(key, entry)
 	return entry
@@ -209,13 +230,44 @@ function isAvcCodec(item: BilibiliVideoDashItem): boolean {
 	return item.codecid === 7 || codec.startsWith('avc')
 }
 
+function isHevcCodec(item: BilibiliVideoDashItem): boolean {
+	const codec = (item.codecs ?? '').toLowerCase()
+	return (
+		item.codecid === 12 || codec.startsWith('hvc1') || codec.startsWith('hev1')
+	)
+}
+
+interface ParsedVariant {
+	item: BilibiliVideoDashItem
+	urls: string[]
+	codecs: string
+	indexRangeEnd?: number
+	bandwidth: number
+}
+
+function pickLowerBandwidth(
+	current: ParsedVariant | undefined,
+	next: ParsedVariant,
+): ParsedVariant {
+	if (!current) return next
+	if (next.bandwidth > 0 && current.bandwidth === 0) return next
+	if (current.bandwidth > 0 && next.bandwidth === 0) return current
+	return next.bandwidth < current.bandwidth ? next : current
+}
+
+/**
+ * 参考 BiliMusic-Desktop select_video_for_platform 策略：
+ * - iOS 优先硬解码率更低、首帧更快的 HEVC (hvc1)，同时保留同清晰度 AVC 作为故障回退
+ * - 同编码内优先较低有效码率，缩短开播缓冲时间
+ */
 function parseDashCandidates(
 	response: BilibiliVideoStreamResponse,
 ): VideoQualityCandidate[] {
 	const videoItems = response.dash?.video ?? []
-	const bestByQn = new Map<
+	const preferHevc = Platform.OS === 'ios'
+	const byQn = new Map<
 		number,
-		{ item: BilibiliVideoDashItem; urls: string[] }
+		{ hevc?: ParsedVariant; avc?: ParsedVariant; other?: ParsedVariant }
 	>()
 
 	for (const item of videoItems) {
@@ -227,33 +279,52 @@ function parseDashCandidates(
 		)
 		if (urls.length === 0) continue
 
-		const existing = bestByQn.get(item.id)
-		if (!existing) {
-			bestByQn.set(item.id, { item, urls })
-			continue
+		const variant: ParsedVariant = {
+			item,
+			urls,
+			codecs: item.codecs ?? '',
+			indexRangeEnd: parseIndexRangeEnd(item),
+			bandwidth: item.bandwidth ?? 0,
 		}
-		const newIsAvc = isAvcCodec(item)
-		const oldIsAvc = isAvcCodec(existing.item)
-		// 优先选择硬解兼容性最好的 AVC，同编码下选码率更高的流
-		if (newIsAvc && !oldIsAvc) {
-			bestByQn.set(item.id, { item, urls })
-		} else if (
-			newIsAvc === oldIsAvc &&
-			(item.bandwidth ?? 0) > (existing.item.bandwidth ?? 0)
-		) {
-			bestByQn.set(item.id, { item, urls })
+		const bucket = byQn.get(item.id) ?? {}
+		if (isHevcCodec(item)) {
+			bucket.hevc = pickLowerBandwidth(bucket.hevc, variant)
+		} else if (isAvcCodec(item)) {
+			bucket.avc = pickLowerBandwidth(bucket.avc, variant)
+		} else {
+			bucket.other = pickLowerBandwidth(bucket.other, variant)
 		}
+		byQn.set(item.id, bucket)
 	}
 
-	return Array.from(bestByQn.entries())
-		.map(([qn, { item, urls }]) => ({
-			qn,
-			label: qualityLabel(qn, item.height ?? 0),
-			width: item.width ?? 0,
-			height: item.height ?? 0,
-			urls,
-			isProgressive: false,
-		}))
+	return Array.from(byQn.entries())
+		.map(([qn, bucket]): VideoQualityCandidate => {
+			const primary = preferHevc
+				? (bucket.hevc ?? bucket.avc ?? bucket.other)!
+				: (bucket.avc ?? bucket.hevc ?? bucket.other)!
+			const isHevc = primary === bucket.hevc
+			const avcFallback =
+				isHevc && bucket.avc
+					? {
+							urls: bucket.avc.urls,
+							codecs: bucket.avc.codecs,
+							indexRangeEnd: bucket.avc.indexRangeEnd,
+						}
+					: undefined
+
+			return {
+				qn,
+				label: qualityLabel(qn, primary.item.height ?? 0),
+				width: primary.item.width ?? 0,
+				height: primary.item.height ?? 0,
+				urls: primary.urls,
+				isProgressive: false,
+				codecs: primary.codecs,
+				isHevc,
+				indexRangeEnd: primary.indexRangeEnd,
+				avcFallback,
+			}
+		})
 		.sort((a, b) => b.qn - a.qn)
 }
 
@@ -274,6 +345,8 @@ function parseProgressiveCandidates(
 			height: 0,
 			urls,
 			isProgressive: true,
+			codecs: '',
+			isHevc: false,
 		},
 	]
 }
@@ -285,9 +358,19 @@ function pickBestCandidate(
 	if (candidates.length === 0) return null
 	const exact = candidates.find((c) => c.qn === preferredQn)
 	if (exact) return exact
-	// candidates 已按 qn 降序排列：优先选 <= preferredQn 的最高画质，否则最低可用画质
 	const lowerOrEqual = candidates.find((c) => c.qn <= preferredQn)
 	return lowerOrEqual ?? candidates[candidates.length - 1]
+}
+
+function buildHeaders(cookieString: string): Record<string, string> {
+	const result: Record<string, string> = {
+		Referer: 'https://www.bilibili.com/',
+		'User-Agent': BILIBILI_WEB_USER_AGENT,
+	}
+	if (cookieString) {
+		result.Cookie = cookieString
+	}
+	return result
 }
 
 function resolveVideoStreamCached(
@@ -378,6 +461,9 @@ function resolveVideoStreamCached(
 export function prefetchSyncedVideoStream(
 	track: Track | null | undefined,
 ): void {
+	const enableSyncedVideo =
+		useAppStore.getState().settings.enableSyncedVideo ?? true
+	if (!enableSyncedVideo) return
 	if (track?.source !== 'bilibili') return
 	const bvid = track.bilibiliMetadata.bvid
 	if (!bvid) return
@@ -385,21 +471,40 @@ export function prefetchSyncedVideoStream(
 	const cookieObj = useAppStore.getState().bilibiliCookie
 	const cookie = cookieObj ? serializeCookieObject(cookieObj) : ''
 	const key = buildCacheKey(bvid, trackCid, hashCookie(cookie))
-	if (readCachedStream(key) || inFlightResolves.has(key)) return
 	const preferredQn = usePlayerVideoStore.getState().preferredQuality
-	void resolveVideoStreamCached(
-		bvid,
-		trackCid,
-		hashCookie(cookie),
-		preferredQn,
-	).catch(() => {
-		// 后台预热失败静默忽略，实际双击切视频时会重试并反馈错误
-	})
+	const headers = buildHeaders(cookie)
+
+	const prewarmBest = (resolved: CachedVideoStream) => {
+		const best = pickBestCandidate(resolved.candidates, preferredQn)
+		if (!best || best.isProgressive || !best.urls[0]) return
+		void prewarmSyncedVideo(
+			best.urls[0],
+			best.urls.slice(1),
+			headers,
+			best.indexRangeEnd,
+		)
+	}
+
+	const cached = readCachedStream(key)
+	if (cached) {
+		prewarmBest(cached)
+		return
+	}
+	if (inFlightResolves.has(key)) return
+
+	void resolveVideoStreamCached(bvid, trackCid, hashCookie(cookie), preferredQn)
+		.then(prewarmBest)
+		.catch(() => {
+			// 后台预热失败静默忽略，实际双击切视频时会重试并反馈错误
+		})
 }
 
 export interface SyncedVideoStreamState {
 	trackKey: string | null
+	cid: number | null
 	sourceUrl: string | null
+	backupUrls: string[]
+	indexRangeEnd: number | undefined
 	headers: Record<string, string>
 	loading: boolean
 	error: string | null
@@ -433,12 +538,14 @@ export function useSyncedVideoStream({
 	>([])
 	const [activeQuality, setActiveQuality] =
 		useState<VideoQualityCandidate | null>(null)
+	const [resolvedCid, setResolvedCid] = useState<number | null>(null)
 	const [urlIndex, setUrlIndex] = useState(0)
 	const [reloadNonce, setReloadNonce] = useState(0)
 	const [fetchTrigger, setFetchTrigger] = useState(0)
 
 	const generationRef = useRef(0)
 	const triedProgressiveRef = useRef(false)
+	const triedAvcFallbackRef = useRef(false)
 	const resolvedCidRef = useRef<number | null>(null)
 	const activeQualityRef = useRef<VideoQualityCandidate | null>(null)
 	const urlIndexRef = useRef(0)
@@ -463,23 +570,15 @@ export function useSyncedVideoStream({
 		[bilibiliCookie],
 	)
 	const cookieHash = useMemo(() => hashCookie(cookieString), [cookieString])
-
-	const headers = useMemo<Record<string, string>>(() => {
-		const result: Record<string, string> = {
-			Referer: 'https://www.bilibili.com/',
-			'User-Agent': BILIBILI_WEB_USER_AGENT,
-		}
-		if (cookieString) {
-			result.Cookie = cookieString
-		}
-		return result
-	}, [cookieString])
+	const headers = useMemo(() => buildHeaders(cookieString), [cookieString])
 
 	useEffect(() => {
 		if (!enabled || !bvid) {
 			generationRef.current += 1
 			triedProgressiveRef.current = false
+			triedAvcFallbackRef.current = false
 			resolvedCidRef.current = null
+			setResolvedCid(null)
 			setLoading(false)
 			setError(null)
 			setAvailableQualities([])
@@ -490,11 +589,13 @@ export function useSyncedVideoStream({
 
 		const generation = ++generationRef.current
 		triedProgressiveRef.current = false
+		triedAvcFallbackRef.current = false
 		resolvedCidRef.current = null
 		const cacheKey = buildCacheKey(bvid, trackCid, cookieHash)
 		const cached = readCachedStream(cacheKey)
 		if (cached) {
 			resolvedCidRef.current = cached.cid
+			setResolvedCid(cached.cid)
 			const selected = pickBestCandidate(
 				cached.candidates,
 				preferredQualityRef.current,
@@ -508,6 +609,7 @@ export function useSyncedVideoStream({
 			return
 		}
 
+		setResolvedCid(null)
 		setLoading(true)
 		setError(null)
 		setAvailableQualities([])
@@ -526,6 +628,7 @@ export function useSyncedVideoStream({
 				)
 				if (!isCurrent()) return
 				resolvedCidRef.current = resolved.cid
+				setResolvedCid(resolved.cid)
 				const selected = pickBestCandidate(
 					resolved.candidates,
 					preferredQualityRef.current,
@@ -551,6 +654,7 @@ export function useSyncedVideoStream({
 			setPreferredQuality(qn)
 			const found = availableQualities.find((c) => c.qn === qn)
 			if (!found) return
+			triedAvcFallbackRef.current = false
 			setError(null)
 			setActiveQuality(found)
 			setUrlIndex(0)
@@ -576,6 +680,7 @@ export function useSyncedVideoStream({
 				code,
 				message,
 				qn: current?.qn,
+				codecs: current?.codecs,
 				isProgressive: current?.isProgressive,
 				urlIndex: currentIdx,
 			})
@@ -587,7 +692,29 @@ export function useSyncedVideoStream({
 				return
 			}
 
-			// 2. DASH 全部失败时自动回退到渐进式 MP4 (fnval=1)，并清除可能过期的缓存
+			// 2. HEVC 解码或节点异常时，优先回退到同清晰度的 AVC 兼容流
+			if (
+				current?.isHevc &&
+				current.avcFallback &&
+				!triedAvcFallbackRef.current
+			) {
+				triedAvcFallbackRef.current = true
+				const avcCandidate: VideoQualityCandidate = {
+					...current,
+					urls: current.avcFallback.urls,
+					codecs: current.avcFallback.codecs,
+					indexRangeEnd: current.avcFallback.indexRangeEnd,
+					isHevc: false,
+					avcFallback: undefined,
+				}
+				setError(null)
+				setActiveQuality(avcCandidate)
+				setUrlIndex(0)
+				setReloadNonce((n) => n + 1)
+				return
+			}
+
+			// 3. DASH 全部失败时自动回退到渐进式 MP4 (fnval=1)，并清除可能过期的缓存
 			if (bvid) {
 				streamCache.delete(buildCacheKey(bvid, trackCid, cookieHash))
 			}
@@ -634,10 +761,17 @@ export function useSyncedVideoStream({
 	)
 
 	const sourceUrl = activeQuality?.urls[urlIndex] ?? null
+	const backupUrls = useMemo(
+		() => (activeQuality ? activeQuality.urls.slice(urlIndex + 1) : []),
+		[activeQuality, urlIndex],
+	)
 
 	return {
 		trackKey,
+		cid: resolvedCid,
 		sourceUrl,
+		backupUrls,
+		indexRangeEnd: activeQuality?.indexRangeEnd,
 		headers,
 		loading,
 		error,

@@ -293,14 +293,21 @@ export default function PlayerPage() {
 	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
 	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
 	const lyricsOffsetOpen = useLyricsOffsetKeyboardStore((state) => state.isOpen)
+	const enableSyncedVideo = useAppStore(
+		(state) => state.settings.enableSyncedVideo ?? true,
+	)
 	const isVideoMode = usePlayerVideoStore((state) => state.isVideoMode)
 	const isVideoFullscreen = usePlayerVideoStore((state) => state.isFullscreen)
 
 	useEffect(() => {
-		if (isVideoMode && currentTrack && currentTrack.source !== 'bilibili') {
+		if (
+			isVideoMode &&
+			(!enableSyncedVideo ||
+				(currentTrack && currentTrack.source !== 'bilibili'))
+		) {
 			usePlayerVideoStore.getState().closeVideo()
 		}
-	}, [isVideoMode, currentTrack])
+	}, [isVideoMode, enableSyncedVideo, currentTrack])
 
 	useEffect(() => {
 		return () => {
@@ -931,7 +938,8 @@ export default function PlayerPage() {
 		? transition.to === 'split'
 		: enableSplitPlayerLayout
 	const canUseImmersive =
-		enableImmersivePlayback && (effectiveSplitMode || index === 1)
+		enableImmersivePlayback &&
+		(effectiveSplitMode || index === 1 || isVideoMode)
 	const isInLyricsView = canUseImmersive && transition === null
 	const isLyricsViewUnobstructed =
 		isInLyricsView &&
@@ -957,6 +965,25 @@ export default function PlayerPage() {
 			setIsImmersiveActive(false)
 		}
 	}, [canUseImmersive, commentsOpen])
+
+	useEffect(() => {
+		if (
+			!effectiveSplitMode &&
+			!isLandscape &&
+			isVideoMode &&
+			isImmersiveActive &&
+			index !== 0
+		) {
+			jumpTo('main')
+		}
+	}, [
+		effectiveSplitMode,
+		isLandscape,
+		isVideoMode,
+		isImmersiveActive,
+		index,
+		jumpTo,
+	])
 
 	useEffect(() => {
 		if (
@@ -1149,13 +1176,18 @@ export default function PlayerPage() {
 														externalThumbUpBurstSignal
 													}
 													onLongPressCover={longPressCoverHandler}
-													onDoublePressCover={handleDoublePressCover}
+													onDoublePressCover={
+														enableSyncedVideo
+															? handleDoublePressCover
+															: undefined
+													}
 													isVideoMode={isVideoMode}
 													isVideoPaused={isVideoPaused}
 													coverAnchorRef={normalCoverRef}
 													coverHidden={coverHidden}
 													immersiveMode={isImmersiveActive}
 													immersiveProgress={immersiveProgress}
+													headerTopInset={headerTotalTop}
 													suppressEntranceAnimation={transition !== null}
 													suspendVisuals={transition !== null}
 												/>
@@ -1169,7 +1201,10 @@ export default function PlayerPage() {
 															? 'podcast'
 															: 'music'
 													}
-													scrollEnabled={!playerSliderDragging$.get()}
+													scrollEnabled={
+														!playerSliderDragging$.get() &&
+														!(isVideoMode && isImmersiveActive)
+													}
 													ref={pagerRef}
 													style={styles.tabView}
 													initialPage={index}
@@ -1181,10 +1216,7 @@ export default function PlayerPage() {
 													{[
 														<View
 															key='main'
-															style={[
-																styles.tabView,
-																{ paddingTop: headerTotalTop },
-															]}
+															style={styles.tabView}
 														>
 															<PlayerMainTab
 																jumpTo={jumpTo}
@@ -1197,12 +1229,19 @@ export default function PlayerPage() {
 																	externalThumbUpBurstSignal
 																}
 																onLongPressCover={longPressCoverHandler}
-																onDoublePressCover={handleDoublePressCover}
+																onDoublePressCover={
+																	enableSyncedVideo
+																		? handleDoublePressCover
+																		: undefined
+																}
 																isVideoMode={isVideoMode}
 																isVideoPaused={isVideoPaused}
 																coverAnchorRef={normalCoverRef}
 																coverHidden={coverHidden}
 																suspendVisuals={transition !== null}
+																immersiveMode={isImmersiveActive}
+																immersiveProgress={immersiveProgress}
+																headerTopInset={headerTotalTop}
 															/>
 														</View>,
 														<View
@@ -1250,7 +1289,9 @@ export default function PlayerPage() {
 											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
 											externalOpenOffsetSignal={externalOpenOffsetSignal}
 											onLongPressCover={longPressCoverHandler}
-											onDoublePressCover={handleDoublePressCover}
+											onDoublePressCover={
+												enableSyncedVideo ? handleDoublePressCover : undefined
+											}
 											isVideoMode={isVideoMode}
 											isVideoPaused={isVideoPaused}
 											coverAnchorRef={splitCoverRef}
