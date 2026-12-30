@@ -96,6 +96,9 @@ function useExpansionState() {
 	const origin$ = useObservable<BarOrigin | null>(null)
 	const progress = useSharedValue(0)
 	const closing = useSharedValue(false)
+	// 0 = 底栏飞入/飞出动画（点击底栏、点歌直达、左上角返回、左边缘右滑返回）
+	// 1 = 元素缩放变形动画（手指上滑底栏展开、手指下滑收起播放器）
+	const transitionMode = useSharedValue<0 | 1>(0)
 	const active$ = useObservable(false)
 	const sessionVersion$ = useObservable(0)
 	const handleBackRef = useRef<(() => void) | null>(null)
@@ -131,6 +134,7 @@ function useExpansionState() {
 			handleBackRef,
 			progress,
 			closing,
+			transitionMode,
 			cover,
 			coverRotation,
 			miniTitlePosition,
@@ -146,6 +150,7 @@ function useExpansionState() {
 			origin$,
 			progress,
 			closing,
+			transitionMode,
 			cover,
 			coverRotation,
 			miniTitlePosition,
@@ -187,7 +192,7 @@ export function usePlayerDismissGesture({
 	enableSwipeUpComments?: boolean
 	onOpenComments?: () => void
 } = {}) {
-	const { progress, closing, active$ } = usePlayerExpansion()
+	const { progress, closing, transitionMode, active$ } = usePlayerExpansion()
 	const active = useValue(active$)
 	const { height } = useWindowDimensions()
 	const start = useSharedValue(1)
@@ -204,6 +209,7 @@ export function usePlayerDismissGesture({
 			gestureMode.set(0)
 			if (!canSwipeUp) {
 				gestureMode.set(1)
+				transitionMode.set(1)
 				closing.set(false)
 				cancelAnimation(progress)
 				start.set(progress.value)
@@ -214,6 +220,7 @@ export function usePlayerDismissGesture({
 			if (gestureMode.value === 0) {
 				if (event.translationY > 6) {
 					gestureMode.set(1)
+					transitionMode.set(1)
 					closing.set(false)
 					cancelAnimation(progress)
 					start.set(progress.value)

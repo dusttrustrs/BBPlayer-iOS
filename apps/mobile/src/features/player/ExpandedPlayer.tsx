@@ -27,10 +27,12 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import PagerView from 'react-native-pager-view'
 import { useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
+	clamp,
 	createAnimatedComponent,
 	Easing,
 	Extrapolation,
@@ -203,6 +205,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const {
 		progress,
 		closing,
+		transitionMode,
 		active$,
 		sessionVersion$,
 		scrollX,
@@ -362,8 +365,16 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			pagerRef.current?.setPage(0)
 			return
 		}
+		transitionMode.set(0)
 		settlePlayer(progress, closing, false)
-	}, [menuVisible, enableSplitPlayerLayout, index, progress, closing])
+	}, [
+		menuVisible,
+		enableSplitPlayerLayout,
+		index,
+		progress,
+		closing,
+		transitionMode,
+	])
 
 	const forceDismissPlayer = useCallback(() => {
 		const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
@@ -383,8 +394,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			usePlayerVideoStore.getState().setFullscreen(false)
 		}
 		setMenuVisible(false)
+		transitionMode.set(0)
 		settlePlayer(progress, closing, false)
-	}, [progress, closing])
+	}, [progress, closing, transitionMode])
 
 	useEffect(() => {
 		handleBackRef.current = handleDismiss
@@ -858,8 +870,12 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		enableImmersivePlayback &&
 		(effectiveSplitMode || index === 1 || isVideoMode)
 	const isInLyricsView = canUseImmersive && transition === null
+	const isAutoImmersiveSurface =
+		enableImmersivePlayback &&
+		(effectiveSplitMode || index === 1 || (isVideoMode && !isLandscape))
 	const isLyricsViewUnobstructed =
-		isInLyricsView &&
+		isAutoImmersiveSurface &&
+		transition === null &&
 		isPlayerRouteFocused &&
 		isForeground &&
 		!menuVisible &&
@@ -882,6 +898,19 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			setIsImmersiveActive(false)
 		}
 	}, [canUseImmersive])
+
+	const prevIndexRef = useRef(index)
+	useEffect(() => {
+		const prev = prevIndexRef.current
+		prevIndexRef.current = index
+		if (!effectiveSplitMode && isLandscape) {
+			if (prev === 1 && index === 0) {
+				setIsImmersiveActive(false)
+			} else if (prev === 0 && index === 1) {
+				manualImmersiveOverrideRef.current = false
+			}
+		}
+	}, [index, effectiveSplitMode, isLandscape])
 
 	useEffect(() => {
 		if (
@@ -1023,6 +1052,48 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		modalsCount === 0 &&
 		!lyricsOffsetOpen &&
 		transition === null
+
+	const canLeftEdgeSwipeBack =
+		canSwipeDismissPlayer &&
+		!(isVideoMode && isVideoZoomed) &&
+		(effectiveSplitMode || index === 0)
+	const edgeStart = useSharedValue(1)
+	const edgeDistance = Math.max(width * 0.52, 180)
+	const triggerEdgeBackHaptic = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+	}, [])
+	const leftEdgeBackGesture = usePanGesture({
+		enabled: canLeftEdgeSwipeBack,
+		activeOffsetX: 12,
+		failOffsetY: [-20, 20],
+		onActivate: () => {
+			'worklet'
+			transitionMode.set(0)
+			closing.set(false)
+			cancelAnimation(progress)
+			edgeStart.set(progress.value)
+		},
+		onUpdate: (event) => {
+			'worklet'
+			progress.set(
+				clamp(
+					edgeStart.value - Math.max(0, event.translationX) / edgeDistance,
+					0,
+					1,
+				),
+			)
+		},
+		onDeactivate: (event) => {
+			'worklet'
+			const velocity = event.canceled ? 0 : -event.velocityX / edgeDistance
+			const shouldStayOpen =
+				event.canceled || progress.value + velocity * 0.18 > 0.72
+			if (!shouldStayOpen) {
+				scheduleOnRN(triggerEdgeBackHaptic)
+			}
+			settlePlayer(progress, closing, shouldStayOpen, velocity)
+		},
+	})
 
 	return (
 		<PlayerVideoProvider
@@ -1253,6 +1324,21 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 							)}
 						</View>
 
+						{canLeftEdgeSwipeBack && (
+							<GestureDetector gesture={leftEdgeBackGesture}>
+								<View
+									collapsable={false}
+									style={[
+										styles.leftEdgeBackZone,
+										{
+											top: headerTotalTop,
+											width: Math.max(20, insets.left + 14),
+										},
+									]}
+								/>
+							</GestureDetector>
+						)}
+
 						<View
 							pointerEvents='box-none'
 							style={[styles.headerOverlay, { top: insets.top }]}
@@ -1310,6 +1396,12 @@ const styles = StyleSheet.create({
 	innerContainer: {
 		flex: 1,
 		position: 'relative',
+	},
+	leftEdgeBackZone: {
+		position: 'absolute',
+		left: 0,
+		bottom: 0,
+		zIndex: 25,
 	},
 	headerOverlay: {
 		position: 'absolute',

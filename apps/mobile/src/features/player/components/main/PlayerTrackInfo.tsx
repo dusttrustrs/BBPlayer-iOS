@@ -120,6 +120,7 @@ export const TrackInfo = memo(function TrackInfo({
 	const {
 		contentRef,
 		progress,
+		transitionMode,
 		cover,
 		title,
 		miniTitlePosition,
@@ -493,7 +494,7 @@ export const TrackInfo = memo(function TrackInfo({
 		() => ({
 			opacity: coverHidden
 				? 0
-				: reportExpansionTarget
+				: reportExpansionTarget && transitionMode.value === 1
 					? clamp((progress.value - 0.85) / 0.15, 0, 1)
 					: 1,
 		}),
@@ -504,6 +505,7 @@ export const TrackInfo = memo(function TrackInfo({
 		const handedToContainer =
 			hasCoverImage &&
 			reportExpansionTarget &&
+			transitionMode.value === 1 &&
 			cover.value.size > 0 &&
 			progress.value < 0.995
 		return {
@@ -512,7 +514,7 @@ export const TrackInfo = memo(function TrackInfo({
 	}, [coverHidden, hasCoverImage, reportExpansionTarget])
 
 	const titleReveal = useAnimatedStyle(() => {
-		if (!titleVisible || !reportExpansionTarget) {
+		if (transitionMode.value === 0 || !titleVisible || !reportExpansionTarget) {
 			return {
 				opacity: 1,
 				transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],

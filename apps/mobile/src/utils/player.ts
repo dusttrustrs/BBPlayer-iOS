@@ -4,6 +4,7 @@ import type { Result } from 'neverthrow'
 import { err, ok } from 'neverthrow'
 
 import { trackKeys } from '@/hooks/queries/db/track'
+import { triggerPlayerOpen } from '@/hooks/stores/playerDismissRegistry'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { bilibiliApi } from '@/lib/api/bilibili/api'
 import { queryClient } from '@/lib/config/queryClient'
@@ -166,7 +167,9 @@ async function addToQueue({
 				if (shouldOpenPlayer) {
 					requestAnimationFrame(() => {
 						try {
-							router.navigate('/player')
+							if (!triggerPlayerOpen()) {
+								router.navigate('/player')
+							}
 						} catch {
 							// ignore navigation timing errors
 						}

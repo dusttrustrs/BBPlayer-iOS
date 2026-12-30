@@ -600,11 +600,19 @@ export function LandscapePlayer({
 		)
 	}, [p, suppressEntranceAnimation])
 
+	const isVideoImmersive = isVideoMode && immersiveMode
+	const wasVideoImmersiveRef = useRef(isVideoImmersive)
+	const indexRef = useRef(index)
 	useEffect(() => {
-		if (isVideoMode && immersiveMode && index !== 1) {
+		indexRef.current = index
+	}, [index])
+	useEffect(() => {
+		const was = wasVideoImmersiveRef.current
+		wasVideoImmersiveRef.current = isVideoImmersive
+		if (isVideoImmersive && !was && indexRef.current !== 1) {
 			jumpTo('lyrics')
 		}
-	}, [isVideoMode, immersiveMode, index, jumpTo])
+	}, [isVideoImmersive, jumpTo])
 
 	const bottomPad = Math.max(insets.bottom, 8)
 	const normalCenterOffsetY = (headerTopInset - bottomPad) / 2
