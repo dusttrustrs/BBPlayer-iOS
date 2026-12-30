@@ -37,6 +37,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
@@ -53,6 +54,7 @@ import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
@@ -221,9 +223,17 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const enableSwipeToSwitchTrack = useAppStore(
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
 	)
+	const enableSwipeToOpenComments = useAppStore(
+		(state) => state.settings.enableSwipeToOpenComments ?? true,
+	)
 	const enableIntraGroupShuffle = useAppStore(
 		(state) => state.settings.enableIntraGroupShuffle ?? false,
 	)
+	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
+	const bvid =
+		currentTrack?.source === 'bilibili'
+			? currentTrack.bilibiliMetadata.bvid
+			: undefined
 
 	const queueTracks = usePlayerQueueStore((state) => state.tracks)
 	const { repeat: repeatMode } = usePlaybackOptions()
@@ -569,10 +579,17 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		isTransitioning,
 	])
 
-	// 底部手势：下滑交互式收起播放器
+	const handleOpenCommentsCard = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		usePlayerCommentsStore.getState().open()
+	}, [])
+
+	// 底部手势：上滑打开评论区，下滑交互式收起播放器
 	const bottomControlsGesture = usePlayerDismissGesture({
 		enabled:
 			canSwipeDismiss && !isDraggingSlider && !(isVideoMode && immersiveMode),
+		enableSwipeUpComments: enableSwipeToOpenComments && !isCommentsOpen,
+		onOpenComments: handleOpenCommentsCard,
 	})
 
 	const coverDismissGesture = usePlayerDismissGesture({
@@ -652,7 +669,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		controlsMeasuredHeight ??
 		(isLargeTabletPortraitPre
 			? Math.max(insets.bottom + 24, 32) + 216
-			: Math.max(insets.bottom + 20, 20) + 162)
+			: Math.max(insets.bottom + 20, 20) +
+				162 +
+				(enableSwipeToOpenComments ? 13 : 0))
 	const maxSafeVideoHeight = Math.max(
 		180,
 		Math.min(
@@ -848,39 +867,46 @@ const PlayerMainTab = memo(function PlayerMainTab({
 					</GestureDetector>
 
 					<View style={styles.landscapeRight}>
-						<GestureDetector gesture={bottomControlsGesture}>
-							<View style={styles.landscapeRightContent}>
-								<Animated.View style={infoStyle}>
-									<TrackInfo
-										part='info'
-										onArtistPress={() =>
-											currentTrack.artist?.remoteId
-												? router.navigate({
-														pathname: '/playlist/remote/uploader/[mid]',
-														params: { mid: currentTrack.artist?.remoteId },
-													})
-												: void 0
-										}
-										onPressCover={() => void 0}
-										coverRef={imageRef}
-										reportExpansionTarget={reportExpansionTarget}
-										titleFollowsScrollX={true}
-										titleVisible={!immersiveMode}
-									/>
-								</Animated.View>
-								<Animated.View style={[styles.landscapeGap, sliderStyle]}>
-									<PlayerSlider onDragStateChange={setIsDraggingSlider} />
-								</Animated.View>
-								<Animated.View style={controlsStyle}>
-									<PlayerControls
-										onOpenQueue={() => {
-											onPresent()
-											void usePlayerQueueSheetStore.getState().open()
-										}}
-									/>
-								</Animated.View>
-							</View>
-						</GestureDetector>
+						{isCommentsOpen ? (
+							<PlayerCommentsCard
+								bvid={bvid}
+								isLandscape={true}
+							/>
+						) : (
+							<GestureDetector gesture={bottomControlsGesture}>
+								<View style={styles.landscapeRightContent}>
+									<Animated.View style={infoStyle}>
+										<TrackInfo
+											part='info'
+											onArtistPress={() =>
+												currentTrack.artist?.remoteId
+													? router.navigate({
+															pathname: '/playlist/remote/uploader/[mid]',
+															params: { mid: currentTrack.artist?.remoteId },
+														})
+													: void 0
+											}
+											onPressCover={() => void 0}
+											coverRef={imageRef}
+											reportExpansionTarget={reportExpansionTarget}
+											titleFollowsScrollX={true}
+											titleVisible={!immersiveMode}
+										/>
+									</Animated.View>
+									<Animated.View style={[styles.landscapeGap, sliderStyle]}>
+										<PlayerSlider onDragStateChange={setIsDraggingSlider} />
+									</Animated.View>
+									<Animated.View style={controlsStyle}>
+										<PlayerControls
+											onOpenQueue={() => {
+												onPresent()
+												void usePlayerQueueSheetStore.getState().open()
+											}}
+										/>
+									</Animated.View>
+								</View>
+							</GestureDetector>
+						)}
 					</View>
 				</View>
 			</Show>
@@ -1150,6 +1176,11 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									<AppVolumeSlider />
 								</View>
 							)}
+							{enableSwipeToOpenComments && (
+								<View style={styles.bottomPillArea}>
+									<View style={styles.bottomPill} />
+								</View>
+							)}
 						</Animated.View>
 					</GestureDetector>
 				</Animated.View>
@@ -1313,6 +1344,17 @@ const styles = StyleSheet.create({
 	landscapeGap: {
 		marginTop: 16,
 		marginBottom: 20,
+	},
+	bottomPillArea: {
+		alignItems: 'center',
+		paddingTop: 8,
+		paddingBottom: 2,
+	},
+	bottomPill: {
+		width: 36,
+		height: 3,
+		borderRadius: 1.5,
+		backgroundColor: 'rgba(150, 150, 150, 0.35)',
 	},
 })
 

@@ -54,6 +54,7 @@ import {
 	registerModalHostNavigation,
 	useModalStore,
 } from '@/hooks/stores/useModalStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { initPlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
@@ -436,6 +437,12 @@ function RootLayout() {
 				return
 			}
 
+			const commentsStore = usePlayerCommentsStore.getState()
+			if (commentsStore.isOpen) {
+				commentsStore.close()
+				return
+			}
+
 			if (segmentsRef.current[0] === 'player' && triggerPlayerBack()) {
 				return
 			}
@@ -648,11 +655,19 @@ function RootLayout() {
 						/>
 						<Stack.Screen
 							name='comments/[bvid]'
-							options={{ headerShown: false }}
+							options={{
+								headerShown: false,
+								presentation: 'fullScreenModal',
+								animation: 'slide_from_bottom',
+							}}
 						/>
 						<Stack.Screen
 							name='comments/reply'
-							options={{ headerShown: false }}
+							options={{
+								headerShown: false,
+								presentation: 'fullScreenModal',
+								animation: 'slide_from_bottom',
+							}}
 						/>
 						<Stack.Screen
 							name='playlist/external-sync'
