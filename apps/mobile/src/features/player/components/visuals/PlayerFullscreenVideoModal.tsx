@@ -157,6 +157,7 @@ export const PlayerFullscreenVideoModal = memo(
 			})
 		}, [toggleRotationLock])
 
+		const isIPhone = Math.min(screenWidth, screenHeight) < 600
 		const effectiveWidth = surfaceSize?.width ?? screenWidth
 		const effectiveHeight = surfaceSize?.height ?? screenHeight
 
@@ -663,7 +664,11 @@ export const PlayerFullscreenVideoModal = memo(
 						pointerEvents={hudVisible ? 'box-none' : 'none'}
 						style={[
 							styles.restoreWrap,
-							{ bottom: Math.max(insets.bottom, 16) + 132 },
+							{
+								bottom: isIPhone
+									? Math.max(insets.bottom, 10) + 74
+									: Math.max(insets.bottom, 16) + 132,
+							},
 							hudAnimStyle,
 						]}
 					>
@@ -697,26 +702,58 @@ export const PlayerFullscreenVideoModal = memo(
 					pointerEvents={hudVisible ? 'box-none' : 'none'}
 					style={[
 						styles.bottomBar,
-						{
-							paddingBottom: Math.max(insets.bottom, 16),
-							paddingLeft: Math.max(insets.left, 20),
-							paddingRight: Math.max(insets.right, 20),
-						},
+						isIPhone
+							? [
+									styles.bottomBarIPhone,
+									{
+										paddingBottom: Math.max(insets.bottom, 10),
+										paddingLeft: Math.max(insets.left, 14),
+										paddingRight: Math.max(insets.right, 16),
+									},
+								]
+							: {
+									paddingBottom: Math.max(insets.bottom, 16),
+									paddingLeft: Math.max(insets.left, 20),
+									paddingRight: Math.max(insets.right, 20),
+								},
 						hudAnimStyle,
 					]}
 				>
-					<View style={styles.sliderWrap}>
-						<PlayerSlider
-							fullWidth
-							onDragStateChange={setIsDraggingSlider}
-						/>
-					</View>
-					<View style={styles.controlsWrap}>
-						<MainPlaybackControls
-							size='compact'
-							podcast={isPodcast}
-						/>
-					</View>
+					{isIPhone ? (
+						<>
+							<View style={styles.controlsWrapIPhone}>
+								<MainPlaybackControls
+									size='compact'
+									podcast={isPodcast}
+									skipSize={30}
+									playSize={50}
+									gap={4}
+								/>
+							</View>
+							<View style={styles.sliderWrapIPhone}>
+								<PlayerSlider
+									fullWidth
+									showChapterTitle={false}
+									onDragStateChange={setIsDraggingSlider}
+								/>
+							</View>
+						</>
+					) : (
+						<>
+							<View style={styles.sliderWrap}>
+								<PlayerSlider
+									fullWidth
+									onDragStateChange={setIsDraggingSlider}
+								/>
+							</View>
+							<View style={styles.controlsWrap}>
+								<MainPlaybackControls
+									size='compact'
+									podcast={isPodcast}
+								/>
+							</View>
+						</>
+					)}
 				</Animated.View>
 			</Animated.View>
 		)
@@ -917,6 +954,23 @@ const styles = StyleSheet.create({
 		backgroundColor: 'rgba(0, 0, 0, 0.52)',
 		gap: 8,
 		zIndex: 20,
+		overflow: 'visible',
+	},
+	bottomBarIPhone: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingTop: 8,
+		gap: 10,
+	},
+	controlsWrapIPhone: {
+		flexShrink: 0,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	sliderWrapIPhone: {
+		flex: 1,
+		minWidth: 0,
+		paddingTop: 6,
 	},
 	sliderWrap: {
 		width: '100%',

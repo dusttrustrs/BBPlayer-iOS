@@ -1,6 +1,5 @@
 import { useIsPlaying } from '@bbplayer/orpheus'
 import Color from 'color'
-import { useNavigation } from 'expo-router'
 import { WavySlider } from 'expo-wavy-slider'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
@@ -83,7 +82,6 @@ export function PlayerSlider({
 	showChapterTitle = true,
 	fullWidth = false,
 }: PlayerSliderProps = {}) {
-	const navigation = useNavigation()
 	const trackId = useCurrentTrackId()
 	const nativeDuration = useTrackDuration()
 	const { chapters, podcast } = usePlayerChapters()
@@ -298,11 +296,8 @@ export function PlayerSlider({
 			if (externalDragStateChange) {
 				externalDragStateChange(dragging)
 			}
-			try {
-				navigation.setOptions({ gestureEnabled: !dragging })
-			} catch {}
 		},
-		[navigation, externalDragStateChange],
+		[externalDragStateChange],
 	)
 
 	const handleDragStateChange = useCallback(
