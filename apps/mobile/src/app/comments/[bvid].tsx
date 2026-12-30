@@ -1,7 +1,8 @@
+import { subscribePlayerKeyboardShortcuts } from '@bbplayer/orpheus'
 import { LegendList } from '@legendapp/list/react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useCallback, useMemo } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useMemo } from 'react'
+import { Platform, StyleSheet, View } from 'react-native'
 import { Appbar, Divider, Text, useTheme } from 'react-native-paper'
 
 import {
@@ -14,6 +15,7 @@ import { useComments } from '@/hooks/queries/bilibili/comments'
 import useAppStore from '@/hooks/stores/useAppStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
 import type { ListRenderItemInfoWithExtraData } from '@/types/legendlist'
+import * as Haptics from '@/utils/haptics'
 
 const renderItem = ({
 	item,
@@ -40,6 +42,16 @@ export default function CommentsPage() {
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
+
+	useEffect(() => {
+		if (Platform.OS !== 'ios') return
+		return subscribePlayerKeyboardShortcuts((action) => {
+			if (action !== 'toggleComments') return
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+			router.back()
+		})
+	}, [router])
+
 	const {
 		data,
 		fetchNextPage,

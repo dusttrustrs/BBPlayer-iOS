@@ -45,7 +45,13 @@ const FULLSCREEN_HUD_AUTO_HIDE_MS = 3500
 const LOADING_PILL_DELAY_MS = 220
 
 export const PlayerFullscreenVideoModal = memo(
-	function PlayerFullscreenVideoModal({ active }: { active: boolean }) {
+	function PlayerFullscreenVideoModal({
+		active,
+		onCloseVideo,
+	}: {
+		active: boolean
+		onCloseVideo?: () => void
+	}) {
 		const insets = useSafeAreaInsets()
 		const { width: screenWidth, height: screenHeight } = useWindowDimensions()
 		const currentTrack = useCurrentTrack()
@@ -65,6 +71,10 @@ export const PlayerFullscreenVideoModal = memo(
 		)
 		const setFullscreen = usePlayerVideoStore((state) => state.setFullscreen)
 		const closeVideo = usePlayerVideoStore((state) => state.closeVideo)
+		const handleCloseVideo = useCallback(() => {
+			if (onCloseVideo) onCloseVideo()
+			else closeVideo()
+		}, [onCloseVideo, closeVideo])
 		const isPlaying = useIsPlaying()
 		const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 		const isChristmasTheme = usePlayerChristmasThemeEnabled()
@@ -408,7 +418,7 @@ export const PlayerFullscreenVideoModal = memo(
 								<Text style={styles.actionPillText}>重试</Text>
 							</Pressable>
 							<Pressable
-								onPress={() => closeVideo()}
+								onPress={() => handleCloseVideo()}
 								style={styles.actionPillSecondary}
 							>
 								<Text style={styles.actionPillText}>退出视频</Text>
@@ -577,7 +587,7 @@ export const PlayerFullscreenVideoModal = memo(
 								void Haptics.performHaptics(
 									Haptics.AndroidHaptics.Context_Click,
 								)
-								closeVideo()
+								handleCloseVideo()
 							}}
 							style={({ pressed }) => [
 								styles.circleBtn,

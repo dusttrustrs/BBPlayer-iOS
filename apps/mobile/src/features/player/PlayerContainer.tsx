@@ -1,0 +1,1232 @@
+import { Orpheus, useAdjacentTracks } from '@bbplayer/orpheus'
+import { useValue } from '@legendapp/state/react'
+import { Image, type ImageRef } from 'expo-image'
+import { useRouter, useSegments } from 'expo-router'
+import {
+	memo,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
+import {
+	Platform,
+	Pressable,
+	StyleSheet,
+	useColorScheme,
+	useWindowDimensions,
+	View,
+} from 'react-native'
+import {
+	GestureDetector,
+	Touchable,
+	useCompetingGestures,
+	usePanGesture,
+	useTapGesture,
+} from 'react-native-gesture-handler'
+import { Icon, Text, ThemeProvider, useTheme } from 'react-native-paper'
+import Animated, {
+	cancelAnimation,
+	clamp,
+	useAnimatedStyle,
+	useReducedMotion,
+	useSharedValue,
+	withSpring,
+	withTiming,
+} from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
+
+import {
+	clearSnowBins,
+	getSnowBins,
+	hasAccumulatedSnow,
+	scaleSnowBins,
+	updateSnowBarRect,
+} from '@/components/christmas/christmasSnowBridge'
+import {
+	NowPlayingBarChristmasOrnaments,
+	NowPlayingBarSnowCap,
+	NowPlayingBarSnowShedOverlay,
+	type SnowShedBurstTrigger,
+} from '@/components/christmas/NowPlayingBarSnow'
+import ActivityIndicator from '@/components/common/ActivityIndicator'
+import { SPRING_SNAPPY } from '@/constants/motion'
+import { ExpandedPlayer } from '@/features/player/ExpandedPlayer'
+import {
+	PlaybackClock,
+	settlePlayer,
+	usePlaybackClock,
+	usePlayerExpansion,
+} from '@/features/player/PlayerExpansion'
+import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import useHasCurrentTrack from '@/hooks/player/useHasCurrentTrack'
+import useStablePlaybackIndicator from '@/hooks/player/useStablePlaybackIndicator'
+import {
+	nowPlayingBarStore$,
+	shouldHideNowPlayingBar,
+} from '@/hooks/stores/nowPlayingBarStore'
+import { registerPlayerOpen } from '@/hooks/stores/playerDismissRegistry'
+import useAppStore from '@/hooks/stores/useAppStore'
+import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
+import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
+import {
+	checkSequentialBoundaryAndToast,
+	skipTrackWithBoundaryCheck,
+} from '@/lib/player/skipTrack'
+import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
+import {
+	getTabSavedBackground,
+	resolveHomeTabFromRouteName,
+	useExtractedBackgroundThemeColor,
+} from '@/lib/theme/tabBackgroundColor'
+import * as Haptics from '@/utils/haptics'
+import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
+
+const BAR_HEIGHT_BOTTOM = 70
+const BAR_HEIGHT_FLOAT = 48
+const BAR_MARGIN = 10
+
+const ProgressBar = memo(function ProgressBar() {
+	const { position: sharedProgress, duration: sharedDuration } =
+		usePlaybackClock()
+	const sharedTrackViewWidth = useSharedValue(0)
+	const trackViewRef = useRef<View>(null)
+	const { colors } = useTheme()
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const progressRatio = Math.min(
+			sharedProgress.value / Math.max(sharedDuration.value, 1),
+			1,
+		)
+		// 靠 transform 实现滑动效果，避免掉 reflow
+		return {
+			transform: [
+				{
+					translateX: (progressRatio - 1) * sharedTrackViewWidth.value,
+				},
+			],
+		}
+	})
+
+	useLayoutEffect(() => {
+		trackViewRef.current?.measure((_x, _y, width) => {
+			sharedTrackViewWidth.set(width)
+		})
+	}, [sharedTrackViewWidth])
+
+	return (
+		<View style={styles.progressBarContainer}>
+			<View
+				ref={trackViewRef}
+				style={styles.progressBarTrack}
+			>
+				<Animated.View
+					style={[
+						animatedStyle,
+						styles.progressBarIndicator,
+						{ backgroundColor: colors.primary },
+					]}
+				/>
+			</View>
+		</View>
+	)
+})
+
+// 按显示的图标决定操作：短暂缓冲时原生 isPlaying 会变成 false，但图标仍是暂停，点了应该暂停
+const playPause = async (showingPause: boolean) => {
+	void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+
+	if (showingPause) {
+		void Orpheus.pause()
+	} else {
+		await Orpheus.play()
+	}
+}
+
+function PlayerContainer() {
+	const hasTrack = useHasCurrentTrack()
+
+	return hasTrack ? (
+		<PlaybackClock>
+			<PlayerContent />
+		</PlaybackClock>
+	) : null
+}
+
+const PlayerContent = memo(function PlayerContent() {
+	const parentTheme = useTheme()
+	const colorScheme = useColorScheme()
+	const { isPlaying, isBuffering } = useStablePlaybackIndicator()
+	const currentTrack = useCurrentTrack()
+	const orpheusTrack = usePlayerStore((state) => state.orpheusTrack)
+	const router = useRouter()
+	const insets = useSafeAreaInsets()
+	const { width: windowWidth, height } = useWindowDimensions()
+
+	const {
+		contentRef,
+		miniTitlePosition,
+		progress,
+		closing,
+		origin$,
+		cover,
+		coverRotation,
+		title,
+		active$,
+		scrollX,
+		hintOffset,
+		titleTravel,
+		titleHandoff,
+	} = usePlayerExpansion()
+
+	const origin = useValue(origin$)
+	const active = useValue(active$)
+	const segments = useSegments()
+
+	const rawCurrentTrackCover =
+		currentTrack?.coverUrl ??
+		(orpheusTrack?.id === currentTrack?.uniqueKey
+			? orpheusTrack?.artwork
+			: null)
+	const currentTrackCover =
+		resolveBilibiliImageUrl(
+			currentTrack
+				? resolveTrackCover(currentTrack.uniqueKey, rawCurrentTrackCover)
+				: null,
+		) ?? null
+
+	const [loadedCover, setLoadedCover] = useState<{
+		url: string
+		ref: ImageRef
+	} | null>(null)
+	const activeCoverRefHandle = useRef<ImageRef | null>(null)
+
+	useEffect(() => {
+		if (!currentTrackCover) {
+			const prev = activeCoverRefHandle.current
+			activeCoverRefHandle.current = null
+			setLoadedCover(null)
+			if (prev) {
+				queueMicrotask(() => {
+					prev.release()
+				})
+			}
+			return
+		}
+
+		let cancelled = false
+		void Image.loadAsync(currentTrackCover)
+			.then((loaded) => {
+				if (cancelled) {
+					loaded.release()
+					return
+				}
+				const prev = activeCoverRefHandle.current
+				activeCoverRefHandle.current = loaded
+				setLoadedCover({ url: currentTrackCover, ref: loaded })
+				if (prev && prev !== loaded) {
+					queueMicrotask(() => {
+						prev.release()
+					})
+				}
+			})
+			.catch(() => {
+				if (cancelled) return
+				const prev = activeCoverRefHandle.current
+				activeCoverRefHandle.current = null
+				setLoadedCover(null)
+				if (prev) {
+					queueMicrotask(() => {
+						prev.release()
+					})
+				}
+			})
+
+		return () => {
+			cancelled = true
+		}
+	}, [currentTrackCover])
+
+	useEffect(() => {
+		return () => {
+			const prev = activeCoverRefHandle.current
+			activeCoverRefHandle.current = null
+			prev?.release()
+		}
+	}, [])
+
+	const coverRef =
+		loadedCover && loadedCover.url === currentTrackCover
+			? loadedCover.ref
+			: null
+	const hasArtwork = Boolean(currentTrackCover)
+	const coverRenderKey = `${currentTrack?.uniqueKey ?? 'none'}::${currentTrackCover ?? 'fallback'}`
+
+	const hiddenScreenActive = useValue(nowPlayingBarStore$.hiddenScreenActive)
+	const isOnTabsRoute = segments[0] === '(tabs)'
+	const isOnModalRoute = segments[0] === 'modal'
+
+	const shouldShowBar =
+		!hiddenScreenActive && !shouldHideNowPlayingBar(segments.join('/'))
+	const isVisible =
+		currentTrack !== null &&
+		(active || origin !== null || segments[0] === 'player' || shouldShowBar)
+
+	const backgroundColor = useValue(nowPlayingBarStore$.backgroundColor)
+	const tabBarHeight = useValue(nowPlayingBarStore$.bottomTabBarHeight)
+	const retainedBottomTabBarHeight = useValue(
+		nowPlayingBarStore$.retainedBottomTabBarHeight,
+	)
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
+	const tabThemePrimaryColor = useValue(
+		nowPlayingBarStore$.tabThemePrimaryColor,
+	)
+	const retainedTabThemePrimaryColor = useValue(
+		nowPlayingBarStore$.retainedTabThemePrimaryColor,
+	)
+
+	const bottomBarHeight = isOnTabsRoute
+		? tabBarHeight
+		: isOnModalRoute
+			? retainedBottomTabBarHeight
+			: 0
+
+	const nowPlayingBarStyle = useAppStore((s) => s.settings.nowPlayingBarStyle)
+	const enableTabBackgroundThemeColor = useAppStore(
+		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
+	)
+	const enableChristmasTheme = useAppStore(
+		(s) => s.settings.enableChristmasTheme ?? true,
+	)
+	const enableChristmasSnow = useAppStore(
+		(s) => s.settings.enableChristmasSnow ?? true,
+	)
+	const isChristmasSnowActive = enableChristmasTheme && enableChristmasSnow
+	const reduceMotion = useReducedMotion()
+
+	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
+	const burstIdRef = useRef(0)
+	const prevBarVisibleRef = useRef(false)
+
+	const handleShedFinished = useCallback((id: number) => {
+		setShedBurst((prev) => (prev?.id === id ? null : prev))
+	}, [])
+
+	const barGeometryRef = useRef({
+		bottomOffset: 0,
+		snowLeft: 22,
+		snowWidth: 0,
+	})
+
+	const triggerSwipeSnowShake = useCallback(() => {
+		if (!isChristmasSnowActive || !hasAccumulatedSnow()) return
+		const geom = barGeometryRef.current
+		setShedBurst({
+			id: ++burstIdRef.current,
+			bins: getSnowBins(),
+			bottomOffset: geom.bottomOffset,
+			snowLeft: geom.snowLeft,
+			snowWidth: geom.snowWidth,
+		})
+		scaleSnowBins(0.55)
+	}, [isChristmasSnowActive])
+
+	const secondSegment = (segments as readonly string[])[1]
+	const currentHomeTab = isOnTabsRoute
+		? secondSegment
+			? resolveHomeTabFromRouteName(secondSegment)
+			: activeHomeTab
+		: isOnModalRoute
+			? activeHomeTab
+			: null
+
+	const activeTabSavedBg = useAppStore((s) =>
+		getTabSavedBackground(s.settings, currentHomeTab),
+	)
+	const shouldExtractTabColor =
+		enableTabBackgroundThemeColor &&
+		currentHomeTab !== null &&
+		Boolean(activeTabSavedBg)
+	const directTabPrimary = useExtractedBackgroundThemeColor(
+		activeTabSavedBg,
+		shouldExtractTabColor,
+	)
+
+	const activeTabPrimary = enableTabBackgroundThemeColor
+		? (directTabPrimary ??
+			(isOnTabsRoute
+				? tabThemePrimaryColor
+				: isOnModalRoute
+					? retainedTabThemePrimaryColor
+					: null))
+		: null
+
+	const effectiveTheme = useMemo(() => {
+		if (!activeTabPrimary) {
+			return parentTheme
+		}
+		return {
+			...parentTheme,
+			colors: buildMaterial3PaperColors(colorScheme, activeTabPrimary, true),
+		}
+	}, [activeTabPrimary, parentTheme, colorScheme])
+	const { colors } = effectiveTheme
+
+	const finalPlayingIndicator = isPlaying ? 'pause' : 'play'
+
+	const {
+		adjacent: { previous: prevTrack, next: nextTrack },
+		refresh: refreshAdjacent,
+	} = useAdjacentTracks()
+
+	useEffect(() => {
+		refreshAdjacent()
+	}, [refreshAdjacent])
+
+	const hasPrevSv = useSharedValue(false)
+	const hasNextSv = useSharedValue(false)
+
+	useEffect(() => {
+		hasPrevSv.set(prevTrack != null)
+		hasNextSv.set(nextTrack != null)
+	}, [hasPrevSv, hasNextSv, prevTrack, nextTrack])
+
+	const dragOffset = useSharedValue(0)
+	const hapticFired = useSharedValue(0)
+	const boundarySwipeDir = useSharedValue(0)
+
+	const handleSwipeSkipPrev = useCallback(() => {
+		triggerSwipeSnowShake()
+		void skipTrackWithBoundaryCheck('prev')
+	}, [triggerSwipeSnowShake])
+
+	const handleSwipeSkipNext = useCallback(() => {
+		triggerSwipeSnowShake()
+		void skipTrackWithBoundaryCheck('next')
+	}, [triggerSwipeSnowShake])
+
+	const handleBoundarySwipeToast = useCallback((dir: 'prev' | 'next') => {
+		void checkSequentialBoundaryAndToast(dir)
+	}, [])
+
+	const normalOpacity = useAnimatedStyle(() => ({
+		opacity: 1 - Math.min(Math.abs(dragOffset.value) / 40, 1),
+	}))
+
+	const prevIndicatorOpacity = useAnimatedStyle(() => ({
+		opacity: Math.min(Math.max(dragOffset.value / 40, 0), 1),
+	}))
+
+	const nextIndicatorOpacity = useAnimatedStyle(() => ({
+		opacity: Math.min(Math.max(-dragOffset.value / 40, 0), 1),
+	}))
+
+	const isFloating = nowPlayingBarStyle !== 'bottom'
+	const isDocked = !isFloating && Platform.OS !== 'ios'
+	const computedBottomMargin = isDocked
+		? bottomBarHeight
+		: Math.max(bottomBarHeight, insets.bottom) + BAR_MARGIN
+	const computedBottomPadding =
+		isDocked && bottomBarHeight === 0 ? insets.bottom : 0
+	const isFloatingWide =
+		isFloating && windowWidth - insets.left - insets.right >= 720
+	const computedBarWidth = isFloating
+		? isFloatingWide
+			? Math.min(windowWidth - insets.left - insets.right - 40, 640)
+			: Math.max(0, windowWidth - insets.left - insets.right - 40)
+		: windowWidth
+	const computedLeft = isFloating
+		? isFloatingWide
+			? (windowWidth - computedBarWidth) / 2
+			: insets.left + 20
+		: 0
+	const computedRight = isFloating
+		? Math.max(0, windowWidth - computedLeft - computedBarWidth)
+		: 0
+	const computedBarHeight =
+		(isFloating ? BAR_HEIGHT_FLOAT : BAR_HEIGHT_BOTTOM) + computedBottomPadding
+	const defaultBarColor = backgroundColor ?? colors.elevation.level2
+
+	// 当屏幕旋转导致尺寸变化时，不沿用旧方向的矩形 origin，避免收起位置偏移。
+	const lockedOrigin =
+		origin &&
+		Math.abs(origin.windowWidth - windowWidth) < 1 &&
+		Math.abs(origin.windowHeight - height) < 1
+			? origin
+			: null
+
+	const floating = lockedOrigin ? lockedOrigin.floating : isFloating
+	const bottomMargin = lockedOrigin ? lockedOrigin.bottom : computedBottomMargin
+	const bottomPadding = lockedOrigin
+		? lockedOrigin.padding
+		: computedBottomPadding
+	const left = lockedOrigin ? lockedOrigin.left : computedLeft
+	const right = lockedOrigin ? lockedOrigin.right : computedRight
+	const barWidth = lockedOrigin ? lockedOrigin.barWidth : computedBarWidth
+	const barHeight = lockedOrigin ? lockedOrigin.barHeight : computedBarHeight
+	const barColor = origin?.color ?? defaultBarColor
+
+	const barTop = height - bottomMargin - barHeight
+	const centerY = barTop + (barHeight - bottomPadding) / 2
+	const imageX = floating ? left + 24 : insets.left + 20 + 24
+	const titleX = imageX + 36
+	const titleY = centerY - 18
+
+	useLayoutEffect(() => {
+		miniTitlePosition.set({ x: titleX, y: titleY })
+	}, [miniTitlePosition, titleX, titleY])
+
+	const bottomMarginSv = useSharedValue(bottomMargin)
+	useEffect(() => {
+		if (reduceMotion || lockedOrigin !== null) {
+			bottomMarginSv.set(bottomMargin)
+		} else {
+			bottomMarginSv.set(withTiming(bottomMargin, { duration: 240 }))
+		}
+	}, [bottomMargin, bottomMarginSv, reduceMotion, lockedOrigin])
+
+	const openPlayer = useCallback(() => {
+		if (origin$.peek() || active$.peek()) return false
+		origin$.set({
+			bottom: computedBottomMargin,
+			padding: computedBottomPadding,
+			left: computedLeft,
+			right: computedRight,
+			barHeight: computedBarHeight,
+			barWidth: computedBarWidth,
+			floating: isFloating,
+			color: defaultBarColor,
+			windowWidth,
+			windowHeight: height,
+		})
+		router.navigate('/player')
+		return true
+	}, [
+		origin$,
+		active$,
+		computedBottomMargin,
+		computedBottomPadding,
+		computedLeft,
+		computedRight,
+		computedBarHeight,
+		computedBarWidth,
+		isFloating,
+		defaultBarColor,
+		windowWidth,
+		height,
+		router,
+	])
+
+	useEffect(() => {
+		registerPlayerOpen(() => {
+			if (openPlayer()) {
+				settlePlayer(progress, closing, true)
+			}
+		})
+		return () => registerPlayerOpen(null)
+	}, [openPlayer, progress, closing])
+
+	const distance = Math.max(height * 0.72, 1)
+	const start = useSharedValue(0)
+
+	const expand = usePanGesture({
+		activeOffsetY: -10,
+		failOffsetX: [-12, 12],
+		onActivate: () => {
+			'worklet'
+			closing.set(false)
+			cancelAnimation(progress)
+			start.set(progress.value)
+			scheduleOnRN(openPlayer)
+		},
+		onUpdate: (event) => {
+			'worklet'
+			progress.set(clamp(start.value - event.translationY / distance, 0, 1))
+		},
+		onDeactivate: (event) => {
+			'worklet'
+			const velocity = event.canceled ? 0 : -event.velocityY / distance
+			settlePlayer(
+				progress,
+				closing,
+				progress.value + velocity * 0.18 > 0.35,
+				velocity,
+			)
+		},
+	})
+
+	const SWIPE_THRESHOLD = 80
+
+	const panGesture = usePanGesture({
+		activeOffsetX: [-10, 10],
+		failOffsetY: [-20, 20],
+		onUpdate: (e) => {
+			'worklet'
+			if (e.translationX > 0 && !hasPrevSv.value) {
+				boundarySwipeDir.set(e.translationX > SWIPE_THRESHOLD ? 1 : 0)
+				return
+			}
+			if (e.translationX < 0 && !hasNextSv.value) {
+				boundarySwipeDir.set(e.translationX < -SWIPE_THRESHOLD ? -1 : 0)
+				return
+			}
+			boundarySwipeDir.set(0)
+			dragOffset.set(e.translationX)
+			if (
+				e.translationX > SWIPE_THRESHOLD &&
+				hapticFired.value !== 1 &&
+				hasPrevSv.value
+			) {
+				hapticFired.set(1)
+				scheduleOnRN(
+					Haptics.performHaptics,
+					Haptics.AndroidHaptics.Context_Click,
+				)
+			} else if (
+				e.translationX < -SWIPE_THRESHOLD &&
+				hapticFired.value !== -1 &&
+				hasNextSv.value
+			) {
+				hapticFired.set(-1)
+				scheduleOnRN(
+					Haptics.performHaptics,
+					Haptics.AndroidHaptics.Context_Click,
+				)
+			}
+		},
+		onDeactivate: () => {
+			'worklet'
+			if (dragOffset.value > SWIPE_THRESHOLD && hasPrevSv.value) {
+				scheduleOnRN(handleSwipeSkipPrev)
+			} else if (dragOffset.value < -SWIPE_THRESHOLD && hasNextSv.value) {
+				scheduleOnRN(handleSwipeSkipNext)
+			} else if (boundarySwipeDir.value === 1 && !hasPrevSv.value) {
+				scheduleOnRN(handleBoundarySwipeToast, 'prev')
+			} else if (boundarySwipeDir.value === -1 && !hasNextSv.value) {
+				scheduleOnRN(handleBoundarySwipeToast, 'next')
+			}
+			dragOffset.set(withSpring(0, SPRING_SNAPPY))
+			hapticFired.set(0)
+			boundarySwipeDir.set(0)
+		},
+	})
+
+	const outerTap = useTapGesture({
+		onDeactivate: (e) => {
+			if (!e.canceled) {
+				scheduleOnRN(openPlayer)
+				settlePlayer(progress, closing, true)
+			}
+		},
+	})
+
+	const combinedGesture = useCompetingGestures(expand, panGesture, outerTap)
+
+	const barVisible = isVisible && shouldShowBar && !active
+	const snowLeft = left + 20
+	const snowWidth = Math.max(0, barWidth - 40)
+	const snowTopFromTop = height - bottomMargin - barHeight
+	const snowBottomOffset = bottomMargin + barHeight - 2
+
+	useEffect(() => {
+		barGeometryRef.current = {
+			bottomOffset: snowBottomOffset,
+			snowLeft,
+			snowWidth,
+		}
+		updateSnowBarRect({
+			active:
+				isChristmasSnowActive && barVisible && !reduceMotion && snowWidth > 0,
+			left: snowLeft,
+			right: snowLeft + snowWidth,
+			top: snowTopFromTop,
+		})
+	}, [
+		barVisible,
+		reduceMotion,
+		isChristmasSnowActive,
+		snowBottomOffset,
+		snowLeft,
+		snowTopFromTop,
+		snowWidth,
+	])
+
+	useEffect(() => {
+		return () => {
+			updateSnowBarRect({ active: false, left: 0, right: 0, top: 0 })
+		}
+	}, [])
+
+	useEffect(() => {
+		const wasVisible = prevBarVisibleRef.current
+		prevBarVisibleRef.current = barVisible
+
+		if (!isChristmasSnowActive) {
+			clearSnowBins()
+			setShedBurst(null)
+			return
+		}
+
+		if (wasVisible && !barVisible) {
+			if (hasAccumulatedSnow()) {
+				setShedBurst({
+					id: ++burstIdRef.current,
+					bins: getSnowBins(),
+					bottomOffset: barGeometryRef.current.bottomOffset,
+					snowLeft: barGeometryRef.current.snowLeft,
+					snowWidth: barGeometryRef.current.snowWidth,
+				})
+			}
+			clearSnowBins()
+			return
+		}
+
+		if (!wasVisible && barVisible) {
+			clearSnowBins()
+		}
+	}, [barVisible, isChristmasSnowActive])
+
+	const miniFade = useAnimatedStyle(() => ({
+		opacity: clamp(1 - progress.value * 5, 0, 1),
+	}))
+
+	const surface = useAnimatedStyle(() => {
+		const p = progress.value
+
+		return {
+			backgroundColor: barColor,
+			opacity: 1 - clamp((p - 0.25) / 0.25, 0, 1),
+			top: -barTop * p,
+			bottom: -bottomMargin * p,
+			left: -left * p,
+			right: -right * p,
+			borderTopLeftRadius: 24 * (1 - p),
+			borderTopRightRadius: 24 * (1 - p),
+			borderBottomLeftRadius: floating ? 24 * (1 - p) : 0,
+			borderBottomRightRadius: floating ? 24 * (1 - p) : 0,
+		}
+	})
+
+	// 外层只负责裁剪，内部始终保留完整的屏幕尺寸和坐标系。
+	const sheet = useAnimatedStyle(() => {
+		const remaining = 1 - progress.value
+
+		return {
+			opacity: progress.value > 0 ? 1 : 0,
+			top: barTop * remaining,
+			bottom: bottomMargin * remaining,
+			left: left * remaining,
+			right: right * remaining,
+			borderTopLeftRadius: 24 * remaining,
+			borderTopRightRadius: 24 * remaining,
+			borderBottomLeftRadius: (floating ? 24 : 0) * remaining,
+			borderBottomRightRadius: (floating ? 24 : 0) * remaining,
+		}
+	})
+
+	const body = useAnimatedStyle(() => {
+		const p = progress.value
+		const remaining = 1 - p
+
+		return {
+			opacity: clamp((p - 0.31) / 0.4, 0, 1),
+			transform: [
+				{ translateX: -left * remaining },
+				{ translateY: -barTop * remaining },
+			],
+		}
+	})
+
+	const miniBarOffset = useAnimatedStyle(() => ({
+		transform: [{ translateY: -(bottomMarginSv.value - bottomMargin) }],
+	}))
+
+	const artworkSize = Math.max(48, Math.min(windowWidth, height, 480))
+
+	const imageStyle = useAnimatedStyle(() => {
+		const p = progress.value
+		const target = cover.value
+		const hasTarget = hasArtwork && target.size > 0
+		const size = hasTarget ? target.size : 48
+		const x = hasTarget ? target.x : imageX
+		const y = hasTarget ? target.y : centerY
+		// 起步时先向上移出文字行，再逐渐加快横移和放大。
+		const growth = p * p * (2 - p)
+		const scale = (48 + (size - 48) * growth) / artworkSize
+		const pageShift = target.followsScrollX ? scrollX.value * windowWidth : 0
+		const rawRot = ((coverRotation.value % 360) + 360) % 360
+		const signedRot = rawRot > 180 ? rawRot - 360 : rawRot
+		const morphOpacity = hasTarget
+			? p >= 0.995
+				? 0
+				: target.followsScrollX && scrollX.value > 0.5
+					? 1 - clamp((p - 0.45) / 0.35, 0, 1)
+					: 1
+			: 1 - clamp(p / 0.35, 0, 1)
+
+		return {
+			opacity: morphOpacity,
+			borderRadius:
+				artworkSize *
+				((floating ? 0.5 : 0.25) * (1 - p) +
+					(hasTarget ? target.borderRadiusRatio : floating ? 0.5 : 0.25) * p),
+			borderWidth: clamp(1 - p * 6, 0, 1) / Math.max(scale, 0.01),
+			transform: [
+				{ translateX: (x - imageX - pageShift + hintOffset.value) * growth },
+				{ translateY: (y - centerY) * p },
+				{ scale },
+				{ rotate: `${hasTarget ? signedRot * p : 0}deg` },
+			],
+		}
+	})
+
+	const textStyle = useAnimatedStyle(() => {
+		const t = title.value
+		const canMorphTitle =
+			t.visible && (!t.followsScrollX || scrollX.value <= 0.5)
+		if (!canMorphTitle) {
+			return { transform: [{ translateX: 0 }, { translateY: 0 }] }
+		}
+		const travel = titleTravel.value
+
+		return {
+			transform: [
+				{ translateX: (t.x - titleX) * travel },
+				{ translateY: (t.y - titleY) * travel },
+			],
+		}
+	})
+
+	const miniTitle = useAnimatedStyle(() => {
+		const t = title.value
+		const canMorphTitle =
+			t.visible && (!t.followsScrollX || scrollX.value <= 0.5)
+		if (!canMorphTitle) {
+			return {
+				opacity: clamp(1 - progress.value * 4, 0, 1),
+				transform: [{ scale: 1 }],
+			}
+		}
+		const targetFontSize = t.fontSize > 0 ? t.fontSize : 22
+
+		return {
+			opacity: 1 - titleHandoff.value,
+			transform: [{ scale: 1 + (targetFontSize / 14 - 1) * titleTravel.value }],
+		}
+	})
+
+	const playerStyle = floating
+		? styles.nowPlayingBarFloat
+		: styles.nowPlayingBarBottom
+
+	return (
+		<>
+			<Animated.View
+				pointerEvents={active ? 'auto' : 'none'}
+				aria-hidden={!active}
+				style={[
+					styles.expandedSheet,
+					{
+						backgroundColor: barColor,
+					},
+					sheet,
+				]}
+			>
+				<Animated.View
+					ref={contentRef}
+					collapsable={false}
+					style={[{ width: windowWidth, height }, body]}
+				>
+					<ExpandedPlayer
+						currentTrackCover={currentTrackCover}
+						coverRef={coverRef}
+					/>
+				</Animated.View>
+			</Animated.View>
+
+			{isVisible && currentTrack && (
+				<Animated.View
+					pointerEvents={active || !isVisible ? 'none' : 'box-none'}
+					aria-hidden={active || !isVisible}
+					style={[
+						styles.nowPlayingBarAnchor,
+						{
+							left,
+							right,
+							bottom: bottomMargin,
+							height: barHeight,
+						},
+						miniBarOffset,
+					]}
+				>
+					<ThemeProvider theme={effectiveTheme}>
+						<GestureDetector gesture={combinedGesture}>
+							<View
+								style={[
+									playerStyle,
+									!floating && {
+										paddingLeft: insets.left + 20,
+										paddingRight: insets.right + 20,
+									},
+									{
+										paddingBottom: bottomPadding,
+										height: barHeight,
+									},
+								]}
+								testID='now-playing-bar'
+							>
+								<Animated.View
+									style={[
+										StyleSheet.absoluteFill,
+										floating ? styles.floatSurface : styles.bottomSurface,
+										{
+											borderColor: colors.outlineVariant,
+											borderWidth: 0,
+										},
+										surface,
+									]}
+								/>
+								<Animated.View
+									pointerEvents='none'
+									style={[StyleSheet.absoluteFill, miniFade]}
+								>
+									{isChristmasSnowActive && (
+										<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
+									)}
+									{enableChristmasTheme && <NowPlayingBarChristmasOrnaments />}
+								</Animated.View>
+
+								<View
+									style={[
+										styles.nowPlayingBarContent,
+										Platform.OS === 'ios' &&
+											styles.nowPlayingBarContentAboveProgress,
+									]}
+								>
+									{/* 触摸由外层手势处理（点按、上滑打开播放器，左右滑切歌）；这一层只给遥控器 / 键盘提供焦点入口。 */}
+									<Pressable
+										style={styles.nowPlayingBarOpener}
+										pointerEvents={Platform.isTV ? 'auto' : 'none'}
+										testID='now-playing-open-player'
+										onPress={() => {
+											if (openPlayer()) {
+												settlePlayer(progress, closing, true)
+											}
+										}}
+										accessibilityRole='button'
+										accessibilityLabel='打开播放器'
+									>
+										<View style={styles.nowPlayingBarImageSlot}>
+											<Animated.View
+												style={[
+													{
+														position: 'absolute',
+														top: (48 - artworkSize) / 2,
+														left: (48 - artworkSize) / 2,
+														width: artworkSize,
+														height: artworkSize,
+														overflow: 'hidden',
+														borderColor: colors.primary,
+													},
+													imageStyle,
+												]}
+											>
+												<Image
+													key={coverRenderKey}
+													source={
+														coverRef ??
+														(currentTrackCover
+															? { uri: currentTrackCover }
+															: undefined)
+													}
+													style={[
+														StyleSheet.absoluteFill,
+														Platform.OS === 'ios' && {
+															backgroundColor: colors.surfaceVariant,
+														},
+													]}
+													recyclingKey={coverRenderKey}
+													cachePolicy='memory-disk'
+													contentFit='cover'
+													priority='high'
+													transition={0}
+												/>
+											</Animated.View>
+										</View>
+
+										<Animated.View
+											style={[
+												textStyle,
+												styles.nowPlayingBarTextContainer,
+												styles.relativeContainer,
+											]}
+										>
+											{/* Normal state: displayed inline so the parent has height */}
+											<Animated.View
+												style={[normalOpacity, styles.normalTextContent]}
+												pointerEvents='none'
+											>
+												<Animated.View
+													style={[styles.miniTitleOrigin, miniTitle]}
+												>
+													<Text
+														variant='titleSmall'
+														numberOfLines={1}
+														style={{ color: colors.onSurface }}
+													>
+														{currentTrack.title ?? '未知曲目'}
+													</Text>
+													<Text
+														variant='bodySmall'
+														numberOfLines={1}
+														style={{ color: colors.onSurfaceVariant }}
+													>
+														{currentTrack.artist?.name ?? '未知'}
+													</Text>
+												</Animated.View>
+											</Animated.View>
+
+											{/* Prev/next indicators: absolutely positioned on top */}
+											<Animated.View
+												style={[
+													prevIndicatorOpacity,
+													StyleSheet.absoluteFill,
+													styles.centeredText,
+												]}
+												pointerEvents='none'
+											>
+												<Text
+													variant='titleSmall'
+													numberOfLines={1}
+													style={{
+														color: colors.onSurface,
+														fontWeight: 'bold',
+													}}
+												>
+													上一首
+												</Text>
+												<Text
+													variant='bodySmall'
+													numberOfLines={1}
+													style={{ color: colors.onSurfaceVariant }}
+												>
+													{prevTrack?.title ?? ''}
+												</Text>
+											</Animated.View>
+
+											<Animated.View
+												style={[
+													nextIndicatorOpacity,
+													StyleSheet.absoluteFill,
+													styles.centeredText,
+												]}
+												pointerEvents='none'
+											>
+												<Text
+													variant='titleSmall'
+													numberOfLines={1}
+													style={{
+														color: colors.onSurface,
+														fontWeight: 'bold',
+													}}
+												>
+													下一首
+												</Text>
+												<Text
+													variant='bodySmall'
+													numberOfLines={1}
+													style={{ color: colors.onSurfaceVariant }}
+												>
+													{nextTrack?.title ?? ''}
+												</Text>
+											</Animated.View>
+										</Animated.View>
+									</Pressable>
+
+									<Animated.View
+										style={[styles.nowPlayingBarControls, miniFade]}
+									>
+										<Touchable
+											testID='now-playing-play-pause'
+											style={styles.nowPlayingBarControlButton}
+											onPress={() => void playPause(isPlaying)}
+										>
+											{isBuffering ? (
+												<ActivityIndicator size='small' />
+											) : (
+												<Icon
+													source={finalPlayingIndicator}
+													size={24}
+													color={colors.onSurface}
+												/>
+											)}
+										</Touchable>
+
+										<Touchable
+											testID='now-playing-open-queue'
+											style={styles.nowPlayingBarControlButton}
+											onPress={() =>
+												void usePlayerQueueSheetStore.getState().open({
+													overridePrimaryColor: activeTabPrimary,
+												})
+											}
+										>
+											<Icon
+												source='format-list-bulleted'
+												size={20}
+												color={colors.onSurface}
+											/>
+										</Touchable>
+									</Animated.View>
+								</View>
+
+								<Animated.View
+									style={[
+										miniFade,
+										styles.nowPlayingBarProgressContainer,
+										!floating
+											? { left: 0, right: 0, bottom: bottomPadding }
+											: { width: '88%', left: 26, right: 0 },
+									]}
+								>
+									<ProgressBar />
+								</Animated.View>
+							</View>
+						</GestureDetector>
+					</ThemeProvider>
+				</Animated.View>
+			)}
+
+			<NowPlayingBarSnowShedOverlay
+				burstTrigger={shedBurst}
+				isDark={effectiveTheme.dark}
+				onFinished={handleShedFinished}
+			/>
+		</>
+	)
+})
+
+const styles = StyleSheet.create({
+	progressBarContainer: {
+		width: '100%',
+	},
+	progressBarTrack: {
+		height: 2,
+		overflow: 'hidden',
+		position: 'relative',
+	},
+	progressBarIndicator: {
+		height: 2,
+		position: 'absolute',
+		left: 0,
+		top: 0,
+		bottom: 0,
+		right: 0,
+	},
+	expandedSheet: {
+		position: 'absolute',
+		overflow: 'hidden',
+	},
+	nowPlayingBarAnchor: {
+		position: 'absolute',
+	},
+	nowPlayingBarBottom: {
+		flex: 1,
+		alignItems: 'center',
+		justifyContent: 'center',
+		borderTopLeftRadius: 24,
+		borderTopRightRadius: 24,
+		paddingHorizontal: 20,
+		position: 'relative',
+		height: BAR_HEIGHT_BOTTOM,
+	},
+	nowPlayingBarFloat: {
+		flex: 1,
+		alignItems: 'center',
+		justifyContent: 'center',
+		borderRadius: 24,
+		position: 'relative',
+		height: BAR_HEIGHT_FLOAT,
+	},
+	bottomSurface: {
+		borderTopLeftRadius: 24,
+		borderTopRightRadius: 24,
+		shadowColor: '#000',
+		shadowOffset: {
+			width: 0,
+			height: -3,
+		},
+		shadowOpacity: 0.28,
+		shadowRadius: 6,
+		elevation: 8,
+	},
+	floatSurface: {
+		borderRadius: 24,
+		shadowColor: '#000',
+		shadowOffset: {
+			width: 0,
+			height: 3,
+		},
+		shadowOpacity: 0.29,
+		shadowRadius: 4.65,
+		elevation: 7,
+	},
+	nowPlayingBarContent: {
+		flexDirection: 'row',
+		alignItems: 'center',
+	},
+	// iOS 上封面的 zIndex 只在自己的父视图内生效，整块内容要提到进度条之上。
+	nowPlayingBarContentAboveProgress: {
+		zIndex: 2,
+	},
+	nowPlayingBarOpener: {
+		flex: 1,
+		flexDirection: 'row',
+		alignItems: 'center',
+	},
+	nowPlayingBarImageSlot: {
+		width: 48,
+		height: 48,
+	},
+	nowPlayingBarTextContainer: {
+		marginLeft: 12,
+		flex: 1,
+		justifyContent: 'center',
+		marginRight: 8,
+	},
+	relativeContainer: {
+		position: 'relative',
+	},
+	normalTextContent: {
+		flex: 1,
+		justifyContent: 'center',
+	},
+	miniTitleOrigin: {
+		transformOrigin: 'left top',
+	},
+	centeredText: {
+		justifyContent: 'center',
+	},
+	nowPlayingBarControls: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		marginRight: 4,
+	},
+	nowPlayingBarControlButton: {
+		borderRadius: 99999,
+		padding: 10,
+	},
+	nowPlayingBarProgressContainer: {
+		alignSelf: 'center',
+		position: 'absolute',
+		bottom: 0,
+		zIndex: 1,
+	},
+})
+
+PlayerContainer.displayName = 'PlayerContainer'
+
+export default PlayerContainer

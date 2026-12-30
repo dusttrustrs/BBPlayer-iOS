@@ -1,3 +1,4 @@
+import { useValue } from '@legendapp/state/react'
 import { useSegments } from 'expo-router'
 import { memo, useEffect, useState } from 'react'
 import {
@@ -21,6 +22,7 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import useAppStore from '@/hooks/stores/useAppStore'
 
 import {
@@ -427,6 +429,8 @@ const SnowFlakeItem = memo(function SnowFlakeItem({
  */
 const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const segments = useSegments()
+	const { active$ } = usePlayerExpansion()
+	const isPlayerActive = useValue(active$)
 	const isOnPlayerRoute = segments[0] === 'player'
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
@@ -471,7 +475,8 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 		!enableChristmasTheme ||
 		!enableChristmasSnow ||
 		reduceMotion ||
-		isOnPlayerRoute
+		isOnPlayerRoute ||
+		isPlayerActive
 	) {
 		return null
 	}

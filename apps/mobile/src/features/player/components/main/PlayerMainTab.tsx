@@ -37,7 +37,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
@@ -45,13 +44,15 @@ import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSub
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { PlayerVideoLyricsPreview } from '@/features/player/components/visuals/PlayerVideoLyricsPreview'
-import { usePlayerSwipeDismissGesture } from '@/features/player/hooks/PlayerDismissContext'
 import type { TrackSwitchRequest } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
+import {
+	usePlayerDismissGesture,
+	usePlayerExpansion,
+} from '@/features/player/PlayerExpansion'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
-import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
@@ -78,12 +79,15 @@ interface PlayerMainTabProps {
 	onDoublePressCover?: () => void
 	isVideoMode?: boolean
 	isVideoPaused?: boolean
+	onCloseVideo?: () => void
 	coverAnchorRef?: RefObject<View | null>
 	coverHidden?: boolean
 	suspendVisuals?: boolean
 	immersiveMode?: boolean
 	immersiveProgress?: SharedValue<number>
 	headerTopInset?: number
+	canSwipeDismiss?: boolean
+	reportExpansionTarget?: boolean
 }
 
 const SUBTITLES_HINT_DELAY = 600
@@ -151,13 +155,17 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	onDoublePressCover,
 	isVideoMode = false,
 	isVideoPaused = false,
+	onCloseVideo,
 	coverAnchorRef,
 	coverHidden = false,
 	suspendVisuals = false,
 	immersiveMode = false,
 	immersiveProgress,
 	headerTopInset = 0,
+	canSwipeDismiss = true,
+	reportExpansionTarget = true,
 }: PlayerMainTabProps) {
+	const { cover, title } = usePlayerExpansion()
 	const videoCtx = usePlayerVideoContext()
 	const videoAspectRatio = videoCtx?.aspectRatio ?? 16 / 9
 	const resizeMode = usePlayerVideoStore((state) => state.resizeMode)
@@ -193,6 +201,28 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		}
 	}, [isVideoMode, isPodcastMode, immersiveMode, podcastToolbarHeightSV])
 
+	useEffect(() => {
+		if (!reportExpansionTarget) return
+		if (isVideoMode) {
+			cover.set({
+				x: 0,
+				y: 0,
+				size: 0,
+				borderRadiusRatio: 0.5,
+				followsScrollX: false,
+			})
+		}
+		if (immersiveMode) {
+			title.set({
+				x: 0,
+				y: 0,
+				fontSize: 22,
+				visible: false,
+				followsScrollX: true,
+			})
+		}
+	}, [reportExpansionTarget, isVideoMode, immersiveMode, cover, title])
+
 	const estimatedViewportHeight = Math.max(1, height - insets.top - 56)
 	const [viewportHeight, setViewportHeight] = useState(estimatedViewportHeight)
 	const viewportHeightSV = useSharedValue(estimatedViewportHeight)
@@ -213,18 +243,9 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const enableSwipeToSwitchTrack = useAppStore(
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
 	)
-	const enableSwipeToOpenComments = useAppStore(
-		(state) => state.settings.enableSwipeToOpenComments ?? true,
-	)
 	const enableIntraGroupShuffle = useAppStore(
 		(state) => state.settings.enableIntraGroupShuffle ?? false,
 	)
-
-	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
-	const bvid =
-		currentTrack?.source === 'bilibili'
-			? currentTrack.bilibiliMetadata.bvid
-			: undefined
 
 	const queueTracks = usePlayerQueueStore((state) => state.tracks)
 	const { repeat: repeatMode } = usePlaybackOptions()
@@ -570,16 +591,18 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		isTransitioning,
 	])
 
-	const handleOpenCommentsCard = useCallback(() => {
-		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		usePlayerCommentsStore.getState().open()
-	}, [])
+	// 底部手势：下滑交互式收起播放器
+	const bottomControlsGesture = usePlayerDismissGesture({
+		enabled:
+			canSwipeDismiss && !isDraggingSlider && !(isVideoMode && immersiveMode),
+	})
 
-	// 底部手势：上滑打开评论区，下滑交互式收起播放器
-	const bottomControlsGesture = usePlayerSwipeDismissGesture({
-		enabled: !isDraggingSlider,
-		enableSwipeUpComments: enableSwipeToOpenComments,
-		onOpenComments: handleOpenCommentsCard,
+	const coverDismissGesture = usePlayerDismissGesture({
+		enabled:
+			canSwipeDismiss &&
+			!enableSwipeToSwitchTrack &&
+			!isVideoMode &&
+			!isDraggingSlider,
 	})
 
 	// 0 = 刚旋转完（元素还在「旧位置」），1 = 各就各位；每次方向变化重播一遍编排
@@ -651,9 +674,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		controlsMeasuredHeight ??
 		(isLargeTabletPortraitPre
 			? Math.max(insets.bottom + 24, 32) + 216
-			: Math.max(insets.bottom + 20, 20) +
-				162 +
-				(enableSwipeToOpenComments ? 13 : 0))
+			: Math.max(insets.bottom + 20, 20) + 162)
 	const maxSafeVideoHeight = Math.max(
 		180,
 		Math.min(
@@ -756,7 +777,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const isLargeTabletPortrait = isLargeTabletPortraitPre
 	const tabletStageMaxWidth = tabletStageMaxWidthPre
 
-	// 横屏布局：左侧封面，右侧播放控制区域（评论区开启时卡片只占据右侧区域）
+	// 横屏布局：左侧封面，右侧播放控制区域
 	if (isLandscape) {
 		const padH = Math.max(insets.left, insets.right, 24)
 		const availHeight = height - 56 - 24
@@ -774,83 +795,85 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						{ paddingHorizontal: padH, paddingTop: headerTopInset },
 					]}
 				>
-					<GestureDetector gesture={panGesture}>
-						<Animated.View style={[styles.landscapeLeft, coverStyle]}>
-							{isVideoMode ? (
-								<PlayerSyncedVideoCard
-									width={videoWidth}
-									height={videoHeight}
-									active={!suspendVisuals}
-									paused={isVideoPaused || suspendVisuals}
-									onRequestClose={() =>
-										usePlayerVideoStore.getState().closeVideo()
-									}
-									onRequestFullscreen={() =>
-										usePlayerVideoStore.getState().setFullscreen(true)
-									}
-									onLongPress={onLongPressCover}
-								/>
-							) : (
-								<TrackInfo
-									part='cover'
-									coverMaxSize={coverSize}
-									spectrumVisibleHeight={availHeight}
-									onArtistPress={() => void 0}
-									onPressCover={() => {
-										void Haptics.performHaptics(
-											Haptics.AndroidHaptics.Context_Click,
-										)
-										jumpTo('lyrics')
-									}}
-									onDoublePressCover={onDoublePressCover}
-									onLongPressCover={onLongPressCover}
-									coverAnchorRef={coverAnchorRef}
-									coverHidden={coverHidden}
-									coverRef={imageRef}
-									suspendVisuals={suspendVisuals}
-								/>
-							)}
-						</Animated.View>
+					<GestureDetector gesture={coverDismissGesture}>
+						<GestureDetector gesture={panGesture}>
+							<Animated.View style={[styles.landscapeLeft, coverStyle]}>
+								{isVideoMode ? (
+									<PlayerSyncedVideoCard
+										width={videoWidth}
+										height={videoHeight}
+										active={!suspendVisuals}
+										paused={isVideoPaused || suspendVisuals}
+										onRequestClose={() =>
+											onCloseVideo
+												? onCloseVideo()
+												: usePlayerVideoStore.getState().closeVideo()
+										}
+										onRequestFullscreen={() =>
+											usePlayerVideoStore.getState().setFullscreen(true)
+										}
+										onLongPress={onLongPressCover}
+									/>
+								) : (
+									<TrackInfo
+										part='cover'
+										coverMaxSize={coverSize}
+										spectrumVisibleHeight={availHeight}
+										onArtistPress={() => void 0}
+										onPressCover={() => {
+											void Haptics.performHaptics(
+												Haptics.AndroidHaptics.Context_Click,
+											)
+											jumpTo('lyrics')
+										}}
+										onDoublePressCover={onDoublePressCover}
+										onLongPressCover={onLongPressCover}
+										coverAnchorRef={coverAnchorRef}
+										coverHidden={coverHidden}
+										coverRef={imageRef}
+										suspendVisuals={suspendVisuals}
+										reportExpansionTarget={reportExpansionTarget}
+										coverFollowsScrollX={false}
+									/>
+								)}
+							</Animated.View>
+						</GestureDetector>
 					</GestureDetector>
 
 					<View style={styles.landscapeRight}>
-						{isCommentsOpen ? (
-							<PlayerCommentsCard
-								bvid={bvid}
-								isLandscape={true}
-							/>
-						) : (
-							<GestureDetector gesture={bottomControlsGesture}>
-								<View style={styles.landscapeRightContent}>
-									<Animated.View style={infoStyle}>
-										<TrackInfo
-											part='info'
-											onArtistPress={() =>
-												currentTrack.artist?.remoteId
-													? router.navigate({
-															pathname: '/playlist/remote/uploader/[mid]',
-															params: { mid: currentTrack.artist?.remoteId },
-														})
-													: void 0
-											}
-											onPressCover={() => void 0}
-											coverRef={imageRef}
-										/>
-									</Animated.View>
-									<Animated.View style={[styles.landscapeGap, sliderStyle]}>
-										<PlayerSlider onDragStateChange={setIsDraggingSlider} />
-									</Animated.View>
-									<Animated.View style={controlsStyle}>
-										<PlayerControls
-											onOpenQueue={() => {
-												onPresent()
-												void usePlayerQueueSheetStore.getState().open()
-											}}
-										/>
-									</Animated.View>
-								</View>
-							</GestureDetector>
-						)}
+						<GestureDetector gesture={bottomControlsGesture}>
+							<View style={styles.landscapeRightContent}>
+								<Animated.View style={infoStyle}>
+									<TrackInfo
+										part='info'
+										onArtistPress={() =>
+											currentTrack.artist?.remoteId
+												? router.navigate({
+														pathname: '/playlist/remote/uploader/[mid]',
+														params: { mid: currentTrack.artist?.remoteId },
+													})
+												: void 0
+										}
+										onPressCover={() => void 0}
+										coverRef={imageRef}
+										reportExpansionTarget={reportExpansionTarget}
+										titleFollowsScrollX={true}
+										titleVisible={!immersiveMode}
+									/>
+								</Animated.View>
+								<Animated.View style={[styles.landscapeGap, sliderStyle]}>
+									<PlayerSlider onDragStateChange={setIsDraggingSlider} />
+								</Animated.View>
+								<Animated.View style={controlsStyle}>
+									<PlayerControls
+										onOpenQueue={() => {
+											onPresent()
+											void usePlayerQueueSheetStore.getState().open()
+										}}
+									/>
+								</Animated.View>
+							</View>
+						</GestureDetector>
 					</View>
 				</View>
 			</Show>
@@ -861,7 +884,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const portraitVideoHeight = portraitVideoHeightPre
 	const immersiveLyricsTop = portraitVideoImmersiveTop + portraitVideoHeight + 8
 
-	// 竖屏布局：仿抖音垂直滑屏切歌 + 底部上滑开启卡片式评论区
+	// 竖屏布局：仿抖音垂直滑屏切歌 + 下滑手势收起播放器
 	return (
 		<Show if={playbackContextStore$.ready}>
 			<Animated.View
@@ -878,128 +901,143 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						swipeAnimatedStyle,
 					]}
 				>
-					<GestureDetector gesture={panGesture}>
-						<View
-							style={[
-								styles.trackInfoWrapper,
-								isVideoMode && [
-									styles.trackInfoWrapperVideo,
-									{ paddingTop: portraitVideoNormalTop },
-								],
-								!isVideoMode &&
-									isLargeTabletPortrait &&
-									styles.trackInfoWrapperLargeTablet,
-							]}
-						>
-							{isVideoMode ? (
-								<View style={styles.portraitVideoContainer}>
-									<View
-										style={[
-											styles.portraitVideoTopGroup,
-											showVideoLyricsPreview &&
-												styles.portraitVideoTopGroupExpanded,
-										]}
-									>
-										<Animated.View
+					<GestureDetector gesture={coverDismissGesture}>
+						<GestureDetector gesture={panGesture}>
+							<View
+								style={[
+									styles.trackInfoWrapper,
+									isVideoMode && [
+										styles.trackInfoWrapperVideo,
+										{ paddingTop: portraitVideoNormalTop },
+									],
+									!isVideoMode &&
+										isLargeTabletPortrait &&
+										styles.trackInfoWrapperLargeTablet,
+								]}
+							>
+								{isVideoMode ? (
+									<View style={styles.portraitVideoContainer}>
+										<View
 											style={[
-												styles.portraitVideoCard,
-												styles.portraitVideoCardWrap,
-												videoCardImmersiveStyle,
+												styles.portraitVideoTopGroup,
+												showVideoLyricsPreview &&
+													styles.portraitVideoTopGroupExpanded,
 											]}
 										>
-											<PlayerSyncedVideoCard
-												width={portraitVideoWidth}
-												height={portraitVideoHeight}
-												active={!suspendVisuals}
-												paused={isVideoPaused || suspendVisuals}
-												onRequestClose={() =>
-													usePlayerVideoStore.getState().closeVideo()
-												}
-												onRequestFullscreen={() =>
-													usePlayerVideoStore.getState().setFullscreen(true)
-												}
-												onLongPress={onLongPressCover}
-											/>
-										</Animated.View>
-										{showVideoLyricsPreview && (
+											<Animated.View
+												style={[
+													styles.portraitVideoCard,
+													styles.portraitVideoCardWrap,
+													videoCardImmersiveStyle,
+												]}
+											>
+												<PlayerSyncedVideoCard
+													width={portraitVideoWidth}
+													height={portraitVideoHeight}
+													active={!suspendVisuals}
+													paused={isVideoPaused || suspendVisuals}
+													onRequestClose={() =>
+														onCloseVideo
+															? onCloseVideo()
+															: usePlayerVideoStore.getState().closeVideo()
+													}
+													onRequestFullscreen={() =>
+														usePlayerVideoStore.getState().setFullscreen(true)
+													}
+													onLongPress={onLongPressCover}
+												/>
+											</Animated.View>
+											{showVideoLyricsPreview && (
+												<Animated.View
+													pointerEvents={immersiveMode ? 'none' : 'auto'}
+													style={[
+														styles.portraitVideoAlignedSlot,
+														styles.portraitVideoPreviewSlot,
+														{
+															width: portraitVideoWidth,
+															marginBottom: showVideoTitleBlock ? 12 : 8,
+														},
+														videoChromeFadeStyle,
+													]}
+												>
+													<PlayerVideoLyricsPreview
+														isPodcast={isPodcastMode}
+														expanded
+														onPress={() => jumpTo('lyrics')}
+														style={[
+															styles.portraitVideoPreviewCard,
+															styles.portraitVideoPreviewCardExpanded,
+														]}
+													/>
+												</Animated.View>
+											)}
+										</View>
+										{showVideoTitleBlock && (
 											<Animated.View
 												pointerEvents={immersiveMode ? 'none' : 'auto'}
 												style={[
 													styles.portraitVideoAlignedSlot,
-													styles.portraitVideoPreviewSlot,
-													{
-														width: portraitVideoWidth,
-														marginBottom: showVideoTitleBlock ? 12 : 8,
-													},
+													styles.portraitVideoTitleSlot,
+													{ width: portraitVideoWidth },
 													videoChromeFadeStyle,
 												]}
 											>
-												<PlayerVideoLyricsPreview
-													isPodcast={isPodcastMode}
-													expanded
-													onPress={() => jumpTo('lyrics')}
-													style={[
-														styles.portraitVideoPreviewCard,
-														styles.portraitVideoPreviewCardExpanded,
-													]}
+												<TrackInfo
+													part='info'
+													onArtistPress={() =>
+														currentTrack.artist?.remoteId
+															? router.navigate({
+																	pathname: '/playlist/remote/uploader/[mid]',
+																	params: {
+																		mid: currentTrack.artist?.remoteId,
+																	},
+																})
+															: void 0
+													}
+													onPressCover={() => void 0}
+													coverRef={imageRef}
+													externalThumbUpBurstSignal={
+														externalThumbUpBurstSignal
+													}
+													reportExpansionTarget={reportExpansionTarget}
+													titleFollowsScrollX={true}
+													titleVisible={!immersiveMode}
 												/>
 											</Animated.View>
 										)}
 									</View>
-									{showVideoTitleBlock && (
-										<Animated.View
-											pointerEvents={immersiveMode ? 'none' : 'auto'}
-											style={[
-												styles.portraitVideoAlignedSlot,
-												styles.portraitVideoTitleSlot,
-												{ width: portraitVideoWidth },
-												videoChromeFadeStyle,
-											]}
-										>
-											<TrackInfo
-												part='info'
-												onArtistPress={() =>
-													currentTrack.artist?.remoteId
-														? router.navigate({
-																pathname: '/playlist/remote/uploader/[mid]',
-																params: { mid: currentTrack.artist?.remoteId },
-															})
-														: void 0
-												}
-												onPressCover={() => void 0}
-												coverRef={imageRef}
-												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-											/>
-										</Animated.View>
-									)}
-								</View>
-							) : (
-								<TrackInfo
-									onArtistPress={() =>
-										currentTrack.artist?.remoteId
-											? router.navigate({
-													pathname: '/playlist/remote/uploader/[mid]',
-													params: { mid: currentTrack.artist?.remoteId },
-												})
-											: void 0
-									}
-									onPressCover={() => {
-										void Haptics.performHaptics(
-											Haptics.AndroidHaptics.Context_Click,
-										)
-										jumpTo('lyrics')
-									}}
-									onDoublePressCover={onDoublePressCover}
-									onLongPressCover={onLongPressCover}
-									coverAnchorRef={coverAnchorRef}
-									coverHidden={coverHidden}
-									coverRef={imageRef}
-									coverAnimatedStyle={outgoingCoverFadeStyle}
-									externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-									suspendVisuals={suspendVisuals}
-								/>
-							)}
-						</View>
+								) : (
+									<TrackInfo
+										onArtistPress={() =>
+											currentTrack.artist?.remoteId
+												? router.navigate({
+														pathname: '/playlist/remote/uploader/[mid]',
+														params: { mid: currentTrack.artist?.remoteId },
+													})
+												: void 0
+										}
+										onPressCover={() => {
+											void Haptics.performHaptics(
+												Haptics.AndroidHaptics.Context_Click,
+											)
+											jumpTo('lyrics')
+										}}
+										onDoublePressCover={onDoublePressCover}
+										onLongPressCover={onLongPressCover}
+										coverAnchorRef={coverAnchorRef}
+										coverHidden={coverHidden}
+										coverRef={imageRef}
+										coverAnimatedStyle={outgoingCoverFadeStyle}
+										externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+										suspendVisuals={suspendVisuals}
+										reportExpansionTarget={reportExpansionTarget}
+										coverFollowsScrollX={true}
+										titleFollowsScrollX={true}
+										titleVisible={!immersiveMode}
+									/>
+								)}
+							</View>
+						</GestureDetector>
 					</GestureDetector>
 
 					{isVideoMode && (
@@ -1105,11 +1143,6 @@ const PlayerMainTab = memo(function PlayerMainTab({
 									<AppVolumeSlider />
 								</View>
 							)}
-							{enableSwipeToOpenComments && (
-								<View style={styles.bottomPillArea}>
-									<View style={styles.bottomPill} />
-								</View>
-							)}
 						</Animated.View>
 					</GestureDetector>
 				</Animated.View>
@@ -1128,7 +1161,6 @@ const PlayerMainTab = memo(function PlayerMainTab({
 							track={displayNextTrack}
 							width={width}
 							insets={insets}
-							enableSwipeToOpenComments={enableSwipeToOpenComments}
 							coverAnimatedStyle={incomingCoverFadeStyle}
 						/>
 					</Animated.View>
@@ -1148,7 +1180,6 @@ const PlayerMainTab = memo(function PlayerMainTab({
 							track={displayPrevTrack}
 							width={width}
 							insets={insets}
-							enableSwipeToOpenComments={enableSwipeToOpenComments}
 							coverAnimatedStyle={incomingCoverFadeStyle}
 						/>
 					</Animated.View>
@@ -1250,17 +1281,6 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 16,
 		paddingVertical: 8,
 		borderRadius: 999,
-	},
-	bottomPillArea: {
-		alignItems: 'center',
-		paddingTop: 8,
-		paddingBottom: 2,
-	},
-	bottomPill: {
-		width: 36,
-		height: 3,
-		borderRadius: 1.5,
-		backgroundColor: 'rgba(150, 150, 150, 0.35)',
 	},
 	landscapeRow: {
 		flex: 1,
