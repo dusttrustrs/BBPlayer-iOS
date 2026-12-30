@@ -40,7 +40,10 @@ export default function PlayerRoute() {
 	const { markInteractive } = useObserve()
 
 	const presented = useValue(
-		() => isFocused || (segments[0] === 'modal' && active$.get()),
+		() =>
+			isFocused ||
+			((segments[0] === 'modal' || segments[0] === 'comments') &&
+				active$.get()),
 	)
 
 	const [entry] = useState(() => origin$.peek())
@@ -69,7 +72,7 @@ export default function PlayerRoute() {
 		} else if (!entry) {
 			transitionMode.set(0)
 			progress.set(0)
-			settlePlayer(progress, closing, true)
+			settlePlayer(progress, closing, true, 0, 0)
 		}
 
 		return () => {

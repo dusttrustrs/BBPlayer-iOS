@@ -37,6 +37,7 @@ import {
 } from '@/hooks/stores/nowPlayingBarStore'
 import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
 import {
+	triggerAnimatedBack,
 	triggerPlayerBack,
 	triggerPlayerForceDismiss,
 	triggerPlayerOpen,
@@ -447,6 +448,10 @@ function RootLayout() {
 				return
 			}
 
+			if (triggerAnimatedBack()) {
+				return
+			}
+
 			if (router.canGoBack()) {
 				router.back()
 			}
@@ -657,16 +662,20 @@ function RootLayout() {
 							name='comments/[bvid]'
 							options={{
 								headerShown: false,
-								presentation: 'fullScreenModal',
-								animation: 'slide_from_bottom',
+								presentation: 'transparentModal',
+								gestureEnabled: false,
+								animation: 'none',
+								contentStyle: { backgroundColor: 'transparent' },
 							}}
 						/>
 						<Stack.Screen
 							name='comments/reply'
 							options={{
 								headerShown: false,
-								presentation: 'fullScreenModal',
-								animation: 'slide_from_bottom',
+								presentation: 'transparentModal',
+								gestureEnabled: false,
+								animation: 'none',
+								contentStyle: { backgroundColor: 'transparent' },
 							}}
 						/>
 						<Stack.Screen

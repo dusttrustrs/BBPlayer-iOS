@@ -11,9 +11,11 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import {
 	cancelAnimation,
 	clamp,
+	Easing,
 	useDerivedValue,
 	useSharedValue,
 	withSpring,
+	withTiming,
 	type SharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -78,14 +80,35 @@ export function settlePlayer(
 	closing: SharedValue<boolean>,
 	open: boolean,
 	velocity = 0,
+	mode: 0 | 1 = 1,
 ) {
 	'worklet'
 	closing.set(!open)
+	if (mode === 0) {
+		if (Math.abs(velocity) > 0.05) {
+			progress.set(
+				withSpring(open ? 1 : 0, {
+					mass: 1,
+					stiffness: 240,
+					damping: 32,
+					velocity,
+				}),
+			)
+		} else {
+			progress.set(
+				withTiming(open ? 1 : 0, {
+					duration: open ? 400 : 350,
+					easing: Easing.bezier(0.32, 0.72, 0, 1),
+				}),
+			)
+		}
+		return
+	}
 	progress.set(
 		withSpring(open ? 1 : 0, {
-			stiffness: 320,
-			damping: 34,
-			overshootClamping: true,
+			mass: 1,
+			stiffness: 300,
+			damping: 35,
 			velocity,
 		}),
 	)
@@ -243,6 +266,7 @@ export function usePlayerDismissGesture({
 					closing,
 					event.canceled || progress.value + velocity * 0.18 > 0.65,
 					velocity,
+					1,
 				)
 			} else if (
 				canSwipeUp &&

@@ -31,3 +31,22 @@ export function triggerPlayerBack(): boolean {
 	activePlayerBack()
 	return true
 }
+
+const animatedBackHandlers: (() => void)[] = []
+
+export function registerAnimatedBackHandler(handler: () => void): () => void {
+	animatedBackHandlers.push(handler)
+	return () => {
+		const idx = animatedBackHandlers.lastIndexOf(handler)
+		if (idx !== -1) {
+			animatedBackHandlers.splice(idx, 1)
+		}
+	}
+}
+
+export function triggerAnimatedBack(): boolean {
+	const top = animatedBackHandlers[animatedBackHandlers.length - 1]
+	if (!top) return false
+	top()
+	return true
+}
