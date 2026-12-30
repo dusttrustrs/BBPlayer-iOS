@@ -7,7 +7,7 @@ import {
 	useNavigation,
 } from 'expo-router'
 import * as ScreenOrientation from 'expo-screen-orientation'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { ExpandedPlayer } from '@/features/player/ExpandedPlayer'
 import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
@@ -26,12 +26,13 @@ export default function PlayerRoute() {
 	const isFocused = useIsFocused()
 	const { markInteractive } = useObserve()
 	const bypassPreventRemoveRef = useRef(false)
+	const [pendingMorphPop, setPendingMorphPop] = useState(false)
 
 	const {
 		active$,
 		playerMounted$,
 		morphPhase$,
-		dismissDragProgress,
+		isDismissDragging,
 		popPlayerForMorphRef,
 	} = usePlayerExpansion()
 	const morphPhase = useValue(morphPhase$)
@@ -50,7 +51,7 @@ export default function PlayerRoute() {
 
 	useLayoutEffect(() => {
 		active$.set(true)
-		dismissDragProgress.set(1)
+		isDismissDragging.set(false)
 		const raf = requestAnimationFrame(() => {
 			playerMounted$.set(true)
 		})
@@ -59,9 +60,9 @@ export default function PlayerRoute() {
 			cancelAnimationFrame(raf)
 			active$.set(false)
 			playerMounted$.set(false)
-			dismissDragProgress.set(1)
+			isDismissDragging.set(false)
 		}
-	}, [active$, playerMounted$, dismissDragProgress])
+	}, [active$, playerMounted$, isDismissDragging])
 
 	useEffect(() => {
 		return () => {
@@ -78,19 +79,15 @@ export default function PlayerRoute() {
 
 	// 通过上滑 morph 进入后，待开场过渡结束恢复原生 slide_from_bottom 退场。
 	useEffect(() => {
-		if (!openedViaMorph || morphPhase !== 'idle') return
+		if (!openedViaMorph || morphPhase !== 'idle' || pendingMorphPop) return
 		navigation.setOptions({ animation: 'slide_from_bottom' })
-	}, [openedViaMorph, morphPhase, navigation])
+	}, [openedViaMorph, morphPhase, pendingMorphPop, navigation])
 
 	useEffect(() => {
 		const popForMorph = () => {
 			bypassPreventRemoveRef.current = true
 			navigation.setOptions({ animation: 'none' })
-			requestAnimationFrame(() => {
-				if (router.canGoBack()) {
-					router.back()
-				}
-			})
+			setPendingMorphPop(true)
 		}
 		popPlayerForMorphRef.current = popForMorph
 		return () => {
@@ -99,6 +96,22 @@ export default function PlayerRoute() {
 			}
 		}
 	}, [navigation, popPlayerForMorphRef])
+
+	useEffect(() => {
+		if (!pendingMorphPop) return
+		let raf2 = 0
+		const raf1 = requestAnimationFrame(() => {
+			raf2 = requestAnimationFrame(() => {
+				if (router.canGoBack()) {
+					router.back()
+				}
+			})
+		})
+		return () => {
+			cancelAnimationFrame(raf1)
+			cancelAnimationFrame(raf2)
+		}
+	}, [pendingMorphPop])
 
 	useEffect(() => {
 		if (

@@ -59,6 +59,25 @@ export interface BarOrigin {
 	windowHeight: number
 }
 
+export const DEFAULT_BAR_ORIGIN: BarOrigin = {
+	bottom: 10,
+	padding: 0,
+	left: 20,
+	right: 20,
+	barHeight: 48,
+	barWidth: 350,
+	floating: true,
+	color: '#1c1b1f',
+	windowWidth: 390,
+	windowHeight: 844,
+}
+
+export const MORPH_SPRING = {
+	stiffness: 320,
+	damping: 34,
+	overshootClamping: true,
+} as const
+
 export interface CoverTarget {
 	x: number
 	y: number
@@ -88,9 +107,10 @@ function useExpansionState() {
 	const playerTopColor$ = useObservable<string | null>(null)
 
 	const progress = useSharedValue(0)
-	const morphOverlayOpacity = useSharedValue(0)
-	const dismissDragProgress = useSharedValue(1)
+	const morphSurfaceOpacity = useSharedValue(0)
+	const isDismissDragging = useSharedValue(false)
 	const transitionMode = useSharedValue<0 | 1>(0)
+	const barRectSv = useSharedValue<BarOrigin>(DEFAULT_BAR_ORIGIN)
 
 	const startMorphDismissRef = useRef<
 		((startProgress: number, velocity: number) => void) | null
@@ -133,9 +153,10 @@ function useExpansionState() {
 			coverRef$,
 			playerTopColor$,
 			progress,
-			morphOverlayOpacity,
-			dismissDragProgress,
+			morphSurfaceOpacity,
+			isDismissDragging,
 			transitionMode,
+			barRectSv,
 			startMorphDismissRef,
 			popPlayerForMorphRef,
 			cover,
@@ -156,9 +177,10 @@ function useExpansionState() {
 			coverRef$,
 			playerTopColor$,
 			progress,
-			morphOverlayOpacity,
-			dismissDragProgress,
+			morphSurfaceOpacity,
+			isDismissDragging,
 			transitionMode,
+			barRectSv,
 			cover,
 			coverRotation,
 			miniTitlePosition,
@@ -198,8 +220,13 @@ export function usePlayerDismissGesture({
 	enableSwipeUpComments?: boolean
 	onOpenComments?: () => void
 } = {}) {
-	const { dismissDragProgress, active$, startMorphDismissRef } =
-		usePlayerExpansion()
+	const {
+		progress,
+		transitionMode,
+		isDismissDragging,
+		active$,
+		startMorphDismissRef,
+	} = usePlayerExpansion()
 	const active = useValue(active$)
 	const { height } = useWindowDimensions()
 	const start = useSharedValue(1)
@@ -223,8 +250,11 @@ export function usePlayerDismissGesture({
 			gestureMode.set(0)
 			if (!canSwipeUp) {
 				gestureMode.set(1)
-				cancelAnimation(dismissDragProgress)
-				start.set(dismissDragProgress.value)
+				transitionMode.set(1)
+				isDismissDragging.set(true)
+				cancelAnimation(progress)
+				progress.set(1)
+				start.set(1)
 			}
 		},
 		onUpdate: (event) => {
@@ -232,14 +262,17 @@ export function usePlayerDismissGesture({
 			if (gestureMode.value === 0) {
 				if (event.translationY > 6) {
 					gestureMode.set(1)
-					cancelAnimation(dismissDragProgress)
-					start.set(dismissDragProgress.value)
+					transitionMode.set(1)
+					isDismissDragging.set(true)
+					cancelAnimation(progress)
+					progress.set(1)
+					start.set(1)
 				} else if (event.translationY < -8 && canSwipeUp) {
 					gestureMode.set(-1)
 				}
 			}
 			if (gestureMode.value === 1) {
-				dismissDragProgress.set(
+				progress.set(
 					clamp(start.value - Math.max(0, event.translationY) / distance, 0, 1),
 				)
 			}
@@ -249,18 +282,18 @@ export function usePlayerDismissGesture({
 			if (gestureMode.value === 1) {
 				const velocity = event.canceled ? 0 : -event.velocityY / distance
 				const shouldStayOpen =
-					event.canceled || dismissDragProgress.value + velocity * 0.18 > 0.65
+					event.canceled || progress.value + velocity * 0.18 > 0.65
 				if (shouldStayOpen) {
-					dismissDragProgress.set(
-						withSpring(1, {
-							mass: 1,
-							stiffness: 300,
-							damping: 35,
-							velocity,
+					progress.set(
+						withSpring(1, { ...MORPH_SPRING, velocity }, (finished) => {
+							if (finished) {
+								isDismissDragging.set(false)
+								transitionMode.set(0)
+							}
 						}),
 					)
 				} else {
-					scheduleOnRN(triggerMorphDismiss, dismissDragProgress.value, velocity)
+					scheduleOnRN(triggerMorphDismiss, progress.value, velocity)
 				}
 			} else if (
 				canSwipeUp &&
