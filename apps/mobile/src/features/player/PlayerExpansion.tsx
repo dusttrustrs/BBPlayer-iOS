@@ -1,6 +1,9 @@
+import type { OpaqueObject } from '@legendapp/state'
 import { useObservable, useValue } from '@legendapp/state/react'
+import type { ImageRef } from 'expo-image'
 import {
 	createContext,
+	useCallback,
 	useContext,
 	useMemo,
 	useRef,
@@ -11,12 +14,9 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import {
 	cancelAnimation,
 	clamp,
-	Easing,
 	useDerivedValue,
 	useSharedValue,
 	withSpring,
-	withTiming,
-	type SharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
@@ -26,7 +26,7 @@ const PlaybackClockContext = createContext<ReturnType<
 	typeof useSmoothProgress
 > | null>(null)
 
-// 迷你进度条和播放器共用一次原生订阅和一个逐帧时钟。
+// 迷你进度条共用一次原生订阅和一个逐帧时钟。
 export function PlaybackClock({ children }: PropsWithChildren) {
 	const { position, duration, buffered } = useSmoothProgress()
 
@@ -75,56 +75,28 @@ export interface TitleTarget {
 	followsScrollX: boolean
 }
 
-export function settlePlayer(
-	progress: SharedValue<number>,
-	closing: SharedValue<boolean>,
-	open: boolean,
-	velocity = 0,
-	mode: 0 | 1 = 1,
-) {
-	'worklet'
-	closing.set(!open)
-	if (mode === 0) {
-		if (Math.abs(velocity) > 0.05) {
-			progress.set(
-				withSpring(open ? 1 : 0, {
-					mass: 1,
-					stiffness: 240,
-					damping: 32,
-					velocity,
-				}),
-			)
-		} else {
-			progress.set(
-				withTiming(open ? 1 : 0, {
-					duration: open ? 400 : 350,
-					easing: Easing.bezier(0.32, 0.72, 0, 1),
-				}),
-			)
-		}
-		return
-	}
-	progress.set(
-		withSpring(open ? 1 : 0, {
-			mass: 1,
-			stiffness: 300,
-			damping: 35,
-			velocity,
-		}),
-	)
-}
+export type MorphPhase = 'idle' | 'opening' | 'closing'
 
 function useExpansionState() {
 	const contentRef = useRef<View>(null)
 	const origin$ = useObservable<BarOrigin | null>(null)
-	const progress = useSharedValue(0)
-	const closing = useSharedValue(false)
-	// 0 = 底栏飞入/飞出动画（点击底栏、点歌直达、左上角返回、左边缘右滑返回）
-	// 1 = 元素缩放变形动画（手指上滑底栏展开、手指下滑收起播放器）
-	const transitionMode = useSharedValue<0 | 1>(0)
+	const morphPhase$ = useObservable<MorphPhase>('idle')
 	const active$ = useObservable(false)
-	const sessionVersion$ = useObservable(0)
-	const handleBackRef = useRef<(() => void) | null>(null)
+	const playerMounted$ = useObservable(false)
+	const currentTrackCover$ = useObservable<string | null>(null)
+	const coverRef$ = useObservable<OpaqueObject<ImageRef> | null>(null)
+	const playerTopColor$ = useObservable<string | null>(null)
+
+	const progress = useSharedValue(0)
+	const morphOverlayOpacity = useSharedValue(0)
+	const dismissDragProgress = useSharedValue(1)
+	const transitionMode = useSharedValue<0 | 1>(0)
+
+	const startMorphDismissRef = useRef<
+		((startProgress: number, velocity: number) => void) | null
+	>(null)
+	const popPlayerForMorphRef = useRef<(() => void) | null>(null)
+
 	const scrollX = useSharedValue(0)
 	const hintOffset = useSharedValue(0)
 	const coverRotation = useSharedValue(0)
@@ -154,25 +126,38 @@ function useExpansionState() {
 		() => ({
 			contentRef,
 			origin$,
-			handleBackRef,
+			morphPhase$,
+			active$,
+			playerMounted$,
+			currentTrackCover$,
+			coverRef$,
+			playerTopColor$,
 			progress,
-			closing,
+			morphOverlayOpacity,
+			dismissDragProgress,
 			transitionMode,
+			startMorphDismissRef,
+			popPlayerForMorphRef,
 			cover,
 			coverRotation,
 			miniTitlePosition,
 			title,
 			titleTravel,
 			titleHandoff,
-			active$,
-			sessionVersion$,
 			scrollX,
 			hintOffset,
 		}),
 		[
 			origin$,
+			morphPhase$,
+			active$,
+			playerMounted$,
+			currentTrackCover$,
+			coverRef$,
+			playerTopColor$,
 			progress,
-			closing,
+			morphOverlayOpacity,
+			dismissDragProgress,
 			transitionMode,
 			cover,
 			coverRotation,
@@ -180,8 +165,6 @@ function useExpansionState() {
 			title,
 			titleTravel,
 			titleHandoff,
-			active$,
-			sessionVersion$,
 			scrollX,
 			hintOffset,
 		],
@@ -215,13 +198,21 @@ export function usePlayerDismissGesture({
 	enableSwipeUpComments?: boolean
 	onOpenComments?: () => void
 } = {}) {
-	const { progress, closing, transitionMode, active$ } = usePlayerExpansion()
+	const { dismissDragProgress, active$, startMorphDismissRef } =
+		usePlayerExpansion()
 	const active = useValue(active$)
 	const { height } = useWindowDimensions()
 	const start = useSharedValue(1)
 	const gestureMode = useSharedValue(0) // 0 = undecided, 1 = dismissDown, -1 = openCommentsUp
 	const distance = Math.max(height * 0.72, 1)
 	const canSwipeUp = enableSwipeUpComments && Boolean(onOpenComments)
+
+	const triggerMorphDismiss = useCallback(
+		(startProgress: number, velocity: number) => {
+			startMorphDismissRef.current?.(startProgress, velocity)
+		},
+		[startMorphDismissRef],
+	)
 
 	return usePanGesture({
 		enabled: enabled && active,
@@ -232,10 +223,8 @@ export function usePlayerDismissGesture({
 			gestureMode.set(0)
 			if (!canSwipeUp) {
 				gestureMode.set(1)
-				transitionMode.set(1)
-				closing.set(false)
-				cancelAnimation(progress)
-				start.set(progress.value)
+				cancelAnimation(dismissDragProgress)
+				start.set(dismissDragProgress.value)
 			}
 		},
 		onUpdate: (event) => {
@@ -243,16 +232,14 @@ export function usePlayerDismissGesture({
 			if (gestureMode.value === 0) {
 				if (event.translationY > 6) {
 					gestureMode.set(1)
-					transitionMode.set(1)
-					closing.set(false)
-					cancelAnimation(progress)
-					start.set(progress.value)
+					cancelAnimation(dismissDragProgress)
+					start.set(dismissDragProgress.value)
 				} else if (event.translationY < -8 && canSwipeUp) {
 					gestureMode.set(-1)
 				}
 			}
 			if (gestureMode.value === 1) {
-				progress.set(
+				dismissDragProgress.set(
 					clamp(start.value - Math.max(0, event.translationY) / distance, 0, 1),
 				)
 			}
@@ -261,13 +248,20 @@ export function usePlayerDismissGesture({
 			'worklet'
 			if (gestureMode.value === 1) {
 				const velocity = event.canceled ? 0 : -event.velocityY / distance
-				settlePlayer(
-					progress,
-					closing,
-					event.canceled || progress.value + velocity * 0.18 > 0.65,
-					velocity,
-					1,
-				)
+				const shouldStayOpen =
+					event.canceled || dismissDragProgress.value + velocity * 0.18 > 0.65
+				if (shouldStayOpen) {
+					dismissDragProgress.set(
+						withSpring(1, {
+							mass: 1,
+							stiffness: 300,
+							damping: 35,
+							velocity,
+						}),
+					)
+				} else {
+					scheduleOnRN(triggerMorphDismiss, dismissDragProgress.value, velocity)
+				}
 			} else if (
 				canSwipeUp &&
 				onOpenComments &&

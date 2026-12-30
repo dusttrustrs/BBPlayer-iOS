@@ -37,12 +37,7 @@ import {
 	shouldHideNowPlayingBar,
 } from '@/hooks/stores/nowPlayingBarStore'
 import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
-import {
-	triggerAnimatedBack,
-	triggerPlayerBack,
-	triggerPlayerForceDismiss,
-	triggerPlayerOpen,
-} from '@/hooks/stores/playerDismissRegistry'
+import { triggerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
 import { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import useAppStoreObj from '@/hooks/stores/useAppStore'
 import {
@@ -237,7 +232,6 @@ function RootLayout() {
 	)
 	const segments = useSegments()
 	const segmentsRef = useRef(segments)
-	const playerFocusedRef = useRef(false)
 	useEffect(() => {
 		segmentsRef.current = segments
 	}, [segments])
@@ -405,9 +399,7 @@ function RootLayout() {
 					!useCommentImageViewerStore.getState().visible
 				if (!isBarVisible) return
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-				if (!triggerPlayerOpen()) {
-					router.navigate('/player')
-				}
+				router.navigate('/player')
 				return
 			}
 
@@ -442,14 +434,6 @@ function RootLayout() {
 			const commentsStore = usePlayerCommentsStore.getState()
 			if (commentsStore.isOpen) {
 				commentsStore.close()
-				return
-			}
-
-			if (segmentsRef.current[0] === 'player' && triggerPlayerBack()) {
-				return
-			}
-
-			if (triggerAnimatedBack()) {
 				return
 			}
 
@@ -521,10 +505,6 @@ function RootLayout() {
 						screenOptions={{ headerShown: false }}
 						screenListeners={({ route, navigation }) => ({
 							focus: () => {
-								// 透明播放器收起后底页只恢复焦点，不一定再次触发 transitionEnd。
-								if (playerFocusedRef.current) settleNowPlayingBar(route.name)
-								playerFocusedRef.current = route.name === 'player'
-
 								// 进入隐藏页面时立即隐藏播放条；离开时不在这里恢复，
 								// 而是等到 transitionEnd，行为与 player 页面一致。
 								if (
@@ -559,12 +539,19 @@ function RootLayout() {
 
 						<Stack.Screen
 							name='player'
-							options={{
-								animation: 'none',
-								presentation: 'containedTransparentModal',
-								gestureEnabled: false,
-								contentStyle: { backgroundColor: 'transparent' },
-								headerShown: false,
+							options={({ route }) => {
+								const params = route.params as
+									| { transition?: string }
+									| undefined
+								return {
+									animation:
+										params?.transition === 'morph'
+											? 'none'
+											: 'slide_from_bottom',
+									animationMatchesGesture: true,
+									fullScreenGestureEnabled: false,
+									headerShown: false,
+								}
 							}}
 						/>
 
@@ -661,23 +648,11 @@ function RootLayout() {
 						/>
 						<Stack.Screen
 							name='comments/[bvid]'
-							options={{
-								headerShown: false,
-								presentation: 'transparentModal',
-								gestureEnabled: false,
-								animation: 'none',
-								contentStyle: { backgroundColor: 'transparent' },
-							}}
+							options={{ headerShown: false }}
 						/>
 						<Stack.Screen
 							name='comments/reply'
-							options={{
-								headerShown: false,
-								presentation: 'transparentModal',
-								gestureEnabled: false,
-								animation: 'none',
-								contentStyle: { backgroundColor: 'transparent' },
-							}}
+							options={{ headerShown: false }}
 						/>
 						<Stack.Screen
 							name='playlist/external-sync'

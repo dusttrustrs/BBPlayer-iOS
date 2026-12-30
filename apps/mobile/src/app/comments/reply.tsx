@@ -1,17 +1,12 @@
 import { LegendList } from '@legendapp/list/react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Appbar, Divider, Text, useTheme } from 'react-native-paper'
 
 import ActivityIndicator from '@/components/common/ActivityIndicator'
-import {
-	HorizontalPushScreen,
-	type HorizontalPushScreenHandle,
-} from '@/components/navigation/HorizontalPushScreen'
 import { CommentItem } from '@/features/comments/components/CommentItem'
 import { useReplyComments } from '@/hooks/queries/bilibili/comments'
-import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
 import type { ListRenderItemInfoWithExtraData } from '@/types/legendlist'
 
@@ -32,10 +27,6 @@ const renderItem = ({
 export default function ReplyCommentsPage() {
 	const { bvid, rpid } = useLocalSearchParams<{ bvid: string; rpid: string }>()
 	const theme = useTheme()
-	const pushScreenRef = useRef<HorizontalPushScreenHandle>(null)
-	const commentImageViewerVisible = useCommentImageViewerStore(
-		(state) => state.visible,
-	)
 	const {
 		data,
 		fetchNextPage,
@@ -46,11 +37,6 @@ export default function ReplyCommentsPage() {
 		isRefetching,
 	} = useReplyComments(bvid, Number(rpid))
 	const router = useRouter()
-
-	const handleBack = useCallback(() => {
-		if (pushScreenRef.current) pushScreenRef.current.dismiss()
-		else router.back()
-	}, [router])
 
 	const replies = data?.pages.flatMap((page) => page.replies ?? []) ?? []
 	const rootComment = data?.pages[0]?.root
@@ -66,92 +52,77 @@ export default function ReplyCommentsPage() {
 
 	if (!bvid || !rpid) {
 		return (
-			<HorizontalPushScreen
-				ref={pushScreenRef}
-				swipeEnabled={!commentImageViewerVisible}
-			>
-				<View style={styles.center}>
-					<Text>参数错误</Text>
-				</View>
-			</HorizontalPushScreen>
+			<View style={styles.center}>
+				<Text>参数错误</Text>
+			</View>
 		)
 	}
 
 	const rpidNumber = Number(rpid)
 	if (isNaN(rpidNumber)) {
 		return (
-			<HorizontalPushScreen
-				ref={pushScreenRef}
-				swipeEnabled={!commentImageViewerVisible}
-			>
-				<View style={styles.center}>
-					<Text>无效的评论ID</Text>
-				</View>
-			</HorizontalPushScreen>
+			<View style={styles.center}>
+				<Text>无效的评论ID</Text>
+			</View>
 		)
 	}
 
 	return (
-		<HorizontalPushScreen
-			ref={pushScreenRef}
-			swipeEnabled={!commentImageViewerVisible}
+		<View
+			style={[styles.container, { backgroundColor: theme.colors.background }]}
 		>
-			<View
-				style={[styles.container, { backgroundColor: theme.colors.background }]}
-			>
-				<Appbar.Header elevated>
-					<Appbar.BackAction onPress={handleBack} />
-					<Appbar.Content title={'评论区'} />
-				</Appbar.Header>
-				{isLoading ? (
-					<View style={styles.center}>
-						<ActivityIndicator
-							size='large'
-							color={theme.colors.primary}
-						/>
-					</View>
-				) : (
-					<LegendList
-						data={replies}
-						extraData={extraData}
-						keyExtractor={keyExtractor}
-						recycleItems
-						ListHeaderComponent={() =>
-							rootComment ? (
-								<View
-									style={{
-										borderBottomWidth: 1,
-										borderBottomColor: theme.colors.outlineVariant,
-									}}
-								>
-									<CommentItem
-										item={rootComment}
-										bvid={bvid}
-									/>
-								</View>
-							) : null
-						}
-						renderItem={renderItem}
-						onEndReached={() => {
-							if (hasNextPage) void fetchNextPage()
-						}}
-						onEndReachedThreshold={0.5}
-						ListFooterComponent={() =>
-							isFetchingNextPage ? (
-								<ActivityIndicator
-									style={styles.footer}
-									color={theme.colors.primary}
-								/>
-							) : null
-						}
-						ItemSeparatorComponent={divider}
-						refreshing={isRefetching}
-						onRefresh={refetch}
-						contentContainerStyle={{ paddingBottom: 20 }}
+			<Appbar.Header elevated>
+				<Appbar.BackAction onPress={() => router.back()} />
+				<Appbar.Content title={'评论区'} />
+			</Appbar.Header>
+			{isLoading ? (
+				<View style={styles.center}>
+					<ActivityIndicator
+						size='large'
+						color={theme.colors.primary}
 					/>
-				)}
-			</View>
-		</HorizontalPushScreen>
+				</View>
+			) : (
+				<LegendList
+					data={replies}
+					extraData={extraData}
+					keyExtractor={keyExtractor}
+					recycleItems
+					ListHeaderComponent={() =>
+						rootComment ? (
+							<View
+								style={{
+									borderBottomWidth: 1,
+									borderBottomColor: theme.colors.outlineVariant,
+								}}
+							>
+								<CommentItem
+									item={rootComment}
+									bvid={bvid}
+								/>
+							</View>
+						) : null
+					}
+					renderItem={renderItem}
+					onEndReached={() => {
+						if (hasNextPage) void fetchNextPage()
+					}}
+					onEndReachedThreshold={0.5}
+					ListFooterComponent={() =>
+						isFetchingNextPage ? (
+							<ActivityIndicator
+								style={styles.footer}
+								color={theme.colors.primary}
+							/>
+						) : null
+					}
+					ItemSeparatorComponent={divider}
+					refreshing={isRefetching}
+					onRefresh={refetch}
+					contentContainerStyle={{ paddingBottom: 20 }}
+				/>
+			)}
+		</View>
 	)
 }
 

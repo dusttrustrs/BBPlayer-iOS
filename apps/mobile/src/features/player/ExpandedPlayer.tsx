@@ -7,11 +7,12 @@ import {
 } from '@bbplayer/orpheus'
 import { Computed, useObserveEffect, useValue } from '@legendapp/state/react'
 import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia'
-import type { ImageRef } from 'expo-image'
-import { useSegments } from 'expo-router'
+import { Image } from 'expo-image'
+import { router } from 'expo-router'
 import {
 	memo,
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -27,12 +28,10 @@ import {
 	useWindowDimensions,
 	View,
 } from 'react-native'
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import PagerView from 'react-native-pager-view'
 import { useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
-	clamp,
 	createAnimatedComponent,
 	Easing,
 	Extrapolation,
@@ -77,18 +76,20 @@ import {
 } from '@/features/player/hooks/usePlayerKeyboardShortcuts'
 import {
 	PlayerDragArea,
-	settlePlayer,
 	usePlayerExpansion,
 } from '@/features/player/PlayerExpansion'
+import {
+	readCachedPalette,
+	writeCachedPalette,
+} from '@/features/player/playerPaletteCache'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import usePreventRemove from '@/hooks/router/usePreventRemove'
+import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import {
 	playbackContextStore$,
 	playerSliderDragging$,
 } from '@/hooks/stores/playbackContextStore'
-import {
-	registerPlayerBack,
-	registerPlayerForceDismiss,
-} from '@/hooks/stores/playerDismissRegistry'
+import { registerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
@@ -96,9 +97,13 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
+import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
+import { resolveCustomBackgroundUri } from '@/lib/theme/customBackground'
+import { getTabSavedBackground } from '@/lib/theme/tabBackgroundColor'
 import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
 import * as Haptics from '@/utils/haptics'
+import { resolveBilibiliImageUrl, resolveTrackCover } from '@/utils/imageUrl'
 import log, { reportErrorToSentry } from '@/utils/log'
 import toast from '@/utils/toast'
 
@@ -133,36 +138,6 @@ function usePageScrollHandler(
 
 const logger = log.extend('App.Player')
 
-const PALETTE_CACHE_LIMIT = 8
-const paletteCache = new Map<string, ExtractedPalette>()
-
-function readCachedPalette(key: string) {
-	if (!key) return undefined
-
-	const cached = paletteCache.get(key)
-
-	if (!cached) return undefined
-
-	// 重新插入，维持 LRU 顺序。
-	paletteCache.delete(key)
-	paletteCache.set(key, cached)
-
-	return cached
-}
-
-function writeCachedPalette(key: string, palette: ExtractedPalette) {
-	if (!key) return
-
-	paletteCache.delete(key)
-	paletteCache.set(key, palette)
-
-	const oldest = paletteCache.keys().next()
-
-	if (paletteCache.size > PALETTE_CACHE_LIMIT && !oldest.done) {
-		paletteCache.delete(oldest.value)
-	}
-}
-
 // 只有这个容器订阅菜单可见性：菜单开关只重渲染容器自身，children 引用不变，播放器内容不会跟着重渲染。
 const PlayerContentContainer = memo(function PlayerContentContainer({
 	menuVisible,
@@ -188,33 +163,56 @@ const PlayerContentContainer = memo(function PlayerContentContainer({
 })
 
 export const ExpandedPlayer = memo(function ExpandedPlayer({
-	currentTrackCover,
-	coverRef,
+	isFocused,
+	openedViaMorph = false,
+	bypassPreventRemoveRef,
 }: {
-	currentTrackCover: string | null
-	coverRef: ImageRef | null
+	isFocused: boolean
+	openedViaMorph?: boolean
+	bypassPreventRemoveRef: RefObject<boolean>
 }) {
 	const theme = useTheme()
 	const colors = theme.colors
 	const insets = useSafeAreaInsets()
 	const pagerRef = useRef<PagerView>(null)
 	const currentTrack = useCurrentTrack()
+	const orpheusTrack = usePlayerStore((state) => state.orpheusTrack)
 	const chaptersSheetMounted = usePlayerChaptersSheetStore(
 		(state) => state.isMounted,
 	)
 	const {
-		progress,
-		closing,
-		transitionMode,
-		active$,
-		sessionVersion$,
+		contentRef,
+		dismissDragProgress,
+		currentTrackCover$,
+		coverRef$,
+		playerTopColor$,
+		morphPhase$,
 		scrollX,
-		handleBackRef,
 	} = usePlayerExpansion()
-	const active = useValue(active$)
-	const sessionVersion = useValue(sessionVersion$)
-	const segments = useSegments()
-	const isPlayerRouteFocused = active && segments[0] === 'player'
+	const morphPhase = useValue(morphPhase$)
+	const sharedCurrentTrackCover = useValue(currentTrackCover$)
+	const coverRef = useValue(coverRef$)
+	const rawCurrentTrackCover =
+		currentTrack?.coverUrl ??
+		(orpheusTrack?.id === currentTrack?.uniqueKey
+			? orpheusTrack?.artwork
+			: null)
+	const currentTrackCover =
+		sharedCurrentTrackCover ??
+		resolveBilibiliImageUrl(
+			currentTrack
+				? resolveTrackCover(currentTrack.uniqueKey, rawCurrentTrackCover)
+				: null,
+		) ??
+		null
+	const activeHomeTab = useValue(nowPlayingBarStore$.activeHomeTab)
+	const activeTabSavedBg = useAppStore((s) =>
+		getTabSavedBackground(s.settings, activeHomeTab),
+	)
+	const customBgUri = useMemo(
+		() => resolveCustomBackgroundUri(activeTabSavedBg),
+		[activeTabSavedBg],
+	)
 
 	const { width, height } = useWindowDimensions()
 	const isLandscape = width > height
@@ -272,11 +270,12 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	}, [isVideoMode, enableSyncedVideo, currentTrack])
 
 	useEffect(() => {
-		if (!active) {
+		if (!isFocused) {
 			setMenuVisible(false)
 		}
-	}, [active])
+	}, [isFocused])
 
+	const [isPreventingBack, setIsPreventingBack] = useState(true)
 	const [index, setIndex] = useState(0)
 	const indexRef = useRef(index)
 	useEffect(() => {
@@ -289,34 +288,24 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const [isImmersiveActive, setIsImmersiveActive] = useState(initialImmersive)
 	const immersiveProgress = useSharedValue(initialImmersive ? 1 : 0)
 	const manualImmersiveOverrideRef = useRef(false)
-	const lastSessionVersionRef = useRef(sessionVersion)
-
-	useEffect(() => {
-		if (sessionVersion === lastSessionVersionRef.current) return
-		lastSessionVersionRef.current = sessionVersion
-		indexRef.current = 0
-		setIndex(0)
-		scrollX.set(0)
-		pagerRef.current?.setPageWithoutAnimation(0)
-		setMenuVisible(false)
-		manualImmersiveOverrideRef.current = false
-		setIsImmersiveActive(
-			enableImmersivePlayback &&
-				immersivePlaybackMode === 'always' &&
-				enableSplitPlayerLayout,
-		)
-	}, [
-		sessionVersion,
-		scrollX,
-		enableImmersivePlayback,
-		immersivePlaybackMode,
-		enableSplitPlayerLayout,
-	])
+	const hasPlayerOverlayOrLyrics =
+		commentImageViewerVisible ||
+		menuVisible ||
+		commentsOpen ||
+		chaptersOpen ||
+		queueOpen ||
+		isVideoFullscreen ||
+		(isVideoMode && isVideoZoomed) ||
+		(!enableSplitPlayerLayout && index === 1)
+	const shouldPreventBack =
+		morphPhase === 'closing'
+			? false
+			: Platform.OS === 'ios'
+				? isPreventingBack && hasPlayerOverlayOrLyrics
+				: isPreventingBack
 
 	const suppressDesktopLyrics =
-		isPlayerRouteFocused &&
-		isForeground &&
-		(enableSplitPlayerLayout || index === 1)
+		isFocused && isForeground && (enableSplitPlayerLayout || index === 1)
 
 	useEffect(() => {
 		if (Platform.OS !== 'android') return
@@ -335,6 +324,40 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			})
 		}
 	}, [])
+
+	const forceDismissPendingRef = useRef(false)
+	const dismissPlayer = useCallback(() => {
+		if (!shouldPreventBack || !isPreventingBack) {
+			if (router.canGoBack()) {
+				router.back()
+			}
+			return
+		}
+		forceDismissPendingRef.current = true
+		setIsPreventingBack(false)
+	}, [isPreventingBack, shouldPreventBack])
+
+	useObserveEffect(() => {
+		if (
+			playbackContextStore$.ready.get() &&
+			!playbackContextStore$.context.sessionId.get()
+		) {
+			void usePlayerChaptersSheetStore.getState().close()
+			void usePlayerQueueSheetStore.getState().close()
+			setIsPreventingBack(false)
+		}
+	})
+
+	useEffect(() => {
+		const { ready, context } = playbackContextStore$.peek()
+		if (!isPreventingBack && ready && context === null) {
+			const raf = requestAnimationFrame(() => {
+				if (router.canGoBack()) router.back()
+				else router.replace('/')
+			})
+			return () => cancelAnimationFrame(raf)
+		}
+	}, [isPreventingBack])
 
 	const handleDismiss = useCallback(() => {
 		if (useCommentImageViewerStore.getState().visible) {
@@ -365,16 +388,8 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			pagerRef.current?.setPage(0)
 			return
 		}
-		transitionMode.set(0)
-		settlePlayer(progress, closing, false, 0, 0)
-	}, [
-		menuVisible,
-		enableSplitPlayerLayout,
-		index,
-		progress,
-		closing,
-		transitionMode,
-	])
+		dismissPlayer()
+	}, [menuVisible, enableSplitPlayerLayout, index, dismissPlayer])
 
 	const forceDismissPlayer = useCallback(() => {
 		const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
@@ -394,28 +409,44 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			usePlayerVideoStore.getState().setFullscreen(false)
 		}
 		setMenuVisible(false)
-		transitionMode.set(0)
-		settlePlayer(progress, closing, false, 0, 0)
-	}, [progress, closing, transitionMode])
-
-	useEffect(() => {
-		handleBackRef.current = handleDismiss
-		return () => {
-			if (handleBackRef.current === handleDismiss) {
-				handleBackRef.current = null
+		if (!shouldPreventBack || !isPreventingBack) {
+			if (router.canGoBack()) {
+				router.back()
 			}
+			return
 		}
-	}, [handleBackRef, handleDismiss])
+		forceDismissPendingRef.current = true
+		setIsPreventingBack(false)
+	}, [isPreventingBack, shouldPreventBack])
+
+	usePreventRemove(
+		shouldPreventBack,
+		() => {
+			if (bypassPreventRemoveRef.current) return
+			handleDismiss()
+		},
+		{ disableIosSwipeBack: true },
+	)
 
 	useEffect(() => {
-		if (!active) return
-		registerPlayerBack(handleDismiss)
+		if (!isPreventingBack && forceDismissPendingRef.current) {
+			forceDismissPendingRef.current = false
+			const raf = requestAnimationFrame(() => {
+				if (router.canGoBack()) {
+					router.back()
+				}
+			})
+			return () => cancelAnimationFrame(raf)
+		}
+	}, [isPreventingBack])
+
+	useEffect(() => {
+		if (!isFocused) return
 		registerPlayerForceDismiss(forceDismissPlayer)
 		return () => {
-			registerPlayerBack(null)
 			registerPlayerForceDismiss(null)
 		}
-	}, [active, handleDismiss, forceDismissPlayer])
+	}, [isFocused, forceDismissPlayer])
 
 	useEffect(() => {
 		const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -551,9 +582,10 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			colorScheme === 'light'
 				? (palette?.lightMuted?.hex ?? palette?.muted?.hex ?? colors.background)
 				: (palette?.darkMuted?.hex ?? palette?.muted?.hex ?? colors.background)
+		playerTopColor$.set(topColor)
 		gradientMainColor.set(
 			withTiming(topColor, {
-				duration: isForeground && active ? 400 : 0,
+				duration: isForeground && isFocused ? 400 : 0,
 				easing: Easing.out(Easing.quad),
 			}),
 		)
@@ -564,8 +596,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		colors.background,
 		isFluidBackground,
 		isForeground,
-		active,
+		isFocused,
 		gradientMainColor,
+		playerTopColor$,
 	])
 
 	const scrimColors = useMemo(() => {
@@ -876,7 +909,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const isLyricsViewUnobstructed =
 		isAutoImmersiveSurface &&
 		transition === null &&
-		isPlayerRouteFocused &&
+		isFocused &&
 		isForeground &&
 		!menuVisible &&
 		!queueOpen &&
@@ -1013,7 +1046,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 
 	usePlayerKeyboardShortcuts({
 		enabled:
-			isPlayerRouteFocused &&
+			isFocused &&
 			isForeground &&
 			!menuVisible &&
 			modalsCount === 0 &&
@@ -1038,11 +1071,11 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		: undefined
 
 	const isVideoPaused =
-		!active || !isForeground || isVideoFullscreen || transition !== null
-	const suspendVisuals = !active || transition !== null
+		!isFocused || !isForeground || isVideoFullscreen || transition !== null
+	const suspendVisuals = !isFocused || transition !== null
 
 	const canSwipeDismissPlayer =
-		isPlayerRouteFocused &&
+		isFocused &&
 		!isVideoFullscreen &&
 		!menuVisible &&
 		!queueOpen &&
@@ -1053,47 +1086,34 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		!lyricsOffsetOpen &&
 		transition === null
 
-	const canLeftEdgeSwipeBack =
-		canSwipeDismissPlayer &&
-		!(isVideoMode && isVideoZoomed) &&
-		(effectiveSplitMode || index === 0)
-	const edgeStart = useSharedValue(1)
-	const edgeDistance = Math.max(width * 0.52, 180)
-	const triggerEdgeBackHaptic = useCallback(() => {
-		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-	}, [])
-	const leftEdgeBackGesture = usePanGesture({
-		enabled: canLeftEdgeSwipeBack,
-		activeOffsetX: 12,
-		failOffsetY: [-20, 20],
-		onActivate: () => {
-			'worklet'
-			transitionMode.set(0)
-			closing.set(false)
-			cancelAnimation(progress)
-			edgeStart.set(progress.value)
-		},
-		onUpdate: (event) => {
-			'worklet'
-			progress.set(
-				clamp(
-					edgeStart.value - Math.max(0, event.translationX) / edgeDistance,
-					0,
-					1,
-				),
-			)
-		},
-		onDeactivate: (event) => {
-			'worklet'
-			const velocity = event.canceled ? 0 : -event.velocityX / edgeDistance
-			const shouldStayOpen =
-				event.canceled || progress.value + velocity * 0.18 > 0.72
-			if (!shouldStayOpen) {
-				scheduleOnRN(triggerEdgeBackHaptic)
+	const dismissSheetStyle = useAnimatedStyle(() => {
+		const p = dismissDragProgress.value
+		if (p >= 0.999) {
+			return {
+				borderRadius: 0,
+				transform: [{ translateY: 0 }, { scale: 1 }],
 			}
-			settlePlayer(progress, closing, shouldStayOpen, velocity, 0)
-		},
+		}
+		return {
+			borderRadius: (1 - p) * 28,
+			overflow: 'hidden',
+			transform: [
+				{ translateY: (1 - p) * height * 0.45 },
+				{ scale: 0.92 + 0.08 * p },
+			],
+		}
 	})
+
+	const dragBackdropStyle = useAnimatedStyle(() => {
+		const p = dismissDragProgress.value
+		return {
+			opacity: p >= 0.999 ? 0 : 1,
+		}
+	})
+
+	const scrimBgColor = theme.dark
+		? 'rgba(0, 0, 0, 0.38)'
+		: 'rgba(255, 255, 255, 0.45)'
 
 	return (
 		<PlayerVideoProvider
@@ -1101,20 +1121,72 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			coverUri={currentTrackCover}
 			coverRef={coverRef}
 		>
-			<View style={styles.fullScreen}>
-				{isFluidBackground && (
-					<FluidBackground
-						palette={palette}
-						fallbackColor={colors.background}
-						colorScheme={colorScheme === 'light' ? 'light' : 'dark'}
-						paused={!active || !isPlaying || transition !== null}
-					/>
-				)}
-				<Canvas
-					style={StyleSheet.absoluteFill}
+			<View
+				style={[
+					styles.fullScreen,
+					{ backgroundColor: customBgUri ? colors.background : 'transparent' },
+				]}
+			>
+				<Animated.View
 					pointerEvents='none'
+					style={[
+						StyleSheet.absoluteFill,
+						{ backgroundColor: colors.background },
+						dragBackdropStyle,
+					]}
 				>
-					{!isFluidBackground && (
+					{customBgUri && (
+						<>
+							<Image
+								source={{ uri: customBgUri }}
+								style={StyleSheet.absoluteFill}
+								contentFit='cover'
+								cachePolicy='memory-disk'
+							/>
+							<View
+								style={[
+									StyleSheet.absoluteFill,
+									{ backgroundColor: scrimBgColor },
+								]}
+							/>
+						</>
+					)}
+				</Animated.View>
+				<Animated.View
+					ref={contentRef}
+					collapsable={false}
+					style={[
+						styles.fullScreen,
+						{ backgroundColor: colors.background },
+						dismissSheetStyle,
+					]}
+				>
+					{isFluidBackground && (
+						<FluidBackground
+							palette={palette}
+							fallbackColor={colors.background}
+							colorScheme={colorScheme === 'light' ? 'light' : 'dark'}
+							paused={!isFocused || !isPlaying || transition !== null}
+						/>
+					)}
+					<Canvas
+						style={StyleSheet.absoluteFill}
+						pointerEvents='none'
+					>
+						{!isFluidBackground && (
+							<Rect
+								x={0}
+								y={0}
+								width={width}
+								height={height}
+							>
+								<LinearGradient
+									start={vec(0, 0)}
+									end={vec(0, height)}
+									colors={gradientColors}
+								/>
+							</Rect>
+						)}
 						<Rect
 							x={0}
 							y={0}
@@ -1123,264 +1195,250 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 						>
 							<LinearGradient
 								start={vec(0, 0)}
-								end={vec(0, height)}
-								colors={gradientColors}
+								end={scrimEndVec}
+								colors={scrimColors}
 							/>
 						</Rect>
-					)}
-					<Rect
-						x={0}
-						y={0}
+					</Canvas>
+					<PlayerChristmasBokeh
 						width={width}
 						height={height}
-					>
-						<LinearGradient
-							start={vec(0, 0)}
-							end={scrimEndVec}
-							colors={scrimColors}
-						/>
-					</Rect>
-				</Canvas>
-				<PlayerChristmasBokeh
-					width={width}
-					height={height}
-					active={active && transition === null}
-					isDark={colorScheme !== 'light'}
-				/>
-				<PlayerBackgroundSnowLayer active={active && transition === null} />
+						active={isFocused && transition === null}
+						isDark={colorScheme !== 'light'}
+					/>
+					<PlayerBackgroundSnowLayer
+						active={isFocused && transition === null}
+					/>
 
-				<View style={styles.container}>
-					<PlayerContentContainer menuVisible={menuVisible}>
-						<View
-							ref={stageContainerRef}
-							collapsable={false}
-							style={styles.stageContainer}
-						>
-							{showNormal && (
-								<Animated.View
-									style={[styles.layoutLayer, normalLayerStyle]}
-									pointerEvents={transition ? 'none' : 'auto'}
-								>
-									{width > height ? (
-										<View style={styles.tabView}>
-											<LandscapePlayer
-												pagerRef={pagerRef}
-												index={index}
-												setIndex={setIndex}
-												jumpTo={jumpTo}
-												imageRef={coverRef}
-												onPageScroll={pageScrollHandler}
-												externalOpenOffsetSignal={externalOpenOffsetSignal}
-												externalTrackSwitchSignal={
-													transition ? null : externalTrackSwitchSignal
-												}
-												externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-												onLongPressCover={longPressCoverHandler}
-												onDoublePressCover={
-													enableSyncedVideo ? handleDoublePressCover : undefined
-												}
-												isVideoMode={isVideoMode}
-												isVideoPaused={isVideoPaused}
-												onCloseVideo={handleCloseVideo}
-												coverAnchorRef={normalCoverRef}
-												coverHidden={coverHidden}
-												immersiveMode={isImmersiveActive}
-												immersiveProgress={immersiveProgress}
-												headerTopInset={headerTotalTop}
-												suppressEntranceAnimation={true}
-												suspendVisuals={suspendVisuals}
-												canSwipeDismiss={canSwipeDismissPlayer}
-												reportExpansionTarget={transition === null}
-											/>
-										</View>
-									) : (
-										<Computed>
-											<AnimatedPagerView
-												key={
-													playbackContextStore$.context.mode.get() === 'podcast'
-														? 'podcast'
-														: 'music'
-												}
-												scrollEnabled={
-													!playerSliderDragging$.get() &&
-													!(isVideoMode && isImmersiveActive) &&
-													!(isVideoMode && isVideoZoomed)
-												}
-												ref={pagerRef}
-												style={styles.tabView}
-												initialPage={index}
-												onPageScroll={pageScrollHandler}
-												onPageSelected={(e) => setIndex(e.nativeEvent.position)}
-											>
-												{[
-													<View
-														key='main'
-														style={styles.tabView}
-													>
-														<PlayerMainTab
-															jumpTo={jumpTo}
-															imageRef={coverRef}
-															onPresent={() => {}}
-															externalTrackSwitchSignal={
-																transition ? null : externalTrackSwitchSignal
-															}
-															externalThumbUpBurstSignal={
-																externalThumbUpBurstSignal
-															}
-															onLongPressCover={longPressCoverHandler}
-															onDoublePressCover={
-																enableSyncedVideo
-																	? handleDoublePressCover
-																	: undefined
-															}
-															isVideoMode={isVideoMode}
-															isVideoPaused={isVideoPaused}
-															onCloseVideo={handleCloseVideo}
-															coverAnchorRef={normalCoverRef}
-															coverHidden={coverHidden}
-															suspendVisuals={suspendVisuals}
-															immersiveMode={isImmersiveActive}
-															immersiveProgress={immersiveProgress}
-															headerTopInset={headerTotalTop}
-															canSwipeDismiss={canSwipeDismissPlayer}
-															reportExpansionTarget={transition === null}
-														/>
-													</View>,
-													<View
-														key='lyrics'
-														style={styles.tabView}
-													>
-														{playbackContextStore$.context.mode.get() ===
-														'podcast' ? (
-															<PodcastSubtitles
-																active={index === 1 && active}
-																topInset={headerTotalTop}
-																immersiveMode={isImmersiveActive}
-																immersiveProgress={immersiveProgress}
-															/>
-														) : (
-															<Lyrics
-																currentIndex={index}
-																onPressBackground={() => jumpTo('main')}
-																externalOpenOffsetSignal={
-																	externalOpenOffsetSignal
-																}
-																topInset={headerTotalTop}
-																immersiveMode={isImmersiveActive}
-																immersiveProgress={immersiveProgress}
-															/>
-														)}
-													</View>,
-												]}
-											</AnimatedPagerView>
-										</Computed>
-									)}
-								</Animated.View>
-							)}
-							{showSplit && (
-								<Animated.View
-									style={[styles.layoutLayer, splitLayerStyle]}
-									pointerEvents={transition ? 'none' : 'auto'}
-								>
-									<SplitLyricsPlayer
-										imageRef={coverRef}
-										isFocused={isPlayerRouteFocused}
-										isActive={active}
-										externalTrackSwitchSignal={
-											transition ? null : externalTrackSwitchSignal
-										}
-										externalThumbUpBurstSignal={externalThumbUpBurstSignal}
-										externalOpenOffsetSignal={externalOpenOffsetSignal}
-										onLongPressCover={longPressCoverHandler}
-										onDoublePressCover={
-											enableSyncedVideo ? handleDoublePressCover : undefined
-										}
-										isVideoMode={isVideoMode}
-										isVideoPaused={isVideoPaused}
-										onCloseVideo={handleCloseVideo}
-										coverAnchorRef={splitCoverRef}
-										coverHidden={coverHidden}
-										suppressEntranceAnimation={
-											transition !== null || suppressSplitEntrance || true
-										}
-										headerTopInset={headerTotalTop}
-										immersiveMode={isImmersiveActive}
-										immersiveProgress={immersiveProgress}
-										suspendVisuals={suspendVisuals}
-										canSwipeDismiss={canSwipeDismissPlayer}
-										reportExpansionTarget={transition === null}
-									/>
-								</Animated.View>
-							)}
-							{transition?.toRect && (
-								<PlayerCoverMorphOverlay
-									fromRect={transition.fromRect}
-									toRect={transition.toRect}
-									progress={transitionProgress}
-									coverUri={currentTrackCover}
-									coverRef={coverRef}
-									fallbackTitle={currentTrack?.title ?? ''}
-								/>
-							)}
-						</View>
-
-						{canLeftEdgeSwipeBack && (
-							<GestureDetector gesture={leftEdgeBackGesture}>
-								<View
-									collapsable={false}
-									style={[
-										styles.leftEdgeBackZone,
-										{
-											top: headerTotalTop,
-											width: Math.max(20, insets.left + 14),
-										},
-									]}
-								/>
-							</GestureDetector>
-						)}
-
-						<View
-							pointerEvents='box-none'
-							style={[styles.headerOverlay, { top: insets.top }]}
-						>
-							<PlayerDragArea
-								enabled={canSwipeDismissPlayer && !isImmersiveActive}
+					<View style={styles.container}>
+						<PlayerContentContainer menuVisible={menuVisible}>
+							<View
+								ref={stageContainerRef}
+								collapsable={false}
+								style={styles.stageContainer}
 							>
-								<Computed>
-									<PlayerHeader
-										onMorePress={() => setMenuVisible(true)}
-										onBack={handleDismiss}
-										index={effectiveSplitMode ? 0 : index}
-										scrollX={effectiveSplitMode ? undefined : scrollX}
-										showImmersiveToggle={canUseImmersive}
-										isImmersiveActive={isImmersiveActive}
-										onToggleImmersive={handleToggleImmersive}
-										immersiveProgress={immersiveProgress}
+								{showNormal && (
+									<Animated.View
+										style={[styles.layoutLayer, normalLayerStyle]}
+										pointerEvents={transition ? 'none' : 'auto'}
+									>
+										{width > height ? (
+											<View style={styles.tabView}>
+												<LandscapePlayer
+													pagerRef={pagerRef}
+													index={index}
+													setIndex={setIndex}
+													jumpTo={jumpTo}
+													imageRef={coverRef}
+													onPageScroll={pageScrollHandler}
+													externalOpenOffsetSignal={externalOpenOffsetSignal}
+													externalTrackSwitchSignal={
+														transition ? null : externalTrackSwitchSignal
+													}
+													externalThumbUpBurstSignal={
+														externalThumbUpBurstSignal
+													}
+													onLongPressCover={longPressCoverHandler}
+													onDoublePressCover={
+														enableSyncedVideo
+															? handleDoublePressCover
+															: undefined
+													}
+													isVideoMode={isVideoMode}
+													isVideoPaused={isVideoPaused}
+													onCloseVideo={handleCloseVideo}
+													coverAnchorRef={normalCoverRef}
+													coverHidden={coverHidden}
+													immersiveMode={isImmersiveActive}
+													immersiveProgress={immersiveProgress}
+													headerTopInset={headerTotalTop}
+													suppressEntranceAnimation={true}
+													suspendVisuals={suspendVisuals}
+													canSwipeDismiss={canSwipeDismissPlayer}
+													reportExpansionTarget={transition === null}
+												/>
+											</View>
+										) : (
+											<Computed>
+												<AnimatedPagerView
+													key={
+														playbackContextStore$.context.mode.get() ===
+														'podcast'
+															? 'podcast'
+															: 'music'
+													}
+													scrollEnabled={
+														!playerSliderDragging$.get() &&
+														!(isVideoMode && isImmersiveActive) &&
+														!(isVideoMode && isVideoZoomed)
+													}
+													ref={pagerRef}
+													style={styles.tabView}
+													initialPage={index}
+													onPageScroll={pageScrollHandler}
+													onPageSelected={(e) =>
+														setIndex(e.nativeEvent.position)
+													}
+												>
+													{[
+														<View
+															key='main'
+															style={styles.tabView}
+														>
+															<PlayerMainTab
+																jumpTo={jumpTo}
+																imageRef={coverRef}
+																onPresent={() => {}}
+																externalTrackSwitchSignal={
+																	transition ? null : externalTrackSwitchSignal
+																}
+																externalThumbUpBurstSignal={
+																	externalThumbUpBurstSignal
+																}
+																onLongPressCover={longPressCoverHandler}
+																onDoublePressCover={
+																	enableSyncedVideo
+																		? handleDoublePressCover
+																		: undefined
+																}
+																isVideoMode={isVideoMode}
+																isVideoPaused={isVideoPaused}
+																onCloseVideo={handleCloseVideo}
+																coverAnchorRef={normalCoverRef}
+																coverHidden={coverHidden}
+																suspendVisuals={suspendVisuals}
+																immersiveMode={isImmersiveActive}
+																immersiveProgress={immersiveProgress}
+																headerTopInset={headerTotalTop}
+																canSwipeDismiss={canSwipeDismissPlayer}
+																reportExpansionTarget={transition === null}
+															/>
+														</View>,
+														<View
+															key='lyrics'
+															style={styles.tabView}
+														>
+															{playbackContextStore$.context.mode.get() ===
+															'podcast' ? (
+																<PodcastSubtitles
+																	active={index === 1 && isFocused}
+																	topInset={headerTotalTop}
+																	immersiveMode={isImmersiveActive}
+																	immersiveProgress={immersiveProgress}
+																/>
+															) : (
+																<Lyrics
+																	currentIndex={index}
+																	onPressBackground={() => jumpTo('main')}
+																	externalOpenOffsetSignal={
+																		externalOpenOffsetSignal
+																	}
+																	topInset={headerTotalTop}
+																	immersiveMode={isImmersiveActive}
+																	immersiveProgress={immersiveProgress}
+																/>
+															)}
+														</View>,
+													]}
+												</AnimatedPagerView>
+											</Computed>
+										)}
+									</Animated.View>
+								)}
+								{showSplit && (
+									<Animated.View
+										style={[styles.layoutLayer, splitLayerStyle]}
+										pointerEvents={transition ? 'none' : 'auto'}
+									>
+										<SplitLyricsPlayer
+											imageRef={coverRef}
+											isFocused={isFocused}
+											isActive={isFocused}
+											externalTrackSwitchSignal={
+												transition ? null : externalTrackSwitchSignal
+											}
+											externalThumbUpBurstSignal={externalThumbUpBurstSignal}
+											externalOpenOffsetSignal={externalOpenOffsetSignal}
+											onLongPressCover={longPressCoverHandler}
+											onDoublePressCover={
+												enableSyncedVideo ? handleDoublePressCover : undefined
+											}
+											isVideoMode={isVideoMode}
+											isVideoPaused={isVideoPaused}
+											onCloseVideo={handleCloseVideo}
+											coverAnchorRef={splitCoverRef}
+											coverHidden={coverHidden}
+											suppressEntranceAnimation={
+												transition !== null ||
+												suppressSplitEntrance ||
+												openedViaMorph
+											}
+											headerTopInset={headerTotalTop}
+											immersiveMode={isImmersiveActive}
+											immersiveProgress={immersiveProgress}
+											suspendVisuals={suspendVisuals}
+											canSwipeDismiss={canSwipeDismissPlayer}
+											reportExpansionTarget={transition === null}
+										/>
+									</Animated.View>
+								)}
+								{transition?.toRect && (
+									<PlayerCoverMorphOverlay
+										fromRect={transition.fromRect}
+										toRect={transition.toRect}
+										progress={transitionProgress}
+										coverUri={currentTrackCover}
+										coverRef={coverRef}
+										fallbackTitle={currentTrack?.title ?? ''}
 									/>
-								</Computed>
-							</PlayerDragArea>
-						</View>
-					</PlayerContentContainer>
+								)}
+							</View>
 
-					{chaptersSheetMounted && <PlayerChaptersSheet />}
-					{!isLandscape && !effectiveSplitMode && (
-						<PlayerCommentsCard
-							bvid={bvid}
-							isLandscape={false}
+							<View
+								pointerEvents='box-none'
+								style={[styles.headerOverlay, { top: insets.top }]}
+							>
+								<PlayerDragArea
+									enabled={canSwipeDismissPlayer && !isImmersiveActive}
+								>
+									<Computed>
+										<PlayerHeader
+											onMorePress={() => setMenuVisible(true)}
+											onBack={handleDismiss}
+											index={effectiveSplitMode ? 0 : index}
+											scrollX={effectiveSplitMode ? undefined : scrollX}
+											showImmersiveToggle={canUseImmersive}
+											isImmersiveActive={isImmersiveActive}
+											onToggleImmersive={handleToggleImmersive}
+											immersiveProgress={immersiveProgress}
+										/>
+									</Computed>
+								</PlayerDragArea>
+							</View>
+						</PlayerContentContainer>
+
+						{chaptersSheetMounted && <PlayerChaptersSheet />}
+						{!isLandscape && !effectiveSplitMode && (
+							<PlayerCommentsCard
+								bvid={bvid}
+								isLandscape={false}
+							/>
+						)}
+						<PlayerFunctionalMenu
+							menuVisible={menuVisible}
+							setMenuVisible={setMenuVisible}
+						/>
+					</View>
+					<PlayerForegroundSnowLayer
+						active={isFocused && transition === null}
+					/>
+					{isVideoMode && isVideoFullscreen && (
+						<PlayerFullscreenVideoModal
+							active={isFocused && isForeground && transition === null}
+							onCloseVideo={handleCloseVideo}
 						/>
 					)}
-					<PlayerFunctionalMenu
-						menuVisible={menuVisible}
-						setMenuVisible={setMenuVisible}
-					/>
-				</View>
-				<PlayerForegroundSnowLayer active={active && transition === null} />
-				{isVideoMode && isVideoFullscreen && (
-					<PlayerFullscreenVideoModal
-						active={active && isForeground && transition === null}
-						onCloseVideo={handleCloseVideo}
-					/>
-				)}
+				</Animated.View>
 			</View>
 		</PlayerVideoProvider>
 	)
@@ -1396,12 +1454,6 @@ const styles = StyleSheet.create({
 	innerContainer: {
 		flex: 1,
 		position: 'relative',
-	},
-	leftEdgeBackZone: {
-		position: 'absolute',
-		left: 0,
-		bottom: 0,
-		zIndex: 25,
 	},
 	headerOverlay: {
 		position: 'absolute',
