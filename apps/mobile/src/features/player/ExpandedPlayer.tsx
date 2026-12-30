@@ -366,7 +366,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			return
 		}
 		transitionMode.set(0)
-		settlePlayer(progress, closing, false)
+		settlePlayer(progress, closing, false, 0, 0)
 	}, [
 		menuVisible,
 		enableSplitPlayerLayout,
@@ -395,7 +395,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 		setMenuVisible(false)
 		transitionMode.set(0)
-		settlePlayer(progress, closing, false)
+		settlePlayer(progress, closing, false, 0, 0)
 	}, [progress, closing, transitionMode])
 
 	useEffect(() => {
@@ -1091,7 +1091,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			if (!shouldStayOpen) {
 				scheduleOnRN(triggerEdgeBackHaptic)
 			}
-			settlePlayer(progress, closing, shouldStayOpen, velocity)
+			settlePlayer(progress, closing, shouldStayOpen, velocity, 0)
 		},
 	})
 

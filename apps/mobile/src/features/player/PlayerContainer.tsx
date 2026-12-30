@@ -30,11 +30,11 @@ import { Icon, Text, ThemeProvider, useTheme } from 'react-native-paper'
 import Animated, {
 	cancelAnimation,
 	clamp,
+	useAnimatedReaction,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
 	withSpring,
-	withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -53,7 +53,7 @@ import {
 	type SnowShedBurstTrigger,
 } from '@/components/christmas/NowPlayingBarSnow'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
-import { SPRING_SNAPPY } from '@/constants/motion'
+import { SPRING_SMOOTH, SPRING_SNAPPY } from '@/constants/motion'
 import { ExpandedPlayer } from '@/features/player/ExpandedPlayer'
 import {
 	PlaybackClock,
@@ -272,9 +272,12 @@ const PlayerContent = memo(function PlayerContent() {
 
 	const shouldShowBar =
 		!hiddenScreenActive && !shouldHideNowPlayingBar(segments.join('/'))
-	const isVisible =
+	const barShouldBeShown =
 		currentTrack !== null &&
-		(active || origin !== null || segments[0] === 'player' || shouldShowBar)
+		shouldShowBar &&
+		!active &&
+		origin === null &&
+		segments[0] !== 'player'
 
 	const backgroundColor = useValue(nowPlayingBarStore$.backgroundColor)
 	const tabBarHeight = useValue(nowPlayingBarStore$.bottomTabBarHeight)
@@ -485,9 +488,66 @@ const PlayerContent = memo(function PlayerContent() {
 		if (reduceMotion || lockedOrigin !== null) {
 			bottomMarginSv.set(bottomMargin)
 		} else {
-			bottomMarginSv.set(withTiming(bottomMargin, { duration: 240 }))
+			bottomMarginSv.set(withSpring(bottomMargin, SPRING_SMOOTH))
 		}
 	}, [bottomMargin, bottomMarginSv, reduceMotion, lockedOrigin])
+
+	const visibilitySv = useSharedValue(
+		reduceMotion ? (barShouldBeShown ? 1 : 0) : 0,
+	)
+
+	useEffect(() => {
+		const isPlayerMorphing =
+			transitionMode.value === 1 &&
+			(active || origin !== null || segments[0] === 'player')
+		if (reduceMotion) {
+			visibilitySv.set(barShouldBeShown || isPlayerMorphing ? 1 : 0)
+		} else if (barShouldBeShown) {
+			if (transitionMode.value === 1) {
+				visibilitySv.set(1)
+			} else {
+				visibilitySv.set(
+					withSpring(1, { damping: 19, stiffness: 180, mass: 0.88 }),
+				)
+			}
+		} else if (isPlayerMorphing) {
+			visibilitySv.set(1)
+		} else {
+			visibilitySv.set(
+				withSpring(0, { damping: 19, stiffness: 180, mass: 0.88 }),
+			)
+		}
+	}, [
+		barShouldBeShown,
+		reduceMotion,
+		active,
+		origin,
+		segments,
+		visibilitySv,
+		transitionMode,
+	])
+
+	useAnimatedReaction(
+		() => ({ mode: transitionMode.value, p: progress.value }),
+		(curr, prev) => {
+			if (
+				curr.mode === 1 &&
+				curr.p > 0 &&
+				(prev == null || prev.mode !== 1 || prev.p === 0)
+			) {
+				cancelAnimation(visibilitySv)
+				visibilitySv.set(1)
+			} else if (
+				curr.mode === 0 &&
+				curr.p > 0 &&
+				prev != null &&
+				prev.mode === 1
+			) {
+				cancelAnimation(visibilitySv)
+				visibilitySv.set(0)
+			}
+		},
+	)
 
 	const openPlayer = useCallback(() => {
 		if (origin$.peek() || active$.peek()) return false
@@ -525,7 +585,7 @@ const PlayerContent = memo(function PlayerContent() {
 		registerPlayerOpen(() => {
 			transitionMode.set(0)
 			if (openPlayer()) {
-				settlePlayer(progress, closing, true)
+				settlePlayer(progress, closing, true, 0, 0)
 			}
 		})
 		return () => registerPlayerOpen(null)
@@ -557,6 +617,7 @@ const PlayerContent = memo(function PlayerContent() {
 				closing,
 				progress.value + velocity * 0.18 > 0.35,
 				velocity,
+				1,
 			)
 		},
 	})
@@ -622,14 +683,14 @@ const PlayerContent = memo(function PlayerContent() {
 			if (!e.canceled) {
 				transitionMode.set(0)
 				scheduleOnRN(openPlayer)
-				settlePlayer(progress, closing, true)
+				settlePlayer(progress, closing, true, 0, 0)
 			}
 		},
 	})
 
 	const combinedGesture = useCompetingGestures(expand, panGesture, outerTap)
 
-	const barVisible = isVisible && shouldShowBar && !active
+	const barVisible = barShouldBeShown
 	const snowLeft = left + 20
 	const snowWidth = Math.max(0, barWidth - 40)
 	const snowTopFromTop = height - bottomMargin - barHeight
@@ -769,9 +830,25 @@ const PlayerContent = memo(function PlayerContent() {
 		}
 	})
 
-	const miniBarOffset = useAnimatedStyle(() => ({
-		transform: [{ translateY: -(bottomMarginSv.value - bottomMargin) }],
-	}))
+	const miniBarOffset = useAnimatedStyle(() => {
+		if (transitionMode.value === 1 && progress.value > 0) {
+			return {
+				opacity: 1,
+				transform: [{ translateY: -(bottomMarginSv.value - bottomMargin) }],
+			}
+		}
+		const vis = visibilitySv.value
+		return {
+			opacity: clamp(vis * 1.25, 0, 1),
+			transform: [
+				{
+					translateY:
+						-(bottomMarginSv.value - bottomMargin) +
+						(1 - vis) * (bottomMarginSv.value + 92),
+				},
+			],
+		}
+	})
 
 	const artworkSize = Math.max(48, Math.min(windowWidth, height, 480))
 
@@ -886,10 +963,10 @@ const PlayerContent = memo(function PlayerContent() {
 					</Animated.View>
 				</Animated.View>
 
-				{isVisible && currentTrack && (
+				{currentTrack && (
 					<Animated.View
-						pointerEvents={active || !isVisible ? 'none' : 'box-none'}
-						aria-hidden={active || !isVisible}
+						pointerEvents={barShouldBeShown ? 'box-none' : 'none'}
+						aria-hidden={!barShouldBeShown}
 						style={[
 							styles.nowPlayingBarAnchor,
 							{
@@ -955,7 +1032,7 @@ const PlayerContent = memo(function PlayerContent() {
 											onPress={() => {
 												transitionMode.set(0)
 												if (openPlayer()) {
-													settlePlayer(progress, closing, true)
+													settlePlayer(progress, closing, true, 0, 0)
 												}
 											}}
 											accessibilityRole='button'

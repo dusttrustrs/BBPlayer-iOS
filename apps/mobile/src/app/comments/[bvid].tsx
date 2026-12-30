@@ -1,7 +1,7 @@
 import { subscribePlayerKeyboardShortcuts } from '@bbplayer/orpheus'
 import { LegendList } from '@legendapp/list/react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Platform, StyleSheet, View } from 'react-native'
 import { Appbar, Divider, Text, useTheme } from 'react-native-paper'
 
@@ -10,9 +10,14 @@ import {
 	CommentsTitleHolidayBadge,
 } from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import {
+	HorizontalPushScreen,
+	type HorizontalPushScreenHandle,
+} from '@/components/navigation/HorizontalPushScreen'
 import { CommentItem } from '@/features/comments/components/CommentItem'
 import { useComments } from '@/hooks/queries/bilibili/comments'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewerStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
 import type { ListRenderItemInfoWithExtraData } from '@/types/legendlist'
 import * as Haptics from '@/utils/haptics'
@@ -39,18 +44,28 @@ export default function CommentsPage() {
 	const { bvid } = useLocalSearchParams<{ bvid: string }>()
 	const theme = useTheme()
 	const router = useRouter()
+	const isFocused = useIsFocused()
+	const pushScreenRef = useRef<HorizontalPushScreenHandle>(null)
+	const commentImageViewerVisible = useCommentImageViewerStore(
+		(state) => state.visible,
+	)
 	const enableChristmasTheme = useAppStore(
 		(state) => state.settings.enableChristmasTheme ?? true,
 	)
 
+	const handleBack = useCallback(() => {
+		if (pushScreenRef.current) pushScreenRef.current.dismiss()
+		else router.back()
+	}, [router])
+
 	useEffect(() => {
-		if (Platform.OS !== 'ios') return
+		if (Platform.OS !== 'ios' || !isFocused) return
 		return subscribePlayerKeyboardShortcuts((action) => {
 			if (action !== 'toggleComments') return
 			void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-			router.back()
+			handleBack()
 		})
-	}, [router])
+	}, [isFocused, handleBack])
 
 	const {
 		data,
@@ -88,59 +103,69 @@ export default function CommentsPage() {
 
 	if (!bvid) {
 		return (
-			<View style={styles.center}>
-				<Text>参数错误</Text>
-			</View>
+			<HorizontalPushScreen
+				ref={pushScreenRef}
+				swipeEnabled={!commentImageViewerVisible}
+			>
+				<View style={styles.center}>
+					<Text>参数错误</Text>
+				</View>
+			</HorizontalPushScreen>
 		)
 	}
 
 	return (
-		<View
-			style={[styles.container, { backgroundColor: theme.colors.background }]}
+		<HorizontalPushScreen
+			ref={pushScreenRef}
+			swipeEnabled={!commentImageViewerVisible}
 		>
-			<Appbar.Header elevated>
-				<Appbar.BackAction onPress={() => router.back()} />
-				<Appbar.Content title={'评论区'} />
-				{enableChristmasTheme && (
-					<View style={{ marginRight: 16 }}>
-						<CommentsTitleHolidayBadge />
+			<View
+				style={[styles.container, { backgroundColor: theme.colors.background }]}
+			>
+				<Appbar.Header elevated>
+					<Appbar.BackAction onPress={handleBack} />
+					<Appbar.Content title={'评论区'} />
+					{enableChristmasTheme && (
+						<View style={{ marginRight: 16 }}>
+							<CommentsTitleHolidayBadge />
+						</View>
+					)}
+				</Appbar.Header>
+				{enableChristmasTheme && <CommentsHeaderGarland />}
+				{isLoading ? (
+					<View style={styles.center}>
+						<ActivityIndicator
+							size='large'
+							color={theme.colors.primary}
+						/>
 					</View>
-				)}
-			</Appbar.Header>
-			{enableChristmasTheme && <CommentsHeaderGarland />}
-			{isLoading ? (
-				<View style={styles.center}>
-					<ActivityIndicator
-						size='large'
-						color={theme.colors.primary}
+				) : (
+					<LegendList
+						data={comments}
+						extraData={extraData}
+						keyExtractor={keyExtractor}
+						renderItem={renderItem}
+						recycleItems
+						onEndReached={() => {
+							if (hasNextPage) void fetchNextPage()
+						}}
+						onEndReachedThreshold={0.5}
+						ListFooterComponent={() =>
+							isFetchingNextPage ? (
+								<ActivityIndicator
+									style={styles.footer}
+									color={theme.colors.primary}
+								/>
+							) : null
+						}
+						refreshing={isRefetching}
+						onRefresh={refetch}
+						contentContainerStyle={{ paddingBottom: 20 }}
+						ItemSeparatorComponent={ItemSeparatorComponent}
 					/>
-				</View>
-			) : (
-				<LegendList
-					data={comments}
-					extraData={extraData}
-					keyExtractor={keyExtractor}
-					renderItem={renderItem}
-					recycleItems
-					onEndReached={() => {
-						if (hasNextPage) void fetchNextPage()
-					}}
-					onEndReachedThreshold={0.5}
-					ListFooterComponent={() =>
-						isFetchingNextPage ? (
-							<ActivityIndicator
-								style={styles.footer}
-								color={theme.colors.primary}
-							/>
-						) : null
-					}
-					refreshing={isRefetching}
-					onRefresh={refetch}
-					contentContainerStyle={{ paddingBottom: 20 }}
-					ItemSeparatorComponent={ItemSeparatorComponent}
-				/>
-			)}
-		</View>
+				)}
+			</View>
+		</HorizontalPushScreen>
 	)
 }
 
