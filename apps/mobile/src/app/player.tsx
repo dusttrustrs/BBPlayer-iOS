@@ -13,6 +13,7 @@ import usePreventRemove from '@/hooks/router/usePreventRemove'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import { enterPlayerOrientationScope } from '@/lib/player/orientation'
@@ -79,6 +80,9 @@ export default function PlayerRoute() {
 			const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
 			if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
 				offsetCtrl.confirmAndClose()
+			}
+			if (usePlayerCommentsStore.getState().isOpen) {
+				usePlayerCommentsStore.getState().setOpen(false)
 			}
 			usePlayerVideoStore.getState().reset()
 			sessionVersion$.set((v) => v + 1)

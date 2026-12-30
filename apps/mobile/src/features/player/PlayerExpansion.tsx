@@ -16,6 +16,7 @@ import {
 	withSpring,
 	type SharedValue,
 } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
 
@@ -179,38 +180,73 @@ export function usePlayerExpansion() {
 
 export function usePlayerDismissGesture({
 	enabled = true,
+	enableSwipeUpComments = false,
+	onOpenComments,
 }: {
 	enabled?: boolean
+	enableSwipeUpComments?: boolean
+	onOpenComments?: () => void
 } = {}) {
 	const { progress, closing, active$ } = usePlayerExpansion()
 	const active = useValue(active$)
 	const { height } = useWindowDimensions()
 	const start = useSharedValue(1)
+	const gestureMode = useSharedValue(0) // 0 = undecided, 1 = dismissDown, -1 = openCommentsUp
 	const distance = Math.max(height * 0.72, 1)
+	const canSwipeUp = enableSwipeUpComments && Boolean(onOpenComments)
 
 	return usePanGesture({
 		enabled: enabled && active,
-		activeOffsetY: 10,
+		activeOffsetY: canSwipeUp ? [-14, 10] : 10,
 		failOffsetX: [-12, 12],
 		onActivate: () => {
 			'worklet'
-			closing.set(false)
-			cancelAnimation(progress)
-			start.set(progress.value)
+			gestureMode.set(0)
+			if (!canSwipeUp) {
+				gestureMode.set(1)
+				closing.set(false)
+				cancelAnimation(progress)
+				start.set(progress.value)
+			}
 		},
 		onUpdate: (event) => {
 			'worklet'
-			progress.set(clamp(start.value - event.translationY / distance, 0, 1))
+			if (gestureMode.value === 0) {
+				if (event.translationY > 6) {
+					gestureMode.set(1)
+					closing.set(false)
+					cancelAnimation(progress)
+					start.set(progress.value)
+				} else if (event.translationY < -8 && canSwipeUp) {
+					gestureMode.set(-1)
+				}
+			}
+			if (gestureMode.value === 1) {
+				progress.set(
+					clamp(start.value - Math.max(0, event.translationY) / distance, 0, 1),
+				)
+			}
 		},
 		onDeactivate: (event) => {
 			'worklet'
-			const velocity = event.canceled ? 0 : -event.velocityY / distance
-			settlePlayer(
-				progress,
-				closing,
-				event.canceled || progress.value + velocity * 0.18 > 0.65,
-				velocity,
-			)
+			if (gestureMode.value === 1) {
+				const velocity = event.canceled ? 0 : -event.velocityY / distance
+				settlePlayer(
+					progress,
+					closing,
+					event.canceled || progress.value + velocity * 0.18 > 0.65,
+					velocity,
+				)
+			} else if (
+				canSwipeUp &&
+				onOpenComments &&
+				!event.canceled &&
+				(event.translationY < -30 ||
+					(event.translationY < -15 && event.velocityY < -350))
+			) {
+				scheduleOnRN(onOpenComments)
+			}
+			gestureMode.set(0)
 		},
 	})
 }

@@ -698,7 +698,7 @@ const PlayerContent = memo(function PlayerContent() {
 
 		return {
 			backgroundColor: barColor,
-			opacity: 1 - clamp((p - 0.25) / 0.25, 0, 1),
+			opacity: 1 - clamp(p / 0.22, 0, 1),
 			top: -barTop * p,
 			bottom: -bottomMargin * p,
 			left: -left * p,
@@ -732,7 +732,7 @@ const PlayerContent = memo(function PlayerContent() {
 		const remaining = 1 - p
 
 		return {
-			opacity: clamp((p - 0.31) / 0.4, 0, 1),
+			opacity: clamp((p - 0.04) / 0.22, 0, 1),
 			transform: [
 				{ translateX: -left * remaining },
 				{ translateY: -barTop * remaining },

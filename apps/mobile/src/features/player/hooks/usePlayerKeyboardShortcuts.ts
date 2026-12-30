@@ -14,6 +14,7 @@ import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { seekWithinTrack } from '@/lib/player/seek'
 import { analyticsService } from '@/lib/services/analyticsService'
@@ -261,6 +262,12 @@ export function usePlayerKeyboardShortcuts({
 
 				case 'toggleComments': {
 					if (!allowAction('toggleComments', 220)) return
+					const commentsStore = usePlayerCommentsStore.getState()
+					if (commentsStore.isOpen) {
+						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+						commentsStore.setOpen(false)
+						return
+					}
 					if (track?.source !== 'bilibili') {
 						toast.show('当前歌曲不支持评论区')
 						return

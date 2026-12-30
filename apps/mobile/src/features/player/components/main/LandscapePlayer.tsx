@@ -39,6 +39,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
@@ -57,6 +58,7 @@ import {
 	playerSliderDragging$,
 } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
@@ -223,9 +225,17 @@ export function LandscapePlayer({
 	const enableSwipeToSwitchTrack = useAppStore(
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
 	)
+	const enableSwipeToOpenComments = useAppStore(
+		(state) => state.settings.enableSwipeToOpenComments ?? true,
+	)
 	const enableIntraGroupShuffle = useAppStore(
 		(state) => state.settings.enableIntraGroupShuffle ?? false,
 	)
+	const isCommentsOpen = usePlayerCommentsStore((state) => state.isOpen)
+	const bvid =
+		currentTrack?.source === 'bilibili'
+			? currentTrack.bilibiliMetadata.bvid
+			: undefined
 
 	useEffect(() => {
 		if (!reportExpansionTarget) return
@@ -560,8 +570,15 @@ export function LandscapePlayer({
 		isTransitioning,
 	])
 
+	const handleOpenCommentsCard = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		usePlayerCommentsStore.getState().open()
+	}, [])
+
 	const bottomControlsGesture = usePlayerDismissGesture({
 		enabled: canSwipeDismiss && !isScrubbing,
+		enableSwipeUpComments: enableSwipeToOpenComments && !isCommentsOpen,
+		onOpenComments: handleOpenCommentsCard,
 	})
 
 	// 进入横屏平滑动画
@@ -802,7 +819,7 @@ export function LandscapePlayer({
 					</View>
 				</GestureDetector>
 
-				{/* 右侧区域：展示 主控制页 / 纯歌词页 */}
+				{/* 右侧区域：展示 主控制页 / 纯歌词页 / 评论区卡片 */}
 				<Animated.View
 					style={[
 						styles.right,
@@ -810,148 +827,171 @@ export function LandscapePlayer({
 						rightStyle,
 					]}
 				>
-					<Computed>
-						<AnimatedPagerView
-							key={
-								playbackContextStore$.context.mode.get() === 'podcast'
-									? 'podcast'
-									: 'music'
-							}
-							ref={pagerRef}
-							style={styles.flex}
-							initialPage={index}
-							scrollEnabled={!isScrubbing && !playerSliderDragging$.get()}
-							onPageScroll={onPageScroll}
-							onPageSelected={(e) => setIndex(e.nativeEvent.position)}
+					{isCommentsOpen ? (
+						<View
+							style={[
+								styles.flex,
+								{
+									paddingTop: headerTopInset,
+									paddingBottom: bottomPad,
+									paddingRight: isTabletScreen ? padR : 0,
+								},
+							]}
 						>
-							{[
-								<View
-									key='main'
-									style={[
-										styles.page,
-										{
-											paddingTop: headerTopInset,
-											paddingBottom: bottomPad,
-										},
-										isTabletScreen && { paddingRight: padR + 8 },
-									]}
-								>
+							<PlayerCommentsCard
+								bvid={bvid}
+								isLandscape={true}
+							/>
+						</View>
+					) : (
+						<Computed>
+							<AnimatedPagerView
+								key={
+									playbackContextStore$.context.mode.get() === 'podcast'
+										? 'podcast'
+										: 'music'
+								}
+								ref={pagerRef}
+								style={styles.flex}
+								initialPage={index}
+								scrollEnabled={!isScrubbing && !playerSliderDragging$.get()}
+								onPageScroll={onPageScroll}
+								onPageSelected={(e) => setIndex(e.nativeEvent.position)}
+							>
+								{[
 									<View
+										key='main'
 										style={[
-											styles.rightMainBox,
-											isLargeTablet
-												? styles.rightMainBoxLargeTablet
-												: isTabletScreen && styles.rightMainBoxTablet,
+											styles.page,
+											{
+												paddingTop: headerTopInset,
+												paddingBottom: bottomPad,
+											},
+											isTabletScreen && { paddingRight: padR + 8 },
 										]}
 									>
-										<GestureDetector gesture={swipeTrackGesture}>
-											<View>
-												<TrackInfo
-													part='info'
-													onArtistPress={() =>
-														currentTrack.artist?.remoteId
-															? router.navigate({
-																	pathname: '/playlist/remote/uploader/[mid]',
-																	params: {
-																		mid: currentTrack.artist?.remoteId,
-																	},
-																})
-															: void 0
-													}
-													onPressCover={() => void 0}
-													coverRef={imageRef}
-													externalThumbUpBurstSignal={
-														externalThumbUpBurstSignal
-													}
-													reportExpansionTarget={reportExpansionTarget}
-													titleFollowsScrollX={true}
-													titleVisible={!immersiveMode}
-												/>
-											</View>
-										</GestureDetector>
-
-										<GestureDetector gesture={bottomControlsGesture}>
-											<View>
-												<View
-													style={[
-														styles.gap,
-														isLargeTablet && styles.gapLargeTablet,
-														height < 500 && styles.gapCompact,
-													]}
-												>
-													<PlayerSlider
-														fullWidth={isTabletScreen}
-														onDragStateChange={setIsScrubbing}
-													/>
-												</View>
-												<PlayerControls
-													compact={height < 500}
-													onOpenQueue={() => {
-														void usePlayerQueueSheetStore.getState().open()
-													}}
-												/>
-												{isTabletScreen && height >= 500 && (
-													<View
-														style={
-															isLargeTablet
-																? styles.volumeWrapLarge
-																: styles.volumeWrapTablet
-														}
-													>
-														<AppVolumeSlider />
-													</View>
-												)}
-											</View>
-										</GestureDetector>
-									</View>
-								</View>,
-								<View
-									key='lyrics'
-									style={styles.flex}
-								>
-									{playbackContextStore$.context.mode.get() === 'podcast' ? (
 										<View
 											style={[
-												styles.flex,
-												{
-													paddingRight: isTabletScreen ? padR : 0,
-													paddingBottom: immersiveMode ? 0 : bottomPad,
-												},
+												styles.rightMainBox,
+												isLargeTablet
+													? styles.rightMainBoxLargeTablet
+													: isTabletScreen && styles.rightMainBoxTablet,
 											]}
 										>
-											<PodcastSubtitles
-												active={index === 1}
-												embedded
+											<GestureDetector gesture={swipeTrackGesture}>
+												<View>
+													<TrackInfo
+														part='info'
+														onArtistPress={() =>
+															currentTrack.artist?.remoteId
+																? router.navigate({
+																		pathname: '/playlist/remote/uploader/[mid]',
+																		params: {
+																			mid: currentTrack.artist?.remoteId,
+																		},
+																	})
+																: void 0
+														}
+														onPressCover={() => void 0}
+														coverRef={imageRef}
+														externalThumbUpBurstSignal={
+															externalThumbUpBurstSignal
+														}
+														reportExpansionTarget={reportExpansionTarget}
+														titleFollowsScrollX={true}
+														titleVisible={!immersiveMode}
+													/>
+												</View>
+											</GestureDetector>
+
+											<GestureDetector gesture={bottomControlsGesture}>
+												<View>
+													<View
+														style={[
+															styles.gap,
+															isLargeTablet && styles.gapLargeTablet,
+															height < 500 && styles.gapCompact,
+														]}
+													>
+														<PlayerSlider
+															fullWidth={isTabletScreen}
+															onDragStateChange={setIsScrubbing}
+														/>
+													</View>
+													<PlayerControls
+														compact={height < 500}
+														onOpenQueue={() => {
+															void usePlayerQueueSheetStore.getState().open()
+														}}
+													/>
+													{isTabletScreen && height >= 500 && (
+														<View
+															style={
+																isLargeTablet
+																	? styles.volumeWrapLarge
+																	: styles.volumeWrapTablet
+															}
+														>
+															<AppVolumeSlider />
+														</View>
+													)}
+													{enableSwipeToOpenComments && (
+														<View style={styles.bottomPillArea}>
+															<View style={styles.bottomPill} />
+														</View>
+													)}
+												</View>
+											</GestureDetector>
+										</View>
+									</View>,
+									<View
+										key='lyrics'
+										style={styles.flex}
+									>
+										{playbackContextStore$.context.mode.get() === 'podcast' ? (
+											<View
+												style={[
+													styles.flex,
+													{
+														paddingRight: isTabletScreen ? padR : 0,
+														paddingBottom: immersiveMode ? 0 : bottomPad,
+													},
+												]}
+											>
+												<PodcastSubtitles
+													active={index === 1}
+													embedded
+													topInset={headerTopInset}
+													immersiveTopInset={Math.max(insets.top, 8)}
+													immersiveMode={immersiveMode}
+													immersiveProgress={immersiveProgress}
+												/>
+											</View>
+										) : (
+											<Lyrics
+												currentIndex={index}
+												onPressBackground={() => jumpTo('main')}
+												externalOpenOffsetSignal={externalOpenOffsetSignal}
+												contentPaddingRight={isTabletScreen ? padR : 0}
 												topInset={headerTopInset}
-												immersiveTopInset={Math.max(insets.top, 8)}
+												immersiveTopInset={0}
+												bottomInset={bottomPad}
+												sourcePickerRightOffset={
+													isTabletScreen ? iPadFabRightOffset : undefined
+												}
+												sourcePickerTopOffset={headerTopInset + 6}
+												sourcePickerBottomOffset={
+													bottomPad + (isTabletScreen ? 12 : 6)
+												}
 												immersiveMode={immersiveMode}
 												immersiveProgress={immersiveProgress}
 											/>
-										</View>
-									) : (
-										<Lyrics
-											currentIndex={index}
-											onPressBackground={() => jumpTo('main')}
-											externalOpenOffsetSignal={externalOpenOffsetSignal}
-											contentPaddingRight={isTabletScreen ? padR : 0}
-											topInset={headerTopInset}
-											immersiveTopInset={0}
-											bottomInset={bottomPad}
-											sourcePickerRightOffset={
-												isTabletScreen ? iPadFabRightOffset : undefined
-											}
-											sourcePickerTopOffset={headerTopInset + 6}
-											sourcePickerBottomOffset={
-												bottomPad + (isTabletScreen ? 12 : 6)
-											}
-											immersiveMode={immersiveMode}
-											immersiveProgress={immersiveProgress}
-										/>
-									)}
-								</View>,
-							]}
-						</AnimatedPagerView>
-					</Computed>
+										)}
+									</View>,
+								]}
+							</AnimatedPagerView>
+						</Computed>
+					)}
 				</Animated.View>
 			</View>
 		</Show>
@@ -1039,5 +1079,16 @@ const styles = StyleSheet.create({
 	},
 	volumeWrapLarge: {
 		marginTop: 26,
+	},
+	bottomPillArea: {
+		alignItems: 'center',
+		paddingTop: 8,
+		paddingBottom: 2,
+	},
+	bottomPill: {
+		width: 36,
+		height: 3,
+		borderRadius: 1.5,
+		backgroundColor: 'rgba(150, 150, 150, 0.35)',
 	},
 })

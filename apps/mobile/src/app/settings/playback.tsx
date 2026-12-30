@@ -108,6 +108,9 @@ export default function PlaybackSettingsPage() {
 	const enableSyncedVideo = useAppStore(
 		(state) => state.settings.enableSyncedVideo ?? false,
 	)
+	const enableSwipeToOpenComments = useAppStore(
+		(state) => state.settings.enableSwipeToOpenComments ?? true,
+	)
 	const enableSwipeToSwitchTrack = useAppStore(
 		(state) => state.settings.enableSwipeToSwitchTrack ?? true,
 	)
@@ -666,6 +669,18 @@ export default function PlaybackSettingsPage() {
 				</View>
 
 				<SettingsSectionTitle title='手势控制' />
+				<View style={styles.settingRow}>
+					<View style={{ flexShrink: 1, paddingRight: 12 }}>
+						<Text>底部上滑开启评论区</Text>
+						<Text variant='bodySmall'>播放页底部上滑打开评论</Text>
+					</View>
+					<UniversalSwitch
+						value={enableSwipeToOpenComments}
+						onValueChange={(value) => {
+							setSettings({ enableSwipeToOpenComments: value })
+						}}
+					/>
+				</View>
 				<View style={styles.settingRow}>
 					<View style={{ flexShrink: 1, paddingRight: 12 }}>
 						<Text>上下滑动切换歌曲</Text>

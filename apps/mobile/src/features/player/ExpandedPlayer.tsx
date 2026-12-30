@@ -49,6 +49,7 @@ import {
 	PlayerBackgroundSnowLayer,
 	PlayerForegroundSnowLayer,
 } from '@/components/christmas/PlayerDepthSnowOverlay'
+import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import { LandscapePlayer } from '@/features/player/components/main/LandscapePlayer'
@@ -91,6 +92,7 @@ import { useCommentImageViewerStore } from '@/hooks/stores/useCommentImageViewer
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
+import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
@@ -241,6 +243,11 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const commentImageViewerVisible = useCommentImageViewerStore(
 		(state) => state.visible,
 	)
+	const commentsOpen = usePlayerCommentsStore((state) => state.isOpen)
+	const bvid =
+		currentTrack?.source === 'bilibili'
+			? currentTrack.bilibiliMetadata.bvid
+			: undefined
 	const queueOpen = usePlayerQueueSheetStore((state) => state.isOpen)
 	const chaptersOpen = usePlayerChaptersSheetStore((state) => state.isOpen)
 	const lyricsOffsetOpen = useLyricsOffsetKeyboardStore((state) => state.isOpen)
@@ -339,6 +346,10 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			usePlayerVideoStore.getState().setFullscreen(false)
 			return
 		}
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+			return
+		}
 		if (usePlayerChaptersSheetStore.getState().isOpen) {
 			void usePlayerChaptersSheetStore.getState().close()
 			return
@@ -358,6 +369,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		const offsetCtrl = useLyricsOffsetKeyboardStore.getState()
 		if (offsetCtrl.isOpen && offsetCtrl.confirmAndClose) {
 			offsetCtrl.confirmAndClose()
+		}
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
 		}
 		if (usePlayerChaptersSheetStore.getState().isOpen) {
 			void usePlayerChaptersSheetStore.getState().close()
@@ -464,11 +478,22 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	}, [])
 
 	const handleKeyboardToggleLyricsOffset = useCallback(() => {
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
 		if (!enableSplitPlayerLayout && index !== 1) {
 			jumpTo('lyrics')
 		}
 		setExternalOpenOffsetSignal((count) => count + 1)
 	}, [enableSplitPlayerLayout, index, jumpTo])
+
+	const currentTrackKey = currentTrack?.uniqueKey
+	useEffect(() => {
+		if (!currentTrackKey) return
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
+	}, [currentTrackKey])
 
 	useEffect(() => {
 		if (!currentTrackCover) return
@@ -628,6 +653,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 		setExternalTrackSwitchSignal(null)
 		setIsImmersiveActive(false)
+		if (usePlayerCommentsStore.getState().isOpen) {
+			usePlayerCommentsStore.getState().close()
+		}
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Confirm)
 
 		const fromMode: 'normal' | 'split' = enableSplitPlayerLayout
@@ -837,6 +865,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		!menuVisible &&
 		!queueOpen &&
 		!chaptersOpen &&
+		!commentsOpen &&
 		!commentImageViewerVisible &&
 		modalsCount === 0 &&
 		!lyricsOffsetOpen
@@ -989,6 +1018,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		!menuVisible &&
 		!queueOpen &&
 		!chaptersOpen &&
+		!commentsOpen &&
 		!commentImageViewerVisible &&
 		modalsCount === 0 &&
 		!lyricsOffsetOpen &&
@@ -1247,6 +1277,12 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 					</PlayerContentContainer>
 
 					{chaptersSheetMounted && <PlayerChaptersSheet />}
+					{!isLandscape && !effectiveSplitMode && (
+						<PlayerCommentsCard
+							bvid={bvid}
+							isLandscape={false}
+						/>
+					)}
 					<PlayerFunctionalMenu
 						menuVisible={menuVisible}
 						setMenuVisible={setMenuVisible}
