@@ -2,6 +2,7 @@ import { Orpheus, useAdjacentTracks } from '@bbplayer/orpheus'
 import { opaqueObject } from '@legendapp/state'
 import { useValue } from '@legendapp/state/react'
 import { Image, type ImageRef } from 'expo-image'
+import { LinearGradient } from 'expo-linear-gradient'
 import { useRouter, useSegments } from 'expo-router'
 import {
 	memo,
@@ -32,7 +33,6 @@ import Animated, {
 	cancelAnimation,
 	clamp,
 	Easing,
-	interpolateColor,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
@@ -59,6 +59,7 @@ import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { SPRING_SMOOTH, SPRING_SNAPPY } from '@/constants/motion'
 import {
 	type BarOrigin,
+	MORPH_SPRING,
 	PlaybackClock,
 	usePlaybackClock,
 	usePlayerExpansion,
@@ -171,9 +172,10 @@ const PlayerContent = memo(function PlayerContent() {
 	const {
 		miniTitlePosition,
 		progress,
-		morphOverlayOpacity,
-		dismissDragProgress,
+		morphSurfaceOpacity,
+		isDismissDragging,
 		transitionMode,
+		barRectSv,
 		origin$,
 		morphPhase$,
 		playerMounted$,
@@ -532,6 +534,40 @@ const PlayerContent = memo(function PlayerContent() {
 	const morphOpenSpringDoneRef = useRef(false)
 	const morphOpenFadingRef = useRef(false)
 	const morphDismissFinalizedRef = useRef(false)
+	const lastVisibleBarOriginRef = useRef<BarOrigin | null>(null)
+	const morphBusySv = useSharedValue(false)
+
+	useEffect(() => {
+		if (!shouldShow || isMorphing) return
+		const rect: BarOrigin = {
+			bottom: computedBottomMargin,
+			padding: computedBottomPadding,
+			left: computedLeft,
+			right: computedRight,
+			barHeight: computedBarHeight,
+			barWidth: computedBarWidth,
+			floating: isFloating,
+			color: defaultBarColor,
+			windowWidth,
+			windowHeight: height,
+		}
+		lastVisibleBarOriginRef.current = rect
+		barRectSv.set(rect)
+	}, [
+		shouldShow,
+		isMorphing,
+		computedBottomMargin,
+		computedBottomPadding,
+		computedLeft,
+		computedRight,
+		computedBarHeight,
+		computedBarWidth,
+		isFloating,
+		defaultBarColor,
+		windowWidth,
+		height,
+		barRectSv,
+	])
 
 	const clearMorphSafetyTimer = useCallback(() => {
 		if (morphSafetyTimerRef.current !== null) {
@@ -547,6 +583,15 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [clearMorphSafetyTimer])
 
 	const captureCurrentOrigin = useCallback((): BarOrigin => {
+		const cached = lastVisibleBarOriginRef.current
+		if (
+			!shouldShow &&
+			cached &&
+			Math.abs(cached.windowWidth - windowWidth) < 1 &&
+			Math.abs(cached.windowHeight - height) < 1
+		) {
+			return { ...cached, color: defaultBarColor }
+		}
 		return {
 			bottom: computedBottomMargin,
 			padding: computedBottomPadding,
@@ -560,6 +605,7 @@ const PlayerContent = memo(function PlayerContent() {
 			windowHeight: height,
 		}
 	}, [
+		shouldShow,
 		computedBottomMargin,
 		computedBottomPadding,
 		computedLeft,
@@ -576,22 +622,30 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphOpenSpringDoneRef.current = false
 		morphOpenFadingRef.current = false
+		morphBusySv.set(false)
 		transitionMode.set(0)
 		progress.set(0)
 		origin$.set(null)
 		morphPhase$.set('idle')
-	}, [clearMorphSafetyTimer, transitionMode, progress, origin$, morphPhase$])
+	}, [
+		clearMorphSafetyTimer,
+		morphBusySv,
+		transitionMode,
+		progress,
+		origin$,
+		morphPhase$,
+	])
 
 	const completeMorphOpenFade = useCallback(() => {
 		if (morphOpenFadingRef.current) return
 		morphOpenFadingRef.current = true
 		clearMorphSafetyTimer()
 		visibilitySv.set(0)
-		morphOverlayOpacity.set(
+		morphSurfaceOpacity.set(
 			withTiming(
 				0,
 				{
-					duration: 140,
+					duration: 120,
 					easing: Easing.out(Easing.cubic),
 				},
 				(finished) => {
@@ -604,7 +658,7 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [
 		clearMorphSafetyTimer,
 		visibilitySv,
-		morphOverlayOpacity,
+		morphSurfaceOpacity,
 		finalizeMorphOpen,
 	])
 
@@ -612,14 +666,18 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphOpenSpringDoneRef.current = false
 		morphOpenFadingRef.current = false
-		morphOverlayOpacity.set(0)
+		morphBusySv.set(false)
+		morphSurfaceOpacity.set(0)
+		isDismissDragging.set(false)
 		transitionMode.set(0)
 		progress.set(0)
 		origin$.set(null)
 		morphPhase$.set('idle')
 	}, [
 		clearMorphSafetyTimer,
-		morphOverlayOpacity,
+		morphBusySv,
+		morphSurfaceOpacity,
+		isDismissDragging,
 		transitionMode,
 		progress,
 		origin$,
@@ -639,7 +697,7 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphSafetyTimerRef.current = setTimeout(() => {
 			completeMorphOpenFade()
-		}, 550)
+		}, 700)
 	}, [router, clearMorphSafetyTimer, completeMorphOpenFade])
 
 	const markMorphOpenSpringDone = useCallback(() => {
@@ -665,19 +723,21 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		nowPlayingBarStore$.hiddenScreenActive.set(false)
 		visibilitySv.set(1)
-		morphOverlayOpacity.set(0)
+		morphSurfaceOpacity.set(0)
+		isDismissDragging.set(false)
+		morphBusySv.set(false)
 		transitionMode.set(0)
 		progress.set(0)
-		dismissDragProgress.set(1)
 		origin$.set(null)
 		morphPhase$.set('idle')
 	}, [
 		clearMorphSafetyTimer,
 		visibilitySv,
-		morphOverlayOpacity,
+		morphSurfaceOpacity,
+		isDismissDragging,
+		morphBusySv,
 		transitionMode,
 		progress,
-		dismissDragProgress,
 		origin$,
 		morphPhase$,
 	])
@@ -686,44 +746,37 @@ const PlayerContent = memo(function PlayerContent() {
 		(startProgress: number, velocity: number) => {
 			clearMorphSafetyTimer()
 			morphDismissFinalizedRef.current = false
+			morphBusySv.set(true)
 			origin$.set(captureCurrentOrigin())
 			morphPhase$.set('closing')
 			transitionMode.set(1)
 			visibilitySv.set(0)
 			progress.set(clamp(startProgress, 0.05, 1))
-			morphOverlayOpacity.set(1)
+			morphSurfaceOpacity.set(1)
 			requestAnimationFrame(() => {
 				popPlayerForMorphRef.current?.()
 			})
 			morphSafetyTimerRef.current = setTimeout(() => {
 				finalizeMorphDismiss()
-			}, 550)
+			}, 700)
 			progress.set(
-				withSpring(
-					0,
-					{
-						mass: 1,
-						stiffness: 280,
-						damping: 34,
-						velocity,
-					},
-					(finished) => {
-						if (finished) {
-							scheduleOnRN(finalizeMorphDismiss)
-						}
-					},
-				),
+				withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
+					if (finished) {
+						scheduleOnRN(finalizeMorphDismiss)
+					}
+				}),
 			)
 		},
 		[
 			clearMorphSafetyTimer,
+			morphBusySv,
 			origin$,
 			captureCurrentOrigin,
 			morphPhase$,
 			transitionMode,
 			visibilitySv,
 			progress,
-			morphOverlayOpacity,
+			morphSurfaceOpacity,
 			popPlayerForMorphRef,
 			finalizeMorphDismiss,
 		],
@@ -742,61 +795,49 @@ const PlayerContent = memo(function PlayerContent() {
 	const start = useSharedValue(0)
 
 	const expand = usePanGesture({
-		enabled: !isMorphing && shouldShow,
+		enabled: shouldShow,
 		activeOffsetY: -10,
 		failOffsetX: [-12, 12],
 		onActivate: () => {
 			'worklet'
+			if (morphBusySv.value) return
 			transitionMode.set(1)
+			isDismissDragging.set(false)
 			cancelAnimation(progress)
-			cancelAnimation(morphOverlayOpacity)
-			start.set(progress.value)
-			morphOverlayOpacity.set(1)
+			cancelAnimation(morphSurfaceOpacity)
+			progress.set(0)
+			start.set(0)
+			morphSurfaceOpacity.set(1)
 			scheduleOnRN(startMorphOpen)
 		},
 		onUpdate: (event) => {
 			'worklet'
+			if (morphBusySv.value) return
 			progress.set(clamp(start.value - event.translationY / distance, 0, 1))
 		},
 		onDeactivate: (event) => {
 			'worklet'
+			if (morphBusySv.value) return
 			const velocity = event.canceled ? 0 : -event.velocityY / distance
 			const shouldOpen =
 				!event.canceled && progress.value + velocity * 0.18 > 0.35
 			if (shouldOpen) {
+				morphBusySv.set(true)
 				scheduleOnRN(commitMorphOpen)
 				progress.set(
-					withSpring(
-						1,
-						{
-							mass: 1,
-							stiffness: 280,
-							damping: 34,
-							velocity,
-						},
-						(finished) => {
-							if (finished) {
-								scheduleOnRN(markMorphOpenSpringDone)
-							}
-						},
-					),
+					withSpring(1, { ...MORPH_SPRING, velocity }, (finished) => {
+						if (finished) {
+							scheduleOnRN(markMorphOpenSpringDone)
+						}
+					}),
 				)
 			} else {
 				progress.set(
-					withSpring(
-						0,
-						{
-							mass: 1,
-							stiffness: 280,
-							damping: 34,
-							velocity,
-						},
-						(finished) => {
-							if (finished) {
-								scheduleOnRN(finishMorphCancel)
-							}
-						},
-					),
+					withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
+						if (finished) {
+							scheduleOnRN(finishMorphCancel)
+						}
+					}),
 				)
 			}
 		},
@@ -933,7 +974,7 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [barVisible, isChristmasSnowActive])
 
 	const miniBarOffset = useAnimatedStyle(() => {
-		if (morphOverlayOpacity.value > 0 && transitionMode.value === 1) {
+		if (morphSurfaceOpacity.value > 0 && transitionMode.value === 1) {
 			return {
 				opacity: 1,
 				transform: [{ translateY: -(bottomMarginSv.value - bottomMargin) }],
@@ -954,7 +995,9 @@ const PlayerContent = memo(function PlayerContent() {
 
 	const miniFade = useAnimatedStyle(() => ({
 		opacity:
-			morphOverlayOpacity.value > 0 && transitionMode.value === 1 ? 0 : 1,
+			morphSurfaceOpacity.value > 0 && transitionMode.value === 1
+				? clamp(1 - progress.value * 5, 0, 1)
+				: 1,
 	}))
 
 	const cachedPalette = currentTrackCover
@@ -967,35 +1010,88 @@ const PlayerContent = memo(function PlayerContent() {
 			: (cachedPalette?.darkMuted?.hex ?? cachedPalette?.muted?.hex)) ??
 		colors.background
 
-	const fallbackCoverSize = Math.floor(
-		Math.min(windowWidth - 120, Math.max(220, height - 460) - 24),
-	)
+	const shortSide = Math.min(windowWidth, height)
+	const isTablet = shortSide >= 600
+	const isLargeTablet = shortSide >= 900
+	const isTabletPortrait = isTablet && height > windowWidth
+	const isLargeTabletPortrait = isLargeTablet && height > windowWidth
+	const tabletContentMaxWidth = isLargeTabletPortrait
+		? Math.min(windowWidth - 144, 680)
+		: Math.min(windowWidth - 96, 620)
+	const portraitAvailCoverHeight = Math.max(220, height - 460)
+	const largeAvailCoverHeight = Math.max(240, height - 540)
+	const fallbackCoverSize = isLargeTabletPortrait
+		? Math.floor(
+				Math.min(
+					tabletContentMaxWidth * 0.72,
+					largeAvailCoverHeight * 0.62,
+					480,
+				),
+			)
+		: isTabletPortrait
+			? Math.floor(
+					Math.min(
+						tabletContentMaxWidth * 0.66,
+						portraitAvailCoverHeight * 0.56,
+						380,
+					),
+				)
+			: Math.floor(Math.min(windowWidth - 120, portraitAvailCoverHeight - 24))
 	const fallbackCoverX = windowWidth / 2
-	const fallbackCoverY = insets.top + 56 + fallbackCoverSize / 2 + 28
+	const headerHeight = isLargeTablet ? 56 : 52
+	const fallbackCoverY = insets.top + headerHeight + fallbackCoverSize / 2 + 24
 	const artworkSize = Math.max(48, Math.min(windowWidth, height, 480))
 
-	const morphOverlayContainerStyle = useAnimatedStyle(() => ({
-		opacity: morphOverlayOpacity.value,
+	const morphSurfaceLayerStyle = useAnimatedStyle(() => ({
+		opacity: morphSurfaceOpacity.value,
 	}))
 
-	const morphSurfaceStyle = useAnimatedStyle(() => {
+	const morphSurfaceRectStyle = useAnimatedStyle(() => {
 		const p = clamp(progress.value, 0, 1)
 		const remaining = 1 - p
+		const rect = barRectSv.value
+		const resolvedBarTop = Math.max(0, height - rect.bottom - rect.barHeight)
 		return {
-			top: barTop * remaining,
-			bottom: bottomMargin * remaining,
-			left: left * remaining,
-			right: right * remaining,
+			top: resolvedBarTop * remaining,
+			bottom: rect.bottom * remaining,
+			left: rect.left * remaining,
+			right: rect.right * remaining,
 			borderTopLeftRadius: 24 * remaining,
 			borderTopRightRadius: 24 * remaining,
-			borderBottomLeftRadius: (floating ? 24 : 0) * remaining,
-			borderBottomRightRadius: (floating ? 24 : 0) * remaining,
-			backgroundColor: interpolateColor(p, [0, 0.35], [barColor, morphBgColor]),
+			borderBottomLeftRadius: (rect.floating ? 24 : 0) * remaining,
+			borderBottomRightRadius: (rect.floating ? 24 : 0) * remaining,
+		}
+	})
+
+	const morphBarTintStyle = useAnimatedStyle(() => {
+		const p = clamp(progress.value, 0, 1)
+		return {
+			opacity: 1 - clamp(p / 0.22, 0, 1),
+			backgroundColor: barRectSv.value.color,
+		}
+	})
+
+	const morphElementsLayerStyle = useAnimatedStyle(() => {
+		const showForSurface = morphSurfaceOpacity.value
+		const showForDismissDrag =
+			isDismissDragging.value &&
+			transitionMode.value === 1 &&
+			progress.value < 0.995
+				? 1
+				: 0
+		return {
+			opacity: Math.max(showForSurface, showForDismissDrag),
 		}
 	})
 
 	const morphCoverStyle = useAnimatedStyle(() => {
 		const p = clamp(progress.value, 0, 1)
+		const rect = barRectSv.value
+		const resolvedBarTop = Math.max(0, height - rect.bottom - rect.barHeight)
+		const resolvedCenterY = resolvedBarTop + (rect.barHeight - rect.padding) / 2
+		const resolvedImageX = rect.floating
+			? rect.left + 24
+			: insets.left + 20 + 24
 		const target = cover.value
 		const hasMeasuredTarget = target.size > 0
 		const size = hasMeasuredTarget ? target.size : fallbackCoverSize
@@ -1020,10 +1116,16 @@ const PlayerContent = memo(function PlayerContent() {
 			opacity,
 			borderRadius:
 				artworkSize *
-				((floating ? 0.5 : 0.25) * (1 - p) + targetRadiusRatio * p),
+				((rect.floating ? 0.5 : 0.25) * (1 - p) + targetRadiusRatio * p),
 			transform: [
-				{ translateX: (x - imageX - pageShift + hintOffset.value) * growth },
-				{ translateY: (y - centerY) * p },
+				{
+					translateX:
+						(resolvedImageX - imageX) * (1 - growth) +
+						(x - imageX - pageShift + hintOffset.value) * growth,
+				},
+				{
+					translateY: (resolvedCenterY - centerY) * (1 - p) + (y - centerY) * p,
+				},
 				{ scale },
 				{ rotate: `${hasMeasuredTarget ? signedRot * p : 0}deg` },
 			],
@@ -1032,13 +1134,25 @@ const PlayerContent = memo(function PlayerContent() {
 
 	const morphTitleStyle = useAnimatedStyle(() => {
 		const p = clamp(progress.value, 0, 1)
+		const rect = barRectSv.value
+		const resolvedBarTop = Math.max(0, height - rect.bottom - rect.barHeight)
+		const resolvedCenterY = resolvedBarTop + (rect.barHeight - rect.padding) / 2
+		const resolvedImageX = rect.floating
+			? rect.left + 24
+			: insets.left + 20 + 24
+		const resolvedTitleX = resolvedImageX + 36
+		const resolvedTitleY = resolvedCenterY - 18
 		const t = title.value
 		const canMorphTitle =
 			t.visible && (!t.followsScrollX || scrollX.value <= 0.5)
 		if (!canMorphTitle) {
 			return {
 				opacity: clamp(1 - p * 4, 0, 1),
-				transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
+				transform: [
+					{ translateX: resolvedTitleX - titleX },
+					{ translateY: resolvedTitleY - titleY },
+					{ scale: 1 },
+				],
 			}
 		}
 		const travel = titleTravel.value
@@ -1046,8 +1160,14 @@ const PlayerContent = memo(function PlayerContent() {
 		return {
 			opacity: 1 - titleHandoff.value,
 			transform: [
-				{ translateX: (t.x - titleX) * travel },
-				{ translateY: (t.y - titleY) * travel },
+				{
+					translateX:
+						(resolvedTitleX - titleX) * (1 - travel) + (t.x - titleX) * travel,
+				},
+				{
+					translateY:
+						(resolvedTitleY - titleY) * (1 - travel) + (t.y - titleY) * travel,
+				},
 				{ scale: 1 + (targetFontSize / 14 - 1) * travel },
 			],
 		}
@@ -1299,62 +1419,86 @@ const PlayerContent = memo(function PlayerContent() {
 				)}
 
 				{currentTrack && (
-					<Animated.View
-						pointerEvents='none'
-						style={[
-							StyleSheet.absoluteFill,
-							styles.morphOverlayRoot,
-							morphOverlayContainerStyle,
-						]}
-					>
-						<Animated.View style={[styles.morphSurface, morphSurfaceStyle]} />
+					<>
 						<Animated.View
+							pointerEvents='none'
 							style={[
-								{
-									position: 'absolute',
-									left: imageX - artworkSize / 2,
-									top: centerY - artworkSize / 2,
-									width: artworkSize,
-									height: artworkSize,
-									overflow: 'hidden',
-								},
-								morphCoverStyle,
+								StyleSheet.absoluteFill,
+								styles.morphOverlayRoot,
+								morphSurfaceLayerStyle,
 							]}
 						>
-							<Image
-								key={`morph::${coverRenderKey}`}
-								source={
-									coverRef ??
-									(currentTrackCover ? { uri: currentTrackCover } : undefined)
-								}
-								style={StyleSheet.absoluteFill}
-								recyclingKey={`morph::${coverRenderKey}`}
-								cachePolicy='memory-disk'
-								contentFit='cover'
-								priority='high'
-								transition={0}
-							/>
-						</Animated.View>
-						<Animated.View
-							style={[
-								styles.morphTitleAnchor,
-								{
-									left: titleX,
-									top: titleY,
-									maxWidth: Math.max(120, windowWidth - titleX - 24),
-								},
-								morphTitleStyle,
-							]}
-						>
-							<Text
-								variant='titleSmall'
-								numberOfLines={1}
-								style={{ color: colors.onSurface }}
+							<Animated.View
+								style={[styles.morphSurface, morphSurfaceRectStyle]}
 							>
-								{currentTrack.title ?? '未知曲目'}
-							</Text>
+								<LinearGradient
+									colors={[morphBgColor, colors.background]}
+									start={{ x: 0, y: 0 }}
+									end={{ x: 0, y: 1 }}
+									style={StyleSheet.absoluteFill}
+								/>
+								<Animated.View
+									style={[StyleSheet.absoluteFill, morphBarTintStyle]}
+								/>
+							</Animated.View>
 						</Animated.View>
-					</Animated.View>
+
+						<Animated.View
+							pointerEvents='none'
+							style={[
+								StyleSheet.absoluteFill,
+								styles.morphElementsRoot,
+								morphElementsLayerStyle,
+							]}
+						>
+							<Animated.View
+								style={[
+									{
+										position: 'absolute',
+										left: imageX - artworkSize / 2,
+										top: centerY - artworkSize / 2,
+										width: artworkSize,
+										height: artworkSize,
+										overflow: 'hidden',
+									},
+									morphCoverStyle,
+								]}
+							>
+								<Image
+									key={`morph::${coverRenderKey}`}
+									source={
+										coverRef ??
+										(currentTrackCover ? { uri: currentTrackCover } : undefined)
+									}
+									style={StyleSheet.absoluteFill}
+									recyclingKey={`morph::${coverRenderKey}`}
+									cachePolicy='memory-disk'
+									contentFit='cover'
+									priority='high'
+									transition={0}
+								/>
+							</Animated.View>
+							<Animated.View
+								style={[
+									styles.morphTitleAnchor,
+									{
+										left: titleX,
+										top: titleY,
+										maxWidth: Math.max(120, windowWidth - titleX - 24),
+									},
+									morphTitleStyle,
+								]}
+							>
+								<Text
+									variant='titleSmall'
+									numberOfLines={1}
+									style={{ color: colors.onSurface }}
+								>
+									{currentTrack.title ?? '未知曲目'}
+								</Text>
+							</Animated.View>
+						</Animated.View>
+					</>
 				)}
 			</View>
 
@@ -1387,8 +1531,12 @@ const styles = StyleSheet.create({
 	morphOverlayRoot: {
 		zIndex: 20,
 	},
+	morphElementsRoot: {
+		zIndex: 21,
+	},
 	morphSurface: {
 		position: 'absolute',
+		overflow: 'hidden',
 	},
 	morphTitleAnchor: {
 		position: 'absolute',
