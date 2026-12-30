@@ -201,28 +201,6 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		}
 	}, [isVideoMode, isPodcastMode, immersiveMode, podcastToolbarHeightSV])
 
-	useEffect(() => {
-		if (!reportExpansionTarget) return
-		if (isVideoMode) {
-			cover.set({
-				x: 0,
-				y: 0,
-				size: 0,
-				borderRadiusRatio: 0.5,
-				followsScrollX: false,
-			})
-		}
-		if (immersiveMode) {
-			title.set({
-				x: 0,
-				y: 0,
-				fontSize: 22,
-				visible: false,
-				followsScrollX: true,
-			})
-		}
-	}, [reportExpansionTarget, isVideoMode, immersiveMode, cover, title])
-
 	const estimatedViewportHeight = Math.max(1, height - insets.top - 56)
 	const [viewportHeight, setViewportHeight] = useState(estimatedViewportHeight)
 	const viewportHeightSV = useSharedValue(estimatedViewportHeight)
@@ -699,6 +677,35 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		estimatedControlsHeight
 	const showVideoTitleBlock = availableVideoMetaSpace >= 76
 	const showVideoLyricsPreview = availableVideoMetaSpace >= 168
+
+	useEffect(() => {
+		if (!reportExpansionTarget) return
+		if (isVideoMode) {
+			cover.set({
+				x: 0,
+				y: 0,
+				size: 0,
+				borderRadiusRatio: 0.5,
+				followsScrollX: false,
+			})
+		}
+		if (immersiveMode || (isVideoMode && !showVideoTitleBlock)) {
+			title.set({
+				x: 0,
+				y: 0,
+				fontSize: 22,
+				visible: false,
+				followsScrollX: true,
+			})
+		}
+	}, [
+		reportExpansionTarget,
+		isVideoMode,
+		immersiveMode,
+		showVideoTitleBlock,
+		cover,
+		title,
+	])
 
 	const videoChromeFadeStyle = useAnimatedStyle(() => {
 		if (!isVideoModeSV.value) {

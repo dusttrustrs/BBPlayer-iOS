@@ -180,10 +180,15 @@ export const TrackInfo = memo(function TrackInfo({
 	const rotationDirection = useSharedValue(
 		rotatePlayerCoverDirection === 'ccw' ? -1 : 1,
 	)
+	const syncRotationTargetSv = useSharedValue(syncRotationTarget)
 
 	useEffect(() => {
 		rotationDirection.set(rotatePlayerCoverDirection === 'ccw' ? -1 : 1)
 	}, [rotatePlayerCoverDirection, rotationDirection])
+
+	useEffect(() => {
+		syncRotationTargetSv.set(syncRotationTarget)
+	}, [syncRotationTarget, syncRotationTargetSv])
 
 	const frameCallback = useFrameCallback((frameInfo) => {
 		'worklet'
@@ -191,7 +196,7 @@ export const TrackInfo = memo(function TrackInfo({
 		const step = (360 / 20000) * delta * rotationDirection.value
 		const nextRotation = (((rotation.value + step) % 360) + 360) % 360
 		rotation.set(nextRotation)
-		if (syncRotationTarget) {
+		if (syncRotationTargetSv.value) {
 			coverRotation.set(nextRotation)
 		}
 	}, false)
@@ -484,11 +489,16 @@ export const TrackInfo = memo(function TrackInfo({
 
 	const hasCoverImage = Boolean(coverRef || coverImageSource)
 
-	const spectrumReveal = useAnimatedStyle(() => ({
-		opacity: reportExpansionTarget
-			? clamp((progress.value - 0.85) / 0.15, 0, 1)
-			: 1,
-	}))
+	const spectrumReveal = useAnimatedStyle(
+		() => ({
+			opacity: coverHidden
+				? 0
+				: reportExpansionTarget
+					? clamp((progress.value - 0.85) / 0.15, 0, 1)
+					: 1,
+		}),
+		[coverHidden, reportExpansionTarget],
+	)
 
 	const coverHandoffStyle = useAnimatedStyle(() => {
 		const handedToContainer =
@@ -497,9 +507,9 @@ export const TrackInfo = memo(function TrackInfo({
 			cover.value.size > 0 &&
 			progress.value < 0.995
 		return {
-			opacity: handedToContainer ? 0 : 1,
+			opacity: coverHidden ? 0 : handedToContainer ? 0 : 1,
 		}
-	}, [hasCoverImage, reportExpansionTarget])
+	}, [coverHidden, hasCoverImage, reportExpansionTarget])
 
 	const titleReveal = useAnimatedStyle(() => {
 		if (!titleVisible || !reportExpansionTarget) {
@@ -567,7 +577,6 @@ export const TrackInfo = memo(function TrackInfo({
 									justifyContent: 'center',
 									overflow: 'visible',
 									zIndex: 0,
-									opacity: coverHidden ? 0 : 1,
 								},
 							]}
 						>
@@ -616,7 +625,6 @@ export const TrackInfo = memo(function TrackInfo({
 								{
 									width: coverSize,
 									height: coverSize,
-									opacity: coverHidden ? 0 : 1,
 								},
 								coverHandoffStyle,
 							]}
