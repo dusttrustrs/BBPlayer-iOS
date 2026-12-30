@@ -165,6 +165,7 @@ export function SplitLyricsPlayer({
 	const activeSkin = useActiveSkin()
 	const {
 		contentRef,
+		transitionMode,
 		cover,
 		title,
 		miniTitlePosition,
@@ -752,7 +753,11 @@ export function SplitLyricsPlayer({
 	])
 
 	const splitTitleReveal = useAnimatedStyle(() => {
-		if (!reportExpansionTarget || shouldHideTitleTarget) {
+		if (
+			transitionMode.value === 0 ||
+			!reportExpansionTarget ||
+			shouldHideTitleTarget
+		) {
 			return {
 				opacity: 1,
 				transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],

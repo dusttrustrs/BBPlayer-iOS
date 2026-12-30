@@ -8,7 +8,10 @@ import { Platform } from 'react-native'
 import { useAnimatedReaction } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
+import {
+	settlePlayer,
+	usePlayerExpansion,
+} from '@/features/player/PlayerExpansion'
 import usePreventRemove from '@/hooks/router/usePreventRemove'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
@@ -23,6 +26,7 @@ export default function PlayerRoute() {
 	const {
 		progress,
 		closing,
+		transitionMode,
 		origin$,
 		active$,
 		sessionVersion$,
@@ -59,9 +63,13 @@ export default function PlayerRoute() {
 		active$.set(true)
 
 		// 通知直达、键盘跳转或从其他页面返回时没有手势驱动展开。
-		if (!entry || suspended.current) {
+		if (suspended.current) {
 			origin$.set(entry)
 			progress.set(1)
+		} else if (!entry) {
+			transitionMode.set(0)
+			progress.set(0)
+			settlePlayer(progress, closing, true)
 		}
 
 		return () => {
@@ -73,7 +81,7 @@ export default function PlayerRoute() {
 			progress.set(0)
 			closing.set(false)
 		}
-	}, [presented, entry, progress, closing, origin$, active$])
+	}, [presented, entry, progress, closing, transitionMode, origin$, active$])
 
 	useEffect(() => {
 		return () => {
