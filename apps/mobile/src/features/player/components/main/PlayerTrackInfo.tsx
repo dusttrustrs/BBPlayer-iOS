@@ -25,6 +25,7 @@ import {
 import SquircleView from 'react-native-fast-squircle'
 import { Text, TouchableRipple, useTheme } from 'react-native-paper'
 import Animated, {
+	clamp,
 	useAnimatedStyle,
 	useFrameCallback,
 	useSharedValue,
@@ -39,6 +40,7 @@ import {
 	HarmonicWaveVisualizer,
 	SpectrumVisualizer,
 } from '@/features/player/components/visuals/SpectrumVisualizer'
+import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import { useThumbUpVideo } from '@/hooks/mutations/bilibili/video'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
@@ -70,6 +72,11 @@ export const TrackInfo = memo(function TrackInfo({
 	hideSpectrum = false,
 	spectrumMaxBarHeight,
 	suspendVisuals = false,
+	reportExpansionTarget = true,
+	coverFollowsScrollX = true,
+	titleFollowsScrollX = true,
+	coverTargetOffsetY = 0,
+	titleVisible = true,
 }: {
 	onArtistPress: () => void
 	onPressCover: () => void
@@ -96,9 +103,45 @@ export const TrackInfo = memo(function TrackInfo({
 	spectrumMaxBarHeight?: number
 	/** 布局切换动画期间暂停频谱绘制与封面旋转以减少渲染竞争 */
 	suspendVisuals?: boolean
+	/** 是否向 PlayerExpansion 上报封面/标题共享元素目标坐标 */
+	reportExpansionTarget?: boolean
+	/** 展开/收起时封面是否跟随 PagerView 水平偏移 */
+	coverFollowsScrollX?: boolean
+	/** 展开/收起时标题是否跟随 PagerView 水平偏移 */
+	titleFollowsScrollX?: boolean
+	/** 横屏等场景下封面容器存在沉浸偏移时，补齐目标 Y 坐标偏移量 */
+	coverTargetOffsetY?: number
+	/** 当前标题是否处于可见可变形状态（沉浸模式隐藏时置为 false） */
+	titleVisible?: boolean
 }) {
 	const { colors } = useTheme()
 	const { width: screenWidth, height: screenHeight } = useWindowDimensions()
+
+	const {
+		contentRef,
+		progress,
+		cover,
+		title,
+		miniTitlePosition,
+		titleTravel,
+		titleHandoff,
+		coverRotation,
+		active$,
+	} = usePlayerExpansion()
+	const active = useValue(active$)
+
+	const artworkMeasureRef = useRef<View | null>(null)
+	const titleMeasureRef = useRef<View | null>(null)
+
+	const setArtworkRefs = useCallback(
+		(node: View | null) => {
+			artworkMeasureRef.current = node
+			if (coverAnchorRef) {
+				coverAnchorRef.current = node
+			}
+		},
+		[coverAnchorRef],
+	)
 
 	const colorScheme: ColorSchemeName = useColorScheme()
 	const isDark: boolean = colorScheme === 'dark'
@@ -131,6 +174,7 @@ export const TrackInfo = memo(function TrackInfo({
 		(state) => state.settings.rotatePlayerCoverDirection ?? 'cw',
 	)
 	const allowCoverRotation = rotatePlayerCover && (!isPodcast || forceCircle)
+	const syncRotationTarget = reportExpansionTarget && part !== 'info'
 
 	const rotation = useSharedValue(0)
 	const rotationDirection = useSharedValue(
@@ -145,7 +189,11 @@ export const TrackInfo = memo(function TrackInfo({
 		'worklet'
 		const delta = frameInfo.timeSincePreviousFrame ?? 16.6
 		const step = (360 / 20000) * delta * rotationDirection.value
-		rotation.set((((rotation.value + step) % 360) + 360) % 360)
+		const nextRotation = (((rotation.value + step) % 360) + 360) % 360
+		rotation.set(nextRotation)
+		if (syncRotationTarget) {
+			coverRotation.set(nextRotation)
+		}
 	}, false)
 
 	const animatedRotateStyle = useAnimatedStyle(() => ({
@@ -154,18 +202,32 @@ export const TrackInfo = memo(function TrackInfo({
 
 	useLayoutEffect(() => {
 		rotation.set(0)
-	}, [currentTrack?.uniqueKey, rotation])
+		if (syncRotationTarget) {
+			coverRotation.set(0)
+		}
+	}, [currentTrack?.uniqueKey, rotation, coverRotation, syncRotationTarget])
 
 	useEffect(() => {
 		const shouldAnimate = allowCoverRotation && isPlaying && !suspendVisuals
 		frameCallback.setActive(shouldAnimate)
 		if (!allowCoverRotation) {
 			rotation.set(0)
+			if (syncRotationTarget) {
+				coverRotation.set(0)
+			}
 		}
-	}, [allowCoverRotation, isPlaying, suspendVisuals, frameCallback, rotation])
+	}, [
+		allowCoverRotation,
+		isPlaying,
+		suspendVisuals,
+		frameCallback,
+		rotation,
+		coverRotation,
+		syncRotationTarget,
+	])
 
 	const { data: isThumbUp, isPending: isThumbUpPending } = useGetVideoIsThumbUp(
-		currentTrack?.source === 'bilibili'
+		active && currentTrack?.source === 'bilibili'
 			? currentTrack?.bilibiliMetadata.bvid
 			: undefined,
 	)
@@ -289,8 +351,6 @@ export const TrackInfo = memo(function TrackInfo({
 		}
 	}, [onLongPressCover])
 
-	if (!currentTrack) return null
-
 	const shortSide = Math.min(screenWidth, screenHeight)
 	const isTablet = shortSide >= 600
 	const isLargeTablet = shortSide >= 900
@@ -357,6 +417,117 @@ export const TrackInfo = memo(function TrackInfo({
 			? Math.max(coverSize + 96, coverSizeRect + 48)
 			: coverSizeRect + 48
 
+	const targetFontSize = isLargeTablet ? 28 : isTablet ? 24 : 22
+	const targetBorderRadiusRatio =
+		podcast && !forceCircle ? SQUIRCLE_RADIUS_RATIO : 0.5
+
+	const measureTargets = useCallback(() => {
+		const content = contentRef.current
+		if (!content || !reportExpansionTarget || !currentTrack) return
+
+		if (part !== 'info' && coverSize > 0) {
+			artworkMeasureRef.current?.measureLayout(content, (x, y, w) => {
+				if (w > 0) {
+					cover.set({
+						x: x + w / 2,
+						y: y + w / 2 + coverTargetOffsetY,
+						size: w,
+						borderRadiusRatio: targetBorderRadiusRatio,
+						followsScrollX: coverFollowsScrollX,
+					})
+				}
+			})
+		}
+
+		if (part !== 'cover') {
+			titleMeasureRef.current?.measureLayout(content, (x, y) => {
+				title.set({
+					x,
+					y,
+					fontSize: targetFontSize,
+					visible: titleVisible,
+					followsScrollX: titleFollowsScrollX,
+				})
+			})
+		}
+	}, [
+		contentRef,
+		reportExpansionTarget,
+		currentTrack,
+		part,
+		coverSize,
+		coverTargetOffsetY,
+		targetBorderRadiusRatio,
+		coverFollowsScrollX,
+		titleFollowsScrollX,
+		titleVisible,
+		targetFontSize,
+		cover,
+		title,
+	])
+
+	useLayoutEffect(() => {
+		if (!reportExpansionTarget || !currentTrack) return
+		measureTargets()
+		const raf = requestAnimationFrame(measureTargets)
+		return () => cancelAnimationFrame(raf)
+	}, [
+		reportExpansionTarget,
+		currentTrack,
+		measureTargets,
+		screenWidth,
+		screenHeight,
+		podcast,
+		forceCircle,
+		active,
+	])
+
+	const hasCoverImage = Boolean(coverRef || coverImageSource)
+
+	const spectrumReveal = useAnimatedStyle(() => ({
+		opacity: reportExpansionTarget
+			? clamp((progress.value - 0.85) / 0.15, 0, 1)
+			: 1,
+	}))
+
+	const coverHandoffStyle = useAnimatedStyle(() => {
+		const handedToContainer =
+			hasCoverImage &&
+			reportExpansionTarget &&
+			cover.value.size > 0 &&
+			progress.value < 0.995
+		return {
+			opacity: handedToContainer ? 0 : 1,
+		}
+	}, [hasCoverImage, reportExpansionTarget])
+
+	const titleReveal = useAnimatedStyle(() => {
+		if (!titleVisible || !reportExpansionTarget) {
+			return {
+				opacity: 1,
+				transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
+			}
+		}
+		const remaining = 1 - titleTravel.value
+		const fontSize = title.value.fontSize > 0 ? title.value.fontSize : 22
+
+		return {
+			opacity: titleHandoff.value,
+			transformOrigin: 'left top',
+			transform: [
+				{
+					translateX: (miniTitlePosition.value.x - title.value.x) * remaining,
+				},
+				{
+					translateY: (miniTitlePosition.value.y - title.value.y) * remaining,
+				},
+				{ scale: 1 - (1 - 14 / fontSize) * remaining },
+			],
+		}
+	}, [titleVisible, reportExpansionTarget])
+
+	if (!currentTrack) return null
+
 	return (
 		<View
 			style={[
@@ -386,10 +557,11 @@ export const TrackInfo = memo(function TrackInfo({
 					]}
 				>
 					{hasCoverHalo && (
-						<View
+						<Animated.View
 							pointerEvents='none'
 							style={[
 								StyleSheet.absoluteFill,
+								spectrumReveal,
 								{
 									alignItems: 'center',
 									justifyContent: 'center',
@@ -428,7 +600,7 @@ export const TrackInfo = memo(function TrackInfo({
 									maxBarHeight={spectrumMaxBarHeight}
 								/>
 							)}
-						</View>
+						</Animated.View>
 					)}
 					<Animated.View
 						style={[
@@ -436,14 +608,18 @@ export const TrackInfo = memo(function TrackInfo({
 							coverAnimatedStyle,
 						]}
 					>
-						<View
-							ref={coverAnchorRef}
+						<Animated.View
+							ref={setArtworkRefs}
 							collapsable={false}
-							style={{
-								width: coverSize,
-								height: coverSize,
-								opacity: coverHidden ? 0 : 1,
-							}}
+							onLayout={measureTargets}
+							style={[
+								{
+									width: coverSize,
+									height: coverSize,
+									opacity: coverHidden ? 0 : 1,
+								},
+								coverHandoffStyle,
+							]}
 						>
 							<TouchableOpacity
 								activeOpacity={0.8}
@@ -523,7 +699,7 @@ export const TrackInfo = memo(function TrackInfo({
 									</SquircleView>
 								</Animated.View>
 							</TouchableOpacity>
-						</View>
+						</Animated.View>
 					</Animated.View>
 				</View>
 			)}
@@ -558,38 +734,45 @@ export const TrackInfo = memo(function TrackInfo({
 							isTablet && !isLargeTablet && styles.trackTitleContainerTablet,
 						]}
 					>
-						<View style={styles.trackTitleTextContainer}>
-							<TouchableRipple
-								onPress={() => setIsTitleExpanded((expanded) => !expanded)}
-							>
-								<Text
-									variant='titleLarge'
-									style={[
-										styles.trackTitle,
-										isLargeTablet && styles.trackTitleLarge,
-										isTablet && !isLargeTablet && styles.trackTitleTablet,
-									]}
-									numberOfLines={isTitleExpanded ? undefined : 1}
-									ellipsizeMode='tail'
+						<View
+							ref={titleMeasureRef}
+							collapsable={false}
+							onLayout={measureTargets}
+							style={styles.trackTitleTextContainer}
+						>
+							<Animated.View style={titleReveal}>
+								<TouchableRipple
+									onPress={() => setIsTitleExpanded((expanded) => !expanded)}
 								>
-									{currentTrack.title}
-								</Text>
-							</TouchableRipple>
-							{currentTrack.artist?.name && (
-								<TouchableRipple onPress={onArtistPress}>
 									<Text
-										variant='bodyMedium'
+										variant='titleLarge'
 										style={[
-											{ color: colors.onSurfaceVariant },
-											isLargeTablet && styles.trackArtistLarge,
-											isTablet && !isLargeTablet && styles.trackArtistTablet,
+											styles.trackTitle,
+											isLargeTablet && styles.trackTitleLarge,
+											isTablet && !isLargeTablet && styles.trackTitleTablet,
 										]}
-										numberOfLines={1}
+										numberOfLines={isTitleExpanded ? undefined : 1}
+										ellipsizeMode='tail'
 									>
-										{currentTrack.artist.name}
+										{currentTrack.title}
 									</Text>
 								</TouchableRipple>
-							)}
+								{currentTrack.artist?.name && (
+									<TouchableRipple onPress={onArtistPress}>
+										<Text
+											variant='bodyMedium'
+											style={[
+												{ color: colors.onSurfaceVariant },
+												isLargeTablet && styles.trackArtistLarge,
+												isTablet && !isLargeTablet && styles.trackArtistTablet,
+											]}
+											numberOfLines={1}
+										>
+											{currentTrack.artist.name}
+										</Text>
+									</TouchableRipple>
+								)}
+							</Animated.View>
 						</View>
 						{isBilibiliVideo && (
 							<View style={styles.thumbUpButtonContainer}>

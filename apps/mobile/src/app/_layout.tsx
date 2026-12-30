@@ -37,7 +37,11 @@ import {
 	shouldHideNowPlayingBar,
 } from '@/hooks/stores/nowPlayingBarStore'
 import { initPlaybackContextStore } from '@/hooks/stores/playbackContextStore'
-import { triggerPlayerForceDismiss } from '@/hooks/stores/playerDismissRegistry'
+import {
+	triggerPlayerBack,
+	triggerPlayerForceDismiss,
+	triggerPlayerOpen,
+} from '@/hooks/stores/playerDismissRegistry'
 import { serializeCookieObject } from '@/hooks/stores/useAppStore'
 import useAppStoreObj from '@/hooks/stores/useAppStore'
 import {
@@ -51,7 +55,6 @@ import {
 	registerModalHostNavigation,
 	useModalStore,
 } from '@/hooks/stores/useModalStore'
-import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { initPlayerQueueStore } from '@/hooks/stores/usePlayerQueueStore'
 import { usePlayerStore } from '@/hooks/stores/usePlayerStore'
@@ -211,6 +214,20 @@ function Toaster() {
 	)
 }
 
+function settleNowPlayingBar(routeName: string) {
+	if (routeName !== 'modal') {
+		nowPlayingBarStore$.hiddenScreenActive.set(
+			shouldHideNowPlayingBar(routeName),
+		)
+	}
+	// Modal 需要沿用其底层页面的位置与取色；其余非 Tab 页面不能
+	// 继承此前 Tab 页留下的高度或背景取色。
+	if (routeName !== '(tabs)' && routeName !== 'modal') {
+		nowPlayingBarStore$.retainedBottomTabBarHeight.set(0)
+		nowPlayingBarStore$.retainedTabThemePrimaryColor.set(null)
+	}
+}
+
 function RootLayout() {
 	const [isReady, setIsReady] = useState(false)
 	const [isForeground, setIsForeground] = useState(
@@ -218,6 +235,7 @@ function RootLayout() {
 	)
 	const segments = useSegments()
 	const segmentsRef = useRef(segments)
+	const playerFocusedRef = useRef(false)
 	useEffect(() => {
 		segmentsRef.current = segments
 	}, [segments])
@@ -385,7 +403,9 @@ function RootLayout() {
 					!useCommentImageViewerStore.getState().visible
 				if (!isBarVisible) return
 				void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-				router.navigate('/player')
+				if (!triggerPlayerOpen()) {
+					router.navigate('/player')
+				}
 				return
 			}
 
@@ -411,15 +431,13 @@ function RootLayout() {
 				return
 			}
 
-			const commentsStore = usePlayerCommentsStore.getState()
-			if (commentsStore.isOpen) {
-				commentsStore.close()
-				return
-			}
-
 			const queueStore = usePlayerQueueSheetStore.getState()
 			if (queueStore.isOpen) {
 				void queueStore.close()
+				return
+			}
+
+			if (segmentsRef.current[0] === 'player' && triggerPlayerBack()) {
 				return
 			}
 
@@ -491,6 +509,10 @@ function RootLayout() {
 						screenOptions={{ headerShown: false }}
 						screenListeners={({ route, navigation }) => ({
 							focus: () => {
+								// 透明播放器收起后底页只恢复焦点，不一定再次触发 transitionEnd。
+								if (playerFocusedRef.current) settleNowPlayingBar(route.name)
+								playerFocusedRef.current = route.name === 'player'
+
 								// 进入隐藏页面时立即隐藏播放条；离开时不在这里恢复，
 								// 而是等到 transitionEnd，行为与 player 页面一致。
 								if (
@@ -508,19 +530,7 @@ function RootLayout() {
 									!data.closing &&
 									state.routes[state.index]?.key === route.key
 								) {
-									// 返回动画结束后，才根据目标页面决定是否恢复播放条。
-									if (route.name !== 'modal') {
-										nowPlayingBarStore$.hiddenScreenActive.set(
-											shouldHideNowPlayingBar(route.name),
-										)
-									}
-
-									// Modal 需要沿用其底层页面的位置与取色；其余非 Tab 页面不能
-									// 继承此前 Tab 页留下的高度或背景取色。
-									if (route.name !== '(tabs)' && route.name !== 'modal') {
-										nowPlayingBarStore$.retainedBottomTabBarHeight.set(0)
-										nowPlayingBarStore$.retainedTabThemePrimaryColor.set(null)
-									}
+									settleNowPlayingBar(route.name)
 								}
 							},
 						})}
@@ -538,8 +548,10 @@ function RootLayout() {
 						<Stack.Screen
 							name='player'
 							options={{
-								presentation: 'transparentModal',
-								animation: 'slide_from_bottom',
+								animation: 'none',
+								presentation: 'containedTransparentModal',
+								gestureEnabled: false,
+								contentStyle: { backgroundColor: 'transparent' },
 								headerShown: false,
 							}}
 						/>
@@ -701,14 +713,14 @@ function RootLayout() {
 						/>
 					</Stack>
 				) : null}
+				<NativeTabBarChristmasOverlay />
+				<NowPlayingBar />
+				<ChristmasSnowOverlay />
 				<Toaster />
 				<PlayerQueueThemeScope>
 					<PlayerQueueModal />
 				</PlayerQueueThemeScope>
 				<CommentImageViewerModal />
-				<NativeTabBarChristmasOverlay />
-				<NowPlayingBar />
-				<ChristmasSnowOverlay />
 			</AppProviders>
 			<AnimatedBootSplash ready={isReady && migrationsSuccess} />
 		</View>

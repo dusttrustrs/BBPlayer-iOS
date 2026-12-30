@@ -4,6 +4,7 @@ import {
 	useIsPlaying,
 	type PlayerKeyboardShortcutAction,
 } from '@bbplayer/orpheus'
+import { router } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 
@@ -13,7 +14,6 @@ import { useGetVideoIsThumbUp } from '@/hooks/queries/bilibili/video'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
-import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStore'
 import { seekWithinTrack } from '@/lib/player/seek'
 import { analyticsService } from '@/lib/services/analyticsService'
@@ -54,8 +54,9 @@ export function usePlayerKeyboardShortcuts({
 		currentTrack?.source === 'bilibili'
 			? currentTrack.bilibiliMetadata.bvid
 			: undefined
-	const { data: isThumbUp, isPending: isThumbUpPending } =
-		useGetVideoIsThumbUp(bvid)
+	const { data: isThumbUp, isPending: isThumbUpPending } = useGetVideoIsThumbUp(
+		enabled ? bvid : undefined,
+	)
 	const { mutate: doThumbUpAction } = useThumbUpVideo()
 
 	const latestRef = useRef({
@@ -260,18 +261,15 @@ export function usePlayerKeyboardShortcuts({
 
 				case 'toggleComments': {
 					if (!allowAction('toggleComments', 220)) return
-					const commentsStore = usePlayerCommentsStore.getState()
-					if (commentsStore.isOpen) {
-						void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-						commentsStore.close()
-						return
-					}
 					if (track?.source !== 'bilibili') {
 						toast.show('当前歌曲不支持评论区')
 						return
 					}
 					void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-					commentsStore.open()
+					router.navigate({
+						pathname: '/comments/[bvid]',
+						params: { bvid: track.bilibiliMetadata.bvid },
+					})
 					return
 				}
 

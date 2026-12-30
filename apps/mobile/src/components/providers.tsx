@@ -23,6 +23,7 @@ import RNShake from 'react-native-shake'
 
 import GlobalErrorFallback from '@/components/ErrorBoundary'
 import { alert } from '@/components/modals/AlertModal'
+import { PlayerExpansionProvider } from '@/features/player/PlayerExpansion'
 import useAppStore from '@/hooks/stores/useAppStore'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 import { queryClient } from '@/lib/config/queryClient'
@@ -235,9 +236,11 @@ export default function AppProviders({ children }: { children: ReactNode }) {
 							<QueryClientProvider client={queryClient}>
 								<NavigationThemeProvider value={navigationTheme}>
 									<PaperProvider theme={paperTheme}>
-										{__DEV__ ? <DevTools /> : null}
-										<ShakeProfiler />
-										{children}
+										<PlayerExpansionProvider>
+											{__DEV__ ? <DevTools /> : null}
+											<ShakeProfiler />
+											{children}
+										</PlayerExpansionProvider>
 									</PaperProvider>
 								</NavigationThemeProvider>
 							</QueryClientProvider>

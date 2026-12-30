@@ -38,7 +38,6 @@ interface PlayerTrackPreviewProps {
 	track: OrpheusTrack | null
 	width: number
 	insets: EdgeInsets
-	enableSwipeToOpenComments?: boolean
 	coverAnimatedStyle?: ComponentProps<typeof Animated.View>['style']
 }
 
@@ -46,7 +45,6 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 	track,
 	width,
 	insets,
-	enableSwipeToOpenComments = true,
 	coverAnimatedStyle,
 }: PlayerTrackPreviewProps) {
 	const theme = useTheme()
@@ -492,12 +490,6 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 				{isLargeTabletPortrait && (
 					<View style={styles.volumePlaceholderLargeTablet} />
 				)}
-
-				{enableSwipeToOpenComments && (
-					<View style={styles.bottomPillArea}>
-						<View style={styles.bottomPill} />
-					</View>
-				)}
 			</View>
 		</View>
 	)
@@ -665,16 +657,5 @@ const styles = StyleSheet.create({
 		marginTop: 24,
 		marginBottom: 4,
 		height: 30,
-	},
-	bottomPillArea: {
-		alignItems: 'center',
-		paddingTop: 8,
-		paddingBottom: 2,
-	},
-	bottomPill: {
-		width: 36,
-		height: 3,
-		borderRadius: 1.5,
-		backgroundColor: 'rgba(150, 150, 150, 0.35)',
 	},
 })
