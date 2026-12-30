@@ -1,18 +1,16 @@
-import { batch } from '@legendapp/state'
-import { useObserveEffect, useValue } from '@legendapp/state/react'
+import { useValue } from '@legendapp/state/react'
 import { useObserve } from 'expo-observe'
-import { router, useIsFocused, useSegments } from 'expo-router'
-import * as ScreenOrientation from 'expo-screen-orientation'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Platform } from 'react-native'
-import { useAnimatedReaction } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
-
 import {
-	settlePlayer,
-	usePlayerExpansion,
-} from '@/features/player/PlayerExpansion'
-import usePreventRemove from '@/hooks/router/usePreventRemove'
+	router,
+	useIsFocused,
+	useLocalSearchParams,
+	useNavigation,
+} from 'expo-router'
+import * as ScreenOrientation from 'expo-screen-orientation'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+
+import { ExpandedPlayer } from '@/features/player/ExpandedPlayer'
+import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import { useLyricsOffsetKeyboardStore } from '@/hooks/stores/useLyricsOffsetKeyboardStore'
 import { usePlayerChaptersSheetStore } from '@/hooks/stores/usePlayerChaptersSheetStore'
@@ -21,70 +19,49 @@ import { usePlayerQueueSheetStore } from '@/hooks/stores/usePlayerQueueSheetStor
 import { usePlayerVideoStore } from '@/hooks/stores/usePlayerVideoStore'
 import { enterPlayerOrientationScope } from '@/lib/player/orientation'
 
-// 透明路由只管理导航历史、旋转作用域和返回事件，播放器视图由根布局持有。
 export default function PlayerRoute() {
-	const {
-		progress,
-		closing,
-		transitionMode,
-		origin$,
-		active$,
-		sessionVersion$,
-		handleBackRef,
-	} = usePlayerExpansion()
-
+	const { transition } = useLocalSearchParams<{ transition?: string }>()
+	const openedViaMorph = transition === 'morph'
+	const navigation = useNavigation()
 	const isFocused = useIsFocused()
-	const [isPreventingBack, setIsPreventingBack] = useState(true)
-	// 透明弹窗仍以当前播放器为底图。进入评论区、UP 主主页等普通路由时才收回全局浮层。
-	const segments = useSegments()
 	const { markInteractive } = useObserve()
+	const bypassPreventRemoveRef = useRef(false)
 
-	const presented = useValue(
-		() =>
-			isFocused ||
-			((segments[0] === 'modal' || segments[0] === 'comments') &&
-				active$.get()),
-	)
-
-	const [entry] = useState(() => origin$.peek())
-	const suspended = useRef(false)
+	const {
+		active$,
+		playerMounted$,
+		morphPhase$,
+		dismissDragProgress,
+		popPlayerForMorphRef,
+	} = usePlayerExpansion()
+	const morphPhase = useValue(morphPhase$)
 
 	useEffect(() => {
-		if (!presented) return
+		if (!isFocused) return
 		markInteractive()
-	}, [presented, markInteractive])
+	}, [isFocused, markInteractive])
 
 	// 进入播放页允许自由旋转；退出或跳转其他页面时按设置恢复锁定。
 	useEffect(() => {
-		if (!presented) return
+		if (!isFocused) return
 		void ScreenOrientation.getOrientationLockAsync().catch(() => void 0)
 		return enterPlayerOrientationScope()
-	}, [presented])
+	}, [isFocused])
 
 	useLayoutEffect(() => {
-		if (!presented) return
 		active$.set(true)
-
-		// 通知直达、键盘跳转或从其他页面返回时没有手势驱动展开。
-		if (suspended.current) {
-			origin$.set(entry)
-			progress.set(1)
-		} else if (!entry) {
-			transitionMode.set(0)
-			progress.set(0)
-			settlePlayer(progress, closing, true, 0, 0)
-		}
+		dismissDragProgress.set(1)
+		const raf = requestAnimationFrame(() => {
+			playerMounted$.set(true)
+		})
 
 		return () => {
-			suspended.current = true
-			batch(() => {
-				active$.set(false)
-				origin$.set(null)
-			})
-			progress.set(0)
-			closing.set(false)
+			cancelAnimationFrame(raf)
+			active$.set(false)
+			playerMounted$.set(false)
+			dismissDragProgress.set(1)
 		}
-	}, [presented, entry, progress, closing, transitionMode, origin$, active$])
+	}, [active$, playerMounted$, dismissDragProgress])
 
 	useEffect(() => {
 		return () => {
@@ -96,47 +73,48 @@ export default function PlayerRoute() {
 				usePlayerCommentsStore.getState().setOpen(false)
 			}
 			usePlayerVideoStore.getState().reset()
-			sessionVersion$.set((v) => v + 1)
 		}
-	}, [sessionVersion$])
+	}, [])
 
-	useAnimatedReaction(
-		() => isFocused && closing.value && progress.value === 0,
-		(closed, previous) => {
-			if (closed && !previous) scheduleOnRN(setIsPreventingBack, false)
-		},
-	)
+	// 通过上滑 morph 进入后，待开场过渡结束恢复原生 slide_from_bottom 退场。
+	useEffect(() => {
+		if (!openedViaMorph || morphPhase !== 'idle') return
+		navigation.setOptions({ animation: 'slide_from_bottom' })
+	}, [openedViaMorph, morphPhase, navigation])
 
-	useObserveEffect(() => {
+	useEffect(() => {
+		const popForMorph = () => {
+			bypassPreventRemoveRef.current = true
+			navigation.setOptions({ animation: 'none' })
+			requestAnimationFrame(() => {
+				if (router.canGoBack()) {
+					router.back()
+				}
+			})
+		}
+		popPlayerForMorphRef.current = popForMorph
+		return () => {
+			if (popPlayerForMorphRef.current === popForMorph) {
+				popPlayerForMorphRef.current = null
+			}
+		}
+	}, [navigation, popPlayerForMorphRef])
+
+	useEffect(() => {
 		if (
 			playbackContextStore$.ready.get() &&
 			!playbackContextStore$.context.sessionId.get()
 		) {
 			void usePlayerChaptersSheetStore.getState().close()
 			void usePlayerQueueSheetStore.getState().close()
-			setIsPreventingBack(false)
 		}
-	})
+	}, [])
 
-	useObserveEffect(() => {
-		if (playbackContextStore$.context.mode.get() !== 'podcast')
-			void usePlayerChaptersSheetStore.getState().close()
-	})
-
-	useEffect(() => {
-		if (isFocused && !isPreventingBack) {
-			if (router.canGoBack()) router.back()
-			else router.replace('/')
-		}
-	}, [isPreventingBack, isFocused])
-
-	usePreventRemove(
-		isFocused && isPreventingBack && Platform.OS === 'android',
-		() => {
-			if (handleBackRef.current) handleBackRef.current()
-			else setIsPreventingBack(false)
-		},
+	return (
+		<ExpandedPlayer
+			isFocused={isFocused}
+			openedViaMorph={openedViaMorph}
+			bypassPreventRemoveRef={bypassPreventRemoveRef}
+		/>
 	)
-
-	return null
 }
