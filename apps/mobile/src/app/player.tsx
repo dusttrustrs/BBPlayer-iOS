@@ -52,12 +52,16 @@ export default function PlayerRoute() {
 	useLayoutEffect(() => {
 		active$.set(true)
 		isDismissDragging.set(false)
-		const raf = requestAnimationFrame(() => {
-			playerMounted$.set(true)
+		let raf2 = 0
+		const raf1 = requestAnimationFrame(() => {
+			raf2 = requestAnimationFrame(() => {
+				playerMounted$.set(true)
+			})
 		})
 
 		return () => {
-			cancelAnimationFrame(raf)
+			cancelAnimationFrame(raf1)
+			cancelAnimationFrame(raf2)
 			active$.set(false)
 			playerMounted$.set(false)
 			isDismissDragging.set(false)
