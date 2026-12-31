@@ -73,9 +73,11 @@ export const DEFAULT_BAR_ORIGIN: BarOrigin = {
 }
 
 export const MORPH_SPRING = {
-	stiffness: 320,
-	damping: 34,
-	overshootClamping: true,
+	mass: 1,
+	stiffness: 240,
+	damping: 32,
+	restDisplacementThreshold: 0.001,
+	restSpeedThreshold: 0.01,
 } as const
 
 export interface CoverTarget {

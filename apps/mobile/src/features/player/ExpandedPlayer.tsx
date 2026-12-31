@@ -238,7 +238,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		(state) => state.settings.playerBackgroundStyle === 'fluid',
 	)
 	const isPlaying = useIsPlaying()
-	const [palette, setPalette] = useState<ExtractedPalette | null>(null)
+	const [palette, setPalette] = useState<ExtractedPalette | null>(() =>
+		currentTrackCover ? (readCachedPalette(currentTrackCover) ?? null) : null,
+	)
 
 	const [isForeground, setIsForeground] = useState(
 		AppState.currentState === 'active',
@@ -574,7 +576,13 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 	}, [coverRef, currentTrackCover, isForeground])
 
-	const gradientMainColor = useSharedValue(colors.background)
+	const initialTopColor =
+		playerTopColor$.peek() ??
+		(colorScheme === 'light'
+			? (palette?.lightMuted?.hex ?? palette?.muted?.hex)
+			: (palette?.darkMuted?.hex ?? palette?.muted?.hex)) ??
+		colors.background
+	const gradientMainColor = useSharedValue(initialTopColor)
 	const gradientColors = useDerivedValue(() => [
 		gradientMainColor.value,
 		colors.background,
@@ -586,9 +594,12 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 				? (palette?.lightMuted?.hex ?? palette?.muted?.hex ?? colors.background)
 				: (palette?.darkMuted?.hex ?? palette?.muted?.hex ?? colors.background)
 		playerTopColor$.set(topColor)
+		if (topColor === gradientMainColor.get()) return
+		const duration =
+			isForeground && isFocused && morphPhase$.peek() === 'idle' ? 400 : 0
 		gradientMainColor.set(
 			withTiming(topColor, {
-				duration: isForeground && isFocused ? 400 : 0,
+				duration,
 				easing: Easing.out(Easing.quad),
 			}),
 		)
@@ -602,6 +613,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		isFocused,
 		gradientMainColor,
 		playerTopColor$,
+		morphPhase$,
 	])
 
 	const scrimColors = useMemo(() => {
@@ -1075,7 +1087,8 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 
 	const isVideoPaused =
 		!isFocused || !isForeground || isVideoFullscreen || transition !== null
-	const suspendVisuals = !isFocused || transition !== null
+	const isMorphBusy = morphPhase !== 'idle'
+	const suspendVisuals = !isFocused || transition !== null || isMorphBusy
 
 	const canSwipeDismissPlayer =
 		isFocused &&
@@ -1130,11 +1143,21 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		const rect = barRectSv.value
 		const barTop = Math.max(0, height - rect.bottom - rect.barHeight)
 		return {
-			opacity: clamp((p - 0.04) / 0.22, 0, 1),
+			opacity: 1,
 			transform: [
 				{ translateX: -rect.left * remaining },
 				{ translateY: -barTop * remaining },
 			],
+		}
+	})
+
+	const dismissChromeFadeStyle = useAnimatedStyle(() => {
+		if (!isDismissDragging.value) {
+			return { opacity: 1 }
+		}
+		const p = clamp(progress.value, 0, 1)
+		return {
+			opacity: clamp((p - 0.14) / 0.34, 0, 1),
 		}
 	})
 
@@ -1144,7 +1167,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 		const p = clamp(progress.value, 0, 1)
 		return {
-			opacity: 1 - clamp(p / 0.22, 0, 1),
+			opacity: 1 - clamp(p / 0.24, 0, 1),
 			backgroundColor: barRectSv.value.color,
 		}
 	})
@@ -1206,7 +1229,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 								palette={palette}
 								fallbackColor={colors.background}
 								colorScheme={colorScheme === 'light' ? 'light' : 'dark'}
-								paused={!isFocused || !isPlaying || transition !== null}
+								paused={
+									!isFocused || !isPlaying || transition !== null || isMorphBusy
+								}
 							/>
 						)}
 						<Canvas
@@ -1243,14 +1268,14 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 						<PlayerChristmasBokeh
 							width={width}
 							height={height}
-							active={isFocused && transition === null}
+							active={isFocused && transition === null && !isMorphBusy}
 							isDark={colorScheme !== 'light'}
 						/>
 						<PlayerBackgroundSnowLayer
-							active={isFocused && transition === null}
+							active={isFocused && transition === null && !isMorphBusy}
 						/>
 
-						<View style={styles.container}>
+						<Animated.View style={[styles.container, dismissChromeFadeStyle]}>
 							<PlayerContentContainer menuVisible={menuVisible}>
 								<View
 									ref={stageContainerRef}
@@ -1470,9 +1495,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 								menuVisible={menuVisible}
 								setMenuVisible={setMenuVisible}
 							/>
-						</View>
+						</Animated.View>
 						<PlayerForegroundSnowLayer
-							active={isFocused && transition === null}
+							active={isFocused && transition === null && !isMorphBusy}
 						/>
 						{isVideoMode && isVideoFullscreen && (
 							<PlayerFullscreenVideoModal
