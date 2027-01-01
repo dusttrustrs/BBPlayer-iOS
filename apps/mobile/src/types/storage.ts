@@ -48,6 +48,7 @@ export interface AppStorageSchema {
 	bilibili_multipage_meta_v1: string
 	player_video_preferred_quality: number
 	player_video_danmaku_enabled: boolean
+	sleep_timer_finish_track_pref: boolean
 }
 
 export type StorageKey = keyof AppStorageSchema

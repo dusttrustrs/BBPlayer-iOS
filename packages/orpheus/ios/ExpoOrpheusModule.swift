@@ -480,7 +480,7 @@ private final class SleepTimerAfterTrackCoordinator {
                 OrpheusPlayerManager.shared.pause()
             }
             if let resetItem {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: resetItem)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8.0, execute: resetItem)
             }
         } else {
             lock.unlock()
@@ -489,13 +489,21 @@ private final class SleepTimerAfterTrackCoordinator {
 
     func onTrackStarted() {
         var shouldPause = false
+        var newReset: DispatchWorkItem?
         var oldReset: DispatchWorkItem?
 
         lock.lock()
         if suppressNextTrackStart {
-            suppressNextTrackStart = false
             oldReset = suppressResetWorkItem
-            suppressResetWorkItem = nil
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                self.suppressNextTrackStart = false
+                self.suppressResetWorkItem = nil
+                self.lock.unlock()
+            }
+            suppressResetWorkItem = item
+            newReset = item
             shouldPause = true
         }
         lock.unlock()
@@ -505,6 +513,56 @@ private final class SleepTimerAfterTrackCoordinator {
             DispatchQueue.main.async {
                 OrpheusPlayerManager.shared.pause()
             }
+            if let newReset {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: newReset)
+            }
+        }
+    }
+
+    func onIsPlayingChanged(_ isPlaying: Bool) {
+        guard isPlaying else { return }
+        var shouldPause = false
+        var newReset: DispatchWorkItem?
+        var oldReset: DispatchWorkItem?
+
+        lock.lock()
+        if suppressNextTrackStart {
+            oldReset = suppressResetWorkItem
+            let item = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                self.suppressNextTrackStart = false
+                self.suppressResetWorkItem = nil
+                self.lock.unlock()
+            }
+            suppressResetWorkItem = item
+            newReset = item
+            shouldPause = true
+        }
+        lock.unlock()
+
+        oldReset?.cancel()
+        if shouldPause {
+            DispatchQueue.main.async {
+                OrpheusPlayerManager.shared.pause()
+            }
+            if let newReset {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: newReset)
+            }
+        }
+    }
+
+    func onPositionTick() {
+        var expiredGen: Int?
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+        lock.lock()
+        if finishTrack && !waitingForTrackEnd, let end = endTimeMs, end <= nowMs {
+            expiredGen = generation
+        }
+        lock.unlock()
+
+        if let expiredGen {
+            handleTimerFired(expectedGeneration: expiredGen)
         }
     }
 
@@ -599,6 +657,7 @@ public class ExpoOrpheusModule: Module {
         }
 
         manager.onPositionUpdate = { [weak self] position, duration, buffered in
+            SleepTimerAfterTrackCoordinator.shared.onPositionTick()
             self?.sendEvent("onPositionUpdate", [
                 "position": position,
                 "duration": duration,
@@ -630,6 +689,7 @@ public class ExpoOrpheusModule: Module {
         }
 
         manager.onIsPlayingChanged = { [weak self] isPlaying in
+            SleepTimerAfterTrackCoordinator.shared.onIsPlayingChanged(isPlaying)
             self?.sendEvent("onIsPlayingChanged", ["status": isPlaying])
         }
 
@@ -782,10 +842,12 @@ public class ExpoOrpheusModule: Module {
     }
 
     AsyncFunction("skipToNextGroup") { () -> Bool in
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         return OrpheusQueueManager.skipToNextGroupGlobal()
     }
 
     AsyncFunction("skipToPreviousGroup") { () -> Bool in
+        SleepTimerAfterTrackCoordinator.shared.onUserPlaybackAction()
         return OrpheusQueueManager.skipToPreviousGroupGlobal()
     }
 

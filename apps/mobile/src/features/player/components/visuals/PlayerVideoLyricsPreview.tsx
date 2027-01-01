@@ -18,6 +18,7 @@ import {
 import { usePlayerSubtitles } from '@/features/player/hooks/usePlayerSubtitles'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import { useSmartFetchLyrics } from '@/hooks/queries/lyrics'
+import * as Haptics from '@/utils/haptics'
 
 function findActiveIndexByTimeMs(
 	startTimesMs: number[],
@@ -47,11 +48,13 @@ function findActiveIndexByTimeMs(
 export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 	isPodcast,
 	onPress,
+	onClose,
 	expanded = false,
 	style,
 }: {
 	isPodcast: boolean
 	onPress: () => void
+	onClose?: () => void
 	expanded?: boolean
 	style?: StyleProp<ViewStyle>
 }) {
@@ -277,18 +280,53 @@ export const PlayerVideoLyricsPreview = memo(function PlayerVideoLyricsPreview({
 				>
 					{content.badge}
 				</Text>
-				<View style={styles.hintRow}>
-					<Text
-						variant='labelSmall'
-						style={{ color: colors.onSurfaceVariant }}
-					>
-						{isPodcast ? '全部' : '展开'}
-					</Text>
-					<Icon
-						source='chevron-right'
-						size={14}
-						color={colors.onSurfaceVariant}
-					/>
+				<View style={styles.headerActions}>
+					<View style={styles.hintRow}>
+						<Text
+							variant='labelSmall'
+							style={{ color: colors.onSurfaceVariant }}
+						>
+							{isPodcast ? '全部' : '展开'}
+						</Text>
+						<Icon
+							source='chevron-right'
+							size={14}
+							color={colors.onSurfaceVariant}
+						/>
+					</View>
+					{onClose && (
+						<>
+							<View
+								style={[
+									styles.actionDivider,
+									{ backgroundColor: colors.onSurfaceVariant },
+								]}
+							/>
+							<Pressable
+								testID='video-lyrics-preview-close'
+								accessibilityRole='button'
+								accessibilityLabel='关闭歌词卡片'
+								hitSlop={{ top: 10, bottom: 10, left: 8, right: 10 }}
+								onPress={(e) => {
+									e.stopPropagation()
+									void Haptics.performHaptics(
+										Haptics.AndroidHaptics.Context_Click,
+									)
+									onClose()
+								}}
+								style={({ pressed }) => [
+									styles.closeBtn,
+									{ opacity: pressed ? 0.5 : 0.78 },
+								]}
+							>
+								<Icon
+									source='close'
+									size={15}
+									color={colors.onSurfaceVariant}
+								/>
+							</Pressable>
+						</>
+					)}
 				</View>
 			</View>
 			<View
@@ -425,10 +463,25 @@ const styles = StyleSheet.create({
 		flex: 1,
 		opacity: 0.8,
 	},
+	headerActions: {
+		flexDirection: 'row',
+		alignItems: 'center',
+	},
 	hintRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		opacity: 0.75,
+	},
+	actionDivider: {
+		width: StyleSheet.hairlineWidth,
+		height: 11,
+		opacity: 0.3,
+		marginHorizontal: 6,
+	},
+	closeBtn: {
+		padding: 2,
+		justifyContent: 'center',
+		alignItems: 'center',
 	},
 	prevLine: {
 		opacity: 0.45,

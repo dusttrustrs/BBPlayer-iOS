@@ -174,6 +174,7 @@ interface LiquidGlassChristmasLightsProps {
 	width: number
 	height: number
 	isDark: boolean
+	paused?: boolean
 }
 
 /**
@@ -185,6 +186,7 @@ export const LiquidGlassChristmasLights = memo(
 		width,
 		height,
 		isDark,
+		paused = false,
 	}: LiquidGlassChristmasLightsProps) {
 		const { theme, idleMode, playingMode } = useFestivalLightsConfig()
 		const enabled = theme !== null
@@ -215,7 +217,7 @@ export const LiquidGlassChristmasLights = memo(
 			modeSv.set(activeMode === 'rhythm' ? 1 : 0)
 			cancelAnimation(phaseSv)
 
-			if (!enabled || !isForeground || activeMode === 'steady') {
+			if (!enabled || !isForeground || paused || activeMode === 'steady') {
 				return
 			}
 
@@ -233,7 +235,7 @@ export const LiquidGlassChristmasLights = memo(
 			return () => {
 				cancelAnimation(phaseSv)
 			}
-		}, [activeMode, enabled, isForeground, modeSv, phaseSv])
+		}, [activeMode, enabled, isForeground, modeSv, paused, phaseSv])
 
 		const evenGroupStyle = useAnimatedStyle(() => {
 			if (modeSv.value === 1) {
@@ -458,13 +460,12 @@ export const NativeTabBarChristmasOverlay = memo(
 		const shouldShow =
 			Platform.OS === 'ios' &&
 			activeFestivalTheme !== null &&
-			!enableFloatingTabBar &&
-			isOnTabs
+			!enableFloatingTabBar
 		const isLandscape = windowWidth > windowHeight
 		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}:${Math.round(tabBarHeight)}`
 
 		useEffect(() => {
-			if (!shouldShow) return
+			if (!shouldShow || !isOnTabs) return
 			const sub = AppState.addEventListener('change', (state) => {
 				if (state === 'active') {
 					lockedLayoutKeyRef.current = null
@@ -473,16 +474,16 @@ export const NativeTabBarChristmasOverlay = memo(
 				}
 			})
 			return () => sub.remove()
-		}, [shouldShow])
+		}, [shouldShow, isOnTabs])
 
 		useEffect(() => {
-			if (!shouldShow) return
+			if (!shouldShow || !isOnTabs) return
 			lockedLayoutKeyRef.current = null
 			lastReadingRef.current = null
-		}, [shouldShow, activeTabSegment])
+		}, [shouldShow, isOnTabs, activeTabSegment])
 
 		useEffect(() => {
-			if (!shouldShow || !Orpheus.getNativeTabBarPillFrame) {
+			if (!shouldShow || !isOnTabs || !Orpheus.getNativeTabBarPillFrame) {
 				return
 			}
 			if (lockedLayoutKeyRef.current === layoutKey && refreshNonce === 0) {
@@ -542,7 +543,7 @@ export const NativeTabBarChristmasOverlay = memo(
 				cancelled = true
 				for (const t of timers) clearTimeout(t)
 			}
-		}, [shouldShow, layoutKey, activeTabSegment, refreshNonce])
+		}, [shouldShow, isOnTabs, layoutKey, activeTabSegment, refreshNonce])
 
 		if (!shouldShow) {
 			return null
@@ -590,6 +591,7 @@ export const NativeTabBarChristmasOverlay = memo(
 					width={pillWidth}
 					height={pillHeight}
 					isDark={isDark}
+					paused={!isOnTabs}
 				/>
 			</Animated.View>
 		)
