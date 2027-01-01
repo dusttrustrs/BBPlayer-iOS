@@ -14,9 +14,16 @@ import {
 	type TabNavigationState,
 } from 'expo-router/react-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppState, Platform, useColorScheme } from 'react-native'
+import {
+	AppState,
+	Platform,
+	StyleSheet,
+	useColorScheme,
+	View,
+} from 'react-native'
 import { useTheme } from 'react-native-paper'
 
+import { NativeTabBarChristmasOverlay } from '@/components/christmas/ChristmasDecorations'
 import { FloatingTabBar } from '@/components/navigation/FloatingTabBar'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
@@ -206,88 +213,97 @@ export default function TabLayout() {
 	)
 
 	return (
-		<Tabs
-			screenOptions={{
-				sceneStyle: { backgroundColor: themes.background },
-			}}
-			screenListeners={({ navigation }) => ({
-				focus: () => {
-					tabNavRef.current = navigation as unknown as TabNavigatorLike
-				},
-			})}
-			disablePageAnimations
-			disableTintColor={!tabBarIconSilhouette && useAllSkinIcons}
-			iconSize={useAnySkinIcon ? 50 : undefined}
-			tabBarActiveTintColor={themes.primary}
-			activeIndicatorColor={
-				!tabBarIconSilhouette && useAllSkinIcons
-					? 'transparent'
-					: themes.secondaryContainer
-			}
-			tabBarStyle={{ backgroundColor: themes.elevation.level1 }}
-			tabLabelStyle={
-				customFontFamily ? { fontFamily: customFontFamily } : undefined
-			}
-			floatingTabBar={enableFloatingTabBar}
-			tabBar={enableFloatingTabBar ? renderFloatingTabBar : undefined}
-			initialRouteName='index'
-		>
-			<Tabs.Screen
-				name='index'
-				options={{
-					title: '搜索',
-					tabBarIconRenderingMode: useSearchSkinIcon
-						? skinIconRenderingMode
-						: 'automatic',
-					tabBarIcon: ({ focused }) => {
-						if (!useSearchSkinIcon) return searchIcon
-						// 旧皮肤仍使用 home 作为第一个标签的图标槽位。
-						const icon = focused
-							? skinIcons?.home.selected
-							: skinIcons?.home.default
-						return icon ? { uri: icon, scale: 1 } : searchIcon
-					},
-					tabBarLabel: '搜索',
-					lazy: true,
+		<View style={styles.container}>
+			<Tabs
+				screenOptions={{
+					sceneStyle: { backgroundColor: themes.background },
 				}}
-			/>
-			<Tabs.Screen
-				name='library/[tab]'
-				options={{
-					title: '音乐库',
-					tabBarIconRenderingMode: useLibrarySkinIcon
-						? skinIconRenderingMode
-						: 'automatic',
-					tabBarIcon: ({ focused }) => {
-						if (!useLibrarySkinIcon) return libraryIcon
-						const icon = focused
-							? skinIcons?.library.selected
-							: skinIcons?.library.default
-						return icon ? { uri: icon, scale: 1 } : libraryIcon
+				screenListeners={({ navigation }) => ({
+					focus: () => {
+						tabNavRef.current = navigation as unknown as TabNavigatorLike
 					},
-					tabBarLabel: '音乐库',
-					lazy: true,
-				}}
-			/>
-			<Tabs.Screen
-				name='my'
-				options={{
-					title: '我的',
-					tabBarIconRenderingMode: useMySkinIcon
-						? skinIconRenderingMode
-						: 'automatic',
-					tabBarIcon: ({ focused }) => {
-						if (!useMySkinIcon) return profileIcon
-						// 旧皮肤仍使用 settings 作为第三个标签的图标槽位。
-						const icon = focused
-							? skinIcons?.settings.selected
-							: skinIcons?.settings.default
-						return icon ? { uri: icon, scale: 1 } : profileIcon
-					},
-					tabBarLabel: '我的',
-					lazy: true,
-				}}
-			/>
-		</Tabs>
+				})}
+				disablePageAnimations
+				disableTintColor={!tabBarIconSilhouette && useAllSkinIcons}
+				iconSize={useAnySkinIcon ? 50 : undefined}
+				tabBarActiveTintColor={themes.primary}
+				activeIndicatorColor={
+					!tabBarIconSilhouette && useAllSkinIcons
+						? 'transparent'
+						: themes.secondaryContainer
+				}
+				tabBarStyle={{ backgroundColor: themes.elevation.level1 }}
+				tabLabelStyle={
+					customFontFamily ? { fontFamily: customFontFamily } : undefined
+				}
+				floatingTabBar={enableFloatingTabBar}
+				tabBar={enableFloatingTabBar ? renderFloatingTabBar : undefined}
+				initialRouteName='index'
+			>
+				<Tabs.Screen
+					name='index'
+					options={{
+						title: '搜索',
+						tabBarIconRenderingMode: useSearchSkinIcon
+							? skinIconRenderingMode
+							: 'automatic',
+						tabBarIcon: ({ focused }) => {
+							if (!useSearchSkinIcon) return searchIcon
+							// 旧皮肤仍使用 home 作为第一个标签的图标槽位。
+							const icon = focused
+								? skinIcons?.home.selected
+								: skinIcons?.home.default
+							return icon ? { uri: icon, scale: 1 } : searchIcon
+						},
+						tabBarLabel: '搜索',
+						lazy: true,
+					}}
+				/>
+				<Tabs.Screen
+					name='library/[tab]'
+					options={{
+						title: '音乐库',
+						tabBarIconRenderingMode: useLibrarySkinIcon
+							? skinIconRenderingMode
+							: 'automatic',
+						tabBarIcon: ({ focused }) => {
+							if (!useLibrarySkinIcon) return libraryIcon
+							const icon = focused
+								? skinIcons?.library.selected
+								: skinIcons?.library.default
+							return icon ? { uri: icon, scale: 1 } : libraryIcon
+						},
+						tabBarLabel: '音乐库',
+						lazy: true,
+					}}
+				/>
+				<Tabs.Screen
+					name='my'
+					options={{
+						title: '我的',
+						tabBarIconRenderingMode: useMySkinIcon
+							? skinIconRenderingMode
+							: 'automatic',
+						tabBarIcon: ({ focused }) => {
+							if (!useMySkinIcon) return profileIcon
+							// 旧皮肤仍使用 settings 作为第三个标签的图标槽位。
+							const icon = focused
+								? skinIcons?.settings.selected
+								: skinIcons?.settings.default
+							return icon ? { uri: icon, scale: 1 } : profileIcon
+						},
+						tabBarLabel: '我的',
+						lazy: true,
+					}}
+				/>
+			</Tabs>
+			<NativeTabBarChristmasOverlay />
+		</View>
 	)
 }
+
+const styles = StyleSheet.create({
+	container: {
+		flex: 1,
+	},
+})
