@@ -28,7 +28,7 @@ import {
 	SPRING_SMOOTH,
 } from '@/constants/motion'
 import { CommentItem } from '@/features/comments/components/CommentItem'
-import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
+import { usePlayerFestivalTheme } from '@/features/player/components/visuals/playerChristmasTheme'
 import { useComments } from '@/hooks/queries/bilibili/comments'
 import { usePlayerCommentsStore } from '@/hooks/stores/usePlayerCommentsStore'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
@@ -68,7 +68,7 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 	const colors = theme.colors
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
 	const { height } = useWindowDimensions()
 
 	const isOpen = usePlayerCommentsStore((state) => state.isOpen)
@@ -313,7 +313,9 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 						>
 							评论区 {totalCount !== undefined ? `(${totalCount})` : ''}
 						</Text>
-						{isPlayerChristmasTheme && <CommentsTitleHolidayBadge />}
+						{playerFestivalTheme && (
+							<CommentsTitleHolidayBadge theme={playerFestivalTheme} />
+						)}
 					</View>
 					<Pressable
 						style={styles.headerActionBtn}
@@ -328,7 +330,9 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 						/>
 					</Pressable>
 				</View>
-				{isPlayerChristmasTheme && <CommentsHeaderGarland />}
+				{playerFestivalTheme && (
+					<CommentsHeaderGarland theme={playerFestivalTheme} />
+				)}
 				<Divider />
 				<View style={styles.content}>
 					{!bvid ? (
@@ -437,7 +441,9 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 							>
 								评论区 {totalCount !== undefined ? `(${totalCount})` : ''}
 							</Text>
-							{isPlayerChristmasTheme && <CommentsTitleHolidayBadge />}
+							{playerFestivalTheme && (
+								<CommentsTitleHolidayBadge theme={playerFestivalTheme} />
+							)}
 						</Pressable>
 						<View style={styles.headerActions}>
 							<Pressable
@@ -469,7 +475,9 @@ export const PlayerCommentsCard = memo(function PlayerCommentsCard({
 						</View>
 					</View>
 				</View>
-				{isPlayerChristmasTheme && <CommentsHeaderGarland />}
+				{playerFestivalTheme && (
+					<CommentsHeaderGarland theme={playerFestivalTheme} />
+				)}
 				<Divider />
 				<View style={styles.content}>
 					{!bvid ? (

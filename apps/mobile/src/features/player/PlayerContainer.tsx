@@ -52,6 +52,7 @@ import {
 } from '@/components/christmas/christmasSnowBridge'
 import {
 	NowPlayingBarChristmasOrnaments,
+	NowPlayingBarNewYearOrnaments,
 	NowPlayingBarSnowCap,
 	NowPlayingBarSnowShedOverlay,
 	type SnowShedBurstTrigger,
@@ -83,6 +84,10 @@ import {
 	checkSequentialBoundaryAndToast,
 	skipTrackWithBoundaryCheck,
 } from '@/lib/player/skipTrack'
+import {
+	useActiveFestivalTheme,
+	useFestivalAmbientConfig,
+} from '@/lib/theme/festivalTheme'
 import { buildMaterial3PaperColors } from '@/lib/theme/material3Colors'
 import {
 	getTabSavedBackground,
@@ -334,16 +339,13 @@ const PlayerContent = memo(function PlayerContent() {
 	const enableTabBackgroundThemeColor = useAppStore(
 		(s) => s.settings.enableTabBackgroundThemeColor ?? false,
 	)
-	const enableChristmasTheme = useAppStore(
-		(s) => s.settings.enableChristmasTheme ?? true,
-	)
-	const enableChristmasSnow = useAppStore(
-		(s) => s.settings.enableChristmasSnow ?? true,
-	)
+	const activeFestivalTheme = useActiveFestivalTheme()
+	const { enabled: isAmbientEnabled } = useFestivalAmbientConfig()
 	const enableSplitPlayerLayout = useAppStore(
 		(s) => s.settings.enableSplitPlayerLayout ?? false,
 	)
-	const isChristmasSnowActive = enableChristmasTheme && enableChristmasSnow
+	const isChristmasSnowActive =
+		activeFestivalTheme === 'christmas' && isAmbientEnabled
 	const reduceMotion = useReducedMotion()
 
 	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
@@ -1426,8 +1428,11 @@ const PlayerContent = memo(function PlayerContent() {
 										{isChristmasSnowActive && (
 											<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
 										)}
-										{enableChristmasTheme && (
+										{activeFestivalTheme === 'christmas' && (
 											<NowPlayingBarChristmasOrnaments />
+										)}
+										{activeFestivalTheme === 'newyear' && (
+											<NowPlayingBarNewYearOrnaments />
 										)}
 									</View>
 

@@ -37,12 +37,28 @@ import Svg, {
 import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import {
+	useActiveFestivalTheme,
+	useFestivalLightsConfig,
+} from '@/lib/theme/festivalTheme'
 
 const LIGHT_STRIP_PAD = 7
 const LIGHT_STRIP_INSET = 0.7
 const LIGHT_BULB_COUNT = 24
 const DARK_BULB_COLORS = ['#FF4D5A', '#FFD54F', '#36D67E', '#5CC8FF'] as const
 const LIGHT_BULB_COLORS = ['#E83546', '#F5B400', '#1DB964', '#269CE8'] as const
+const NEWYEAR_DARK_BULB_COLORS = [
+	'#FF4554',
+	'#FFD15C',
+	'#FF8A5B',
+	'#FFF3D6',
+] as const
+const NEWYEAR_LIGHT_BULB_COLORS = [
+	'#D92B3A',
+	'#E6A800',
+	'#F06A3E',
+	'#FFF1CC',
+] as const
 
 interface StadiumBulb {
 	id: string
@@ -170,13 +186,9 @@ export const LiquidGlassChristmasLights = memo(
 		height,
 		isDark,
 	}: LiquidGlassChristmasLightsProps) {
-		const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
-		const idleMode = useAppStore(
-			(s) => s.settings.christmasLightsIdleMode ?? 'steady',
-		)
-		const playingMode = useAppStore((s) =>
-			s.settings.christmasLightsPlayingMode === 'rhythm' ? 'rhythm' : 'steady',
-		)
+		const { theme, idleMode, playingMode } = useFestivalLightsConfig()
+		const enabled = theme !== null
+		const isNewYear = theme === 'newyear'
 		const isPlaying = useIsPlaying()
 		const reduceMotion = useReducedMotion()
 		const [isForeground, setIsForeground] = useState(
@@ -269,9 +281,22 @@ export const LiquidGlassChristmasLights = memo(
 
 		const totalW = width + LIGHT_STRIP_PAD * 2
 		const totalH = height + LIGHT_STRIP_PAD * 2
-		const palette = isDark ? DARK_BULB_COLORS : LIGHT_BULB_COLORS
-		const cordColor = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(60,82,70,0.34)'
+		const palette = isNewYear
+			? isDark
+				? NEWYEAR_DARK_BULB_COLORS
+				: NEWYEAR_LIGHT_BULB_COLORS
+			: isDark
+				? DARK_BULB_COLORS
+				: LIGHT_BULB_COLORS
+		const cordColor = isNewYear
+			? isDark
+				? 'rgba(235, 190, 92, 0.55)'
+				: 'rgba(196, 134, 48, 0.52)'
+			: isDark
+				? 'rgba(255,255,255,0.28)'
+				: 'rgba(60,82,70,0.34)'
 		const signLeft = LIGHT_STRIP_PAD + Math.max(18, Math.round(height / 2) - 6)
+		const signText = isNewYear ? 'Happy New Year' : 'Merry Christmas'
 
 		return (
 			<View
@@ -338,7 +363,7 @@ export const LiquidGlassChristmasLights = memo(
 					/>
 				</Animated.View>
 
-				{/* 蓝圈处：花体英文 "Merry Christmas" 发光字样灯带 */}
+				{/* 左上角花体发光节日标语灯带 */}
 				<View
 					pointerEvents='none'
 					style={[styles.neonSignWrap, { left: signLeft }]}
@@ -354,7 +379,7 @@ export const LiquidGlassChristmasLights = memo(
 								neonGlowStyle,
 							]}
 						>
-							Merry Christmas
+							{signText}
 						</Animated.Text>
 						<Animated.Text
 							numberOfLines={1}
@@ -365,7 +390,7 @@ export const LiquidGlassChristmasLights = memo(
 								neonCoreStyle,
 							]}
 						>
-							Merry Christmas
+							{signText}
 						</Animated.Text>
 					</View>
 					<View style={[styles.neonEndNode, styles.neonEndNodeGold]} />
@@ -393,7 +418,7 @@ function framesNearlyEqual(
  */
 export const NativeTabBarChristmasOverlay = memo(
 	function NativeTabBarChristmasOverlay() {
-		const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
+		const activeFestivalTheme = useActiveFestivalTheme()
 		const enableFloatingTabBar = useAppStore(
 			(s) => s.settings.enableFloatingTabBar ?? false,
 		)
@@ -431,7 +456,10 @@ export const NativeTabBarChristmasOverlay = memo(
 		const isOnTabs = segments[0] === '(tabs)'
 		const activeTabSegment = (segments as string[])[1] ?? ''
 		const shouldShow =
-			Platform.OS === 'ios' && enabled && !enableFloatingTabBar && isOnTabs
+			Platform.OS === 'ios' &&
+			activeFestivalTheme !== null &&
+			!enableFloatingTabBar &&
+			isOnTabs
 		const isLandscape = windowWidth > windowHeight
 		const layoutKey = `${Math.round(windowWidth)}x${Math.round(windowHeight)}:${Math.round(insets.left)},${Math.round(insets.right)},${Math.round(insets.bottom)}:${Math.round(tabBarHeight)}`
 
@@ -580,8 +608,92 @@ export const SearchBarChristmasDecor = memo(function SearchBarChristmasDecor({
 	isDark,
 	compact = false,
 }: SearchBarChristmasDecorProps) {
-	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
-	if (!enabled) return null
+	const activeTheme = useActiveFestivalTheme()
+	if (!activeTheme) return null
+
+	if (activeTheme === 'newyear') {
+		const cloudStroke = isDark ? 'rgba(248, 212, 130, 0.72)' : '#D99B2A'
+		const cloudFill = isDark
+			? 'rgba(226, 61, 75, 0.22)'
+			: 'rgba(255, 232, 186, 0.65)'
+		return (
+			<View
+				pointerEvents='none'
+				style={[
+					styles.searchDecorWrap,
+					compact ? styles.searchDecorCompact : styles.searchDecorFull,
+				]}
+			>
+				<View style={styles.searchSnowLeft}>
+					<Svg
+						width={compact ? 42 : 68}
+						height={compact ? 11 : 14}
+						viewBox='0 0 68 14'
+					>
+						<Path
+							d='M2 10 C8 4, 18 4, 24 8 C29 3, 39 3, 45 7 C51 4, 59 5, 66 9'
+							fill={cloudFill}
+							stroke={cloudStroke}
+							strokeWidth={1.35}
+							strokeLinecap='round'
+						/>
+						<Circle
+							cx='16'
+							cy='6'
+							r='1.2'
+							fill='#F8D476'
+						/>
+						<Circle
+							cx='42'
+							cy='5.5'
+							r='1.1'
+							fill='#E54454'
+						/>
+					</Svg>
+				</View>
+				<View
+					style={[
+						styles.searchHollyRight,
+						compact ? { right: 8, top: -4 } : { right: 24, top: -5 },
+					]}
+				>
+					<Svg
+						width={compact ? 15 : 19}
+						height={compact ? 18 : 22}
+						viewBox='0 0 20 24'
+					>
+						<Path
+							d='M10 1 V4'
+							stroke='#E8B84B'
+							strokeWidth={1.4}
+							strokeLinecap='round'
+						/>
+						<Path
+							d='M6.5 4.2 H13.5 V6 H6.5 Z M7 15.5 H13 V17.2 H7 Z'
+							fill='#E8B84B'
+						/>
+						<Path
+							d='M10 5.5 C4 5.5, 3 10.8, 3 10.8 C3 10.8, 4 16, 10 16 C16 16, 17 10.8, 17 10.8 C17 10.8, 16 5.5, 10 5.5 Z'
+							fill='#DE3042'
+						/>
+						<Path
+							d='M10 6 C7 8.5, 7 13, 10 15.5 M10 6 C13 8.5, 13 13, 10 15.5'
+							stroke='#F6CF6E'
+							strokeWidth={0.9}
+							fill='none'
+							opacity={0.75}
+						/>
+						<Path
+							d='M10 17.5 V22.5 M8.5 18 L7.8 22 M11.5 18 L12.2 22'
+							stroke='#F0C250'
+							strokeWidth={1.1}
+							strokeLinecap='round'
+						/>
+					</Svg>
+				</View>
+			</View>
+		)
+	}
 
 	const stroke = isDark ? 'rgba(255,255,255,0.4)' : '#8EBBE4'
 	const endColor = isDark ? '#E7F3FF' : '#D5EAFF'
@@ -684,16 +796,166 @@ interface ChristmasTitleOrnamentProps {
 }
 
 /**
- * 首页顶部标题旁的小型圣诞元素图标（圣诞树 / 冬青 / 晶雪）
+ * 首页顶部标题旁的小型节日元素图标（圣诞：圣诞树/冬青/晶雪；元旦：宫灯/烟花/中国结）
  */
 export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 	kind,
 	size = 21,
 }: ChristmasTitleOrnamentProps) {
-	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
+	const activeTheme = useActiveFestivalTheme()
 	const colorScheme = useColorScheme()
 	const isDark = colorScheme === 'dark'
-	if (!enabled) return null
+	if (!activeTheme) return null
+
+	if (activeTheme === 'newyear') {
+		if (kind === 'tree') {
+			// 迷你红金宫灯
+			return (
+				<Svg
+					width={size}
+					height={size}
+					viewBox='0 0 24 24'
+				>
+					<Path
+						d='M12 1.5 V4.5'
+						stroke='#E8B84B'
+						strokeWidth={1.6}
+						strokeLinecap='round'
+					/>
+					<Rect
+						x='8.2'
+						y='4.5'
+						width='7.6'
+						height='2.2'
+						rx='1'
+						fill='#E8B84B'
+					/>
+					<Path
+						d='M12 6.5 C5.8 6.5, 4.5 11.8, 4.5 11.8 C4.5 11.8, 5.8 17.2, 12 17.2 C18.2 17.2, 19.5 11.8, 19.5 11.8 C19.5 11.8, 18.2 6.5, 12 6.5 Z'
+						fill='#DF2E40'
+					/>
+					<Path
+						d='M12 6.8 C9 9.2, 9 14.4, 12 16.9 M12 6.8 C15 9.2, 15 14.4, 12 16.9'
+						stroke='#F6CF6E'
+						strokeWidth={1.05}
+						fill='none'
+						opacity={0.85}
+					/>
+					<Rect
+						x='8.6'
+						y='17'
+						width='6.8'
+						height='2'
+						rx='0.9'
+						fill='#E8B84B'
+					/>
+					<Path
+						d='M12 19 V22.5 M10.2 19.4 L9.2 22.2 M13.8 19.4 L14.8 22.2'
+						stroke='#F0C250'
+						strokeWidth={1.25}
+						strokeLinecap='round'
+					/>
+				</Svg>
+			)
+		}
+
+		if (kind === 'holly') {
+			// 金红小烟花
+			const gold = isDark ? '#F8D476' : '#E0A228'
+			return (
+				<Svg
+					width={size}
+					height={size}
+					viewBox='0 0 24 24'
+				>
+					<Path
+						d='M12 2.5 L12 7 M12 17 L12 21.5 M2.5 12 L7 12 M17 12 L21.5 12'
+						stroke={gold}
+						strokeWidth={1.8}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M5.3 5.3 L8.6 8.6 M15.4 15.4 L18.7 18.7 M18.7 5.3 L15.4 8.6 M8.6 15.4 L5.3 18.7'
+						stroke='#E54454'
+						strokeWidth={1.6}
+						strokeLinecap='round'
+					/>
+					<Circle
+						cx='12'
+						cy='12'
+						r='2.4'
+						fill='#FFF1CC'
+					/>
+					<Circle
+						cx='12'
+						cy='2.5'
+						r='1.2'
+						fill='#FFE082'
+					/>
+					<Circle
+						cx='21.5'
+						cy='12'
+						r='1.2'
+						fill='#FFE082'
+					/>
+					<Circle
+						cx='5.3'
+						cy='5.3'
+						r='1.1'
+						fill='#FF6A78'
+					/>
+					<Circle
+						cx='18.7'
+						cy='18.7'
+						r='1.1'
+						fill='#FF6A78'
+					/>
+				</Svg>
+			)
+		}
+
+		// 中国结福饰
+		return (
+			<Svg
+				width={size}
+				height={size}
+				viewBox='0 0 24 24'
+			>
+				<Path
+					d='M12 1.8 V5.2'
+					stroke='#E8B84B'
+					strokeWidth={1.4}
+					strokeLinecap='round'
+				/>
+				<Circle
+					cx='12'
+					cy='4.2'
+					r='1.8'
+					fill='none'
+					stroke='#D92A3C'
+					strokeWidth={1.4}
+				/>
+				<Path
+					d='M12 6 L18 12 L12 18 L6 12 Z'
+					fill='#D92A3C'
+					stroke='#F2BC4D'
+					strokeWidth={0.9}
+				/>
+				<Path
+					d='M12 8.5 L15.5 12 L12 15.5 L8.5 12 Z'
+					fill='none'
+					stroke='#F8D476'
+					strokeWidth={1.05}
+				/>
+				<Path
+					d='M12 18 V22.5 M10.2 18.6 L9.3 22 M13.8 18.6 L14.7 22'
+					stroke='#E8B84B'
+					strokeWidth={1.3}
+					strokeLinecap='round'
+				/>
+			</Svg>
+		)
+	}
 
 	if (kind === 'tree') {
 		return (
@@ -827,19 +1089,61 @@ interface SantaHatBadgeProps {
 }
 
 /**
- * 头像左上角的迷你圣诞帽挂件（支持红 / 绿配色与小 / 大尺寸）
+ * 头像左上角的迷你节日帽饰挂件（圣诞：红/绿圣诞帽；元旦：赤金/鎏金贺岁派对冠）
  */
 export const SantaHatBadge = memo(function SantaHatBadge({
 	variant = 'red',
 	size = 'small',
 }: SantaHatBadgeProps) {
-	const enabled = useAppStore((s) => s.settings.enableChristmasTheme ?? true)
-	if (!enabled) return null
+	const activeTheme = useActiveFestivalTheme()
+	if (!activeTheme) return null
+
+	const svgWidth = size === 'large' ? 42 : 28
+	const svgHeight = size === 'large' ? 36 : 24
+
+	if (activeTheme === 'newyear') {
+		const isGold = variant === 'green'
+		const hatBody = isGold ? '#E6B242' : '#DC2E40'
+		const stripeColor = isGold ? '#D92E40' : '#F8D476'
+		const brimColor = isGold ? '#B82534' : '#E8B84B'
+		const starColor = isGold ? '#FFF4D4' : '#FFE082'
+		return (
+			<View
+				pointerEvents='none'
+				style={
+					size === 'large' ? styles.santaHatWrapLarge : styles.santaHatWrap
+				}
+			>
+				<Svg
+					width={svgWidth}
+					height={svgHeight}
+					viewBox='0 0 32 28'
+				>
+					<Path
+						d='M6 21 L16 4 L25 21 Z'
+						fill={hatBody}
+					/>
+					<Path
+						d='M9.5 15.5 L21.5 15.5 M12.2 10.5 L19.2 10.5'
+						stroke={stripeColor}
+						strokeWidth={1.6}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M4 21.5 C4 19.8, 6.2 19, 9 19.2 L22 19.2 C24.8 19, 27 19.8, 27 21.5 C27 23.2, 24.8 24, 22 24 L9 24 C6.2 24, 4 23.2, 4 21.5 Z'
+						fill={brimColor}
+					/>
+					<Path
+						d='M16 1 L17.1 3.5 L19.7 3.9 L17.7 5.7 L18.2 8.2 L16 6.9 L13.8 8.2 L14.3 5.7 L12.3 3.9 L14.9 3.5 Z'
+						fill={starColor}
+					/>
+				</Svg>
+			</View>
+		)
+	}
 
 	const bodyFill = variant === 'green' ? '#248F52' : '#D9383A'
 	const highlightStroke = variant === 'green' ? '#55D98B' : '#F26D6D'
-	const svgWidth = size === 'large' ? 42 : 28
-	const svgHeight = size === 'large' ? 36 : 24
 
 	return (
 		<View

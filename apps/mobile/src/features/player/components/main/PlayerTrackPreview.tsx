@@ -20,10 +20,13 @@ import {
 	ChristmasNextIcon,
 	ChristmasPlayPauseIcon,
 	ChristmasPrevIcon,
+	NewYearNextIcon,
+	NewYearPlayPauseIcon,
+	NewYearPrevIcon,
 } from '@/features/player/components/controls/ChristmasPlaybackIcons'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import {
@@ -52,7 +55,8 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 	const isDark = useColorScheme() === 'dark'
 	const { height } = useWindowDimensions()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
+	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
 
 	if (!track) return null
 
@@ -106,7 +110,7 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 		? coverSizeRect * SQUIRCLE_RADIUS_RATIO
 		: coverSize / 2
 	const showSpectrum =
-		!podcast && (enableSpectrumVisualizer || isPlayerChristmasTheme)
+		!podcast && (enableSpectrumVisualizer || playerFestivalTheme !== null)
 	const portraitSlotHeight = isLargeTabletPortrait
 		? showSpectrum
 			? Math.max(coverSize + 104, coverSizeRect + 44)
@@ -317,10 +321,10 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 								style={[
 									styles.sliderTrack,
 									{
-										backgroundColor: isPlayerChristmasTheme
+										backgroundColor: festivalPalette
 											? isDark
-												? PLAYER_CHRISTMAS_GOLD.trackInactiveDark
-												: PLAYER_CHRISTMAS_GOLD.trackInactiveLight
+												? festivalPalette.trackInactiveDark
+												: festivalPalette.trackInactiveLight
 											: colors.surfaceVariant,
 									},
 								]}
@@ -329,9 +333,8 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 								style={[
 									styles.sliderThumb,
 									{
-										backgroundColor: isPlayerChristmasTheme
-											? PLAYER_CHRISTMAS_GOLD.champagneBright
-											: colors.primary,
+										backgroundColor:
+											festivalPalette?.accentColor ?? colors.primary,
 									},
 								]}
 							/>
@@ -381,7 +384,13 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
-								{isPlayerChristmasTheme ? (
+								{playerFestivalTheme === 'newyear' ? (
+									<NewYearPrevIcon
+										size={Math.round(
+											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,
+										)}
+									/>
+								) : playerFestivalTheme === 'christmas' ? (
 									<ChristmasPrevIcon
 										size={Math.round(
 											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,
@@ -402,7 +411,14 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 114, height: 114 },
 								]}
 							>
-								{isPlayerChristmasTheme ? (
+								{playerFestivalTheme === 'newyear' ? (
+									<NewYearPlayPauseIcon
+										size={Math.round(
+											(isLargeTablet ? 114 : isTablet ? 108 : 96) * 0.82,
+										)}
+										isPlaying={false}
+									/>
+								) : playerFestivalTheme === 'christmas' ? (
 									<ChristmasPlayPauseIcon
 										size={Math.round(
 											(isLargeTablet ? 114 : isTablet ? 108 : 96) * 0.82,
@@ -436,7 +452,13 @@ export const PlayerTrackPreview = memo(function PlayerTrackPreview({
 									isLargeTablet && { width: 58, height: 58 },
 								]}
 							>
-								{isPlayerChristmasTheme ? (
+								{playerFestivalTheme === 'newyear' ? (
+									<NewYearNextIcon
+										size={Math.round(
+											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,
+										)}
+									/>
+								) : playerFestivalTheme === 'christmas' ? (
 									<ChristmasNextIcon
 										size={Math.round(
 											(isLargeTablet ? 58 : isTablet ? 54 : 46) * 0.76,

@@ -35,7 +35,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { SearchBarChristmasDecor } from '@/components/christmas/ChristmasDecorations'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { MultiSelectToolbar } from '@/features/playlist/shared/MultiSelectToolbar'
-import useAppStore from '@/hooks/stores/useAppStore'
+import { useActiveFestivalTheme } from '@/lib/theme/festivalTheme'
 import * as Haptics from '@/utils/haptics'
 
 const COLLAPSED_PILL_WIDTH = 40
@@ -94,9 +94,7 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 	isSubmitting = false,
 }: SearchResultHeaderProps) {
 	const { colors, dark: isDark } = useTheme()
-	const enableChristmasTheme = useAppStore(
-		(s) => s.settings.enableChristmasTheme ?? true,
-	)
+	const activeFestivalTheme = useActiveFestivalTheme()
 	const insets = useSafeAreaInsets()
 	const inputRef = useRef<TextInput>(null)
 	const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -576,7 +574,7 @@ export const SearchResultHeader = memo(function SearchResultHeader({
 								</Pressable>
 							</Animated.View>
 						</Animated.View>
-						{enableChristmasTheme && isSearchOpen && (
+						{activeFestivalTheme !== null && isSearchOpen && (
 							<Animated.View
 								pointerEvents='none'
 								style={[

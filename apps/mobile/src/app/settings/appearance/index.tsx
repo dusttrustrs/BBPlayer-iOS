@@ -24,21 +24,28 @@ import {
 	cleanupUnusedCustomFontFiles,
 	pickAndInstallCustomFont,
 } from '@/lib/theme/customFont'
+import {
+	buildFestivalThemePatch,
+	FESTIVAL_THEMES,
+	getFestivalThemeMeta,
+	useFestivalTheme,
+} from '@/lib/theme/festivalTheme'
 import type {
-	ChristmasLightsIdleMode,
-	ChristmasLightsPlayingMode,
+	ActiveFestivalThemeId,
+	FestivalLightsMode,
+	FestivalThemeId,
 } from '@/types/core/appStore'
 import * as Haptics from '@/utils/haptics'
 import toast from '@/utils/toast'
 
-const SNOW_SPEED_PRESETS = [
+const AMBIENT_SPEED_PRESETS = [
 	{ key: 'low', label: '低', value: 0.7 },
 	{ key: 'medium', label: '中', value: 1.0 },
 	{ key: 'high', label: '高', value: 1.3 },
 ] as const
 
 const IDLE_LIGHT_OPTIONS: ReadonlyArray<{
-	key: ChristmasLightsIdleMode
+	key: FestivalLightsMode
 	label: string
 }> = [
 	{ key: 'steady', label: '保持常亮' },
@@ -46,15 +53,15 @@ const IDLE_LIGHT_OPTIONS: ReadonlyArray<{
 ]
 
 const PLAYING_LIGHT_OPTIONS: ReadonlyArray<{
-	key: ChristmasLightsPlayingMode
+	key: FestivalLightsMode
 	label: string
 }> = [
 	{ key: 'steady', label: '保持常亮' },
 	{ key: 'rhythm', label: '固定节奏闪灭' },
 ]
 
-function formatSnowSpeedLabel(speed: number): string {
-	const matched = SNOW_SPEED_PRESETS.find(
+function formatAmbientSpeedLabel(speed: number): string {
+	const matched = AMBIENT_SPEED_PRESETS.find(
 		(preset) => Math.abs(speed - preset.value) <= 0.015,
 	)
 	if (matched) {
@@ -86,82 +93,119 @@ export default function AppearanceSettingsPage() {
 	const enableFloatingTabBar = useAppStore(
 		(state) => state.settings.enableFloatingTabBar ?? false,
 	)
-	const enableChristmasTheme = useAppStore(
-		(state) => state.settings.enableChristmasTheme ?? true,
+	const festivalTheme = useFestivalTheme()
+	const isFestivalActive = festivalTheme !== 'none'
+	const activeFestivalMeta = getFestivalThemeMeta(festivalTheme)
+	const enablePlayerFestivalTheme = useAppStore(
+		(state) =>
+			state.settings.enablePlayerFestivalTheme ??
+			state.settings.enablePlayerChristmasTheme ??
+			true,
 	)
-	const enablePlayerChristmasTheme = useAppStore(
-		(state) => state.settings.enablePlayerChristmasTheme ?? true,
+	const enableFestivalAmbientEffect = useAppStore(
+		(state) =>
+			state.settings.enableFestivalAmbientEffect ??
+			state.settings.enableChristmasSnow ??
+			true,
 	)
-	const enableChristmasSnow = useAppStore(
-		(state) => state.settings.enableChristmasSnow ?? true,
+	const festivalAmbientSpeed = useAppStore(
+		(state) =>
+			state.settings.festivalAmbientSpeed ??
+			state.settings.christmasSnowSpeed ??
+			1,
 	)
-	const christmasSnowSpeed = useAppStore(
-		(state) => state.settings.christmasSnowSpeed ?? 1,
+	const festivalLightsIdleMode = useAppStore((state) => {
+		const raw =
+			state.settings.festivalLightsIdleMode ??
+			state.settings.christmasLightsIdleMode
+		return raw === 'rhythm' ? 'rhythm' : 'steady'
+	})
+	const festivalLightsPlayingMode = useAppStore((state) => {
+		const raw =
+			state.settings.festivalLightsPlayingMode ??
+			state.settings.christmasLightsPlayingMode
+		return raw === 'rhythm' ? 'rhythm' : 'steady'
+	})
+	const lastActiveFestivalRef = useRef<ActiveFestivalThemeId>(
+		festivalTheme !== 'none' ? festivalTheme : 'newyear',
 	)
-	const christmasLightsIdleMode = useAppStore(
-		(state) => state.settings.christmasLightsIdleMode ?? 'steady',
+	useEffect(() => {
+		if (festivalTheme !== 'none') {
+			lastActiveFestivalRef.current = festivalTheme
+		}
+	}, [festivalTheme])
+	const [festivalExpanded, setFestivalExpanded] = useState(false)
+	const [displayAmbientSpeed, setDisplayAmbientSpeed] =
+		useState(festivalAmbientSpeed)
+	const [sliderSeedSpeed, setSliderSeedSpeed] = useState(festivalAmbientSpeed)
+	const pendingAmbientSpeedRef = useRef<number | null>(null)
+	const ambientSpeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+		null,
 	)
-	const christmasLightsPlayingMode = useAppStore((state) =>
-		state.settings.christmasLightsPlayingMode === 'rhythm'
-			? 'rhythm'
-			: 'steady',
-	)
-	const [christmasExpanded, setChristmasExpanded] = useState(false)
-	const [displaySnowSpeed, setDisplaySnowSpeed] = useState(christmasSnowSpeed)
-	const [sliderSeedSpeed, setSliderSeedSpeed] = useState(christmasSnowSpeed)
-	const pendingSnowSpeedRef = useRef<number | null>(null)
-	const snowSpeedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-	const lastExternalSpeedRef = useRef(christmasSnowSpeed)
+	const lastExternalSpeedRef = useRef(festivalAmbientSpeed)
 
 	useEffect(() => {
-		if (Math.abs(christmasSnowSpeed - lastExternalSpeedRef.current) > 0.001) {
-			lastExternalSpeedRef.current = christmasSnowSpeed
-			if (pendingSnowSpeedRef.current === null) {
-				setDisplaySnowSpeed(christmasSnowSpeed)
-				setSliderSeedSpeed(christmasSnowSpeed)
+		if (Math.abs(festivalAmbientSpeed - lastExternalSpeedRef.current) > 0.001) {
+			lastExternalSpeedRef.current = festivalAmbientSpeed
+			if (pendingAmbientSpeedRef.current === null) {
+				setDisplayAmbientSpeed(festivalAmbientSpeed)
+				setSliderSeedSpeed(festivalAmbientSpeed)
 			}
 		}
-	}, [christmasSnowSpeed])
+	}, [festivalAmbientSpeed])
 
 	useEffect(() => {
 		return () => {
-			if (snowSpeedTimerRef.current !== null) {
-				clearTimeout(snowSpeedTimerRef.current)
-				snowSpeedTimerRef.current = null
+			if (ambientSpeedTimerRef.current !== null) {
+				clearTimeout(ambientSpeedTimerRef.current)
+				ambientSpeedTimerRef.current = null
 			}
 		}
 	}, [])
 
-	const commitSnowSpeed = (rounded: number) => {
+	const commitAmbientSpeed = (rounded: number) => {
 		lastExternalSpeedRef.current = rounded
-		setSettings({ christmasSnowSpeed: rounded })
+		setSettings({
+			festivalAmbientSpeed: rounded,
+			christmasSnowSpeed: rounded,
+		})
 	}
 
-	const handleSnowSpeedSlide = (value: number) => {
+	const handleAmbientSpeedSlide = (value: number) => {
 		const rounded = Math.round(Math.max(0.7, Math.min(1.3, value)) * 100) / 100
-		setDisplaySnowSpeed(rounded)
-		pendingSnowSpeedRef.current = rounded
-		if (snowSpeedTimerRef.current !== null) return
-		snowSpeedTimerRef.current = setTimeout(() => {
-			snowSpeedTimerRef.current = null
-			const next = pendingSnowSpeedRef.current
-			pendingSnowSpeedRef.current = null
+		setDisplayAmbientSpeed(rounded)
+		pendingAmbientSpeedRef.current = rounded
+		if (ambientSpeedTimerRef.current !== null) return
+		ambientSpeedTimerRef.current = setTimeout(() => {
+			ambientSpeedTimerRef.current = null
+			const next = pendingAmbientSpeedRef.current
+			pendingAmbientSpeedRef.current = null
 			if (next !== null) {
-				commitSnowSpeed(next)
+				commitAmbientSpeed(next)
 			}
 		}, 80)
 	}
 
-	const handleSnowSpeedPreset = (presetValue: number) => {
+	const handleAmbientSpeedPreset = (presetValue: number) => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-		if (snowSpeedTimerRef.current !== null) {
-			clearTimeout(snowSpeedTimerRef.current)
-			snowSpeedTimerRef.current = null
+		if (ambientSpeedTimerRef.current !== null) {
+			clearTimeout(ambientSpeedTimerRef.current)
+			ambientSpeedTimerRef.current = null
 		}
-		pendingSnowSpeedRef.current = null
-		setDisplaySnowSpeed(presetValue)
+		pendingAmbientSpeedRef.current = null
+		setDisplayAmbientSpeed(presetValue)
 		setSliderSeedSpeed(presetValue)
-		commitSnowSpeed(presetValue)
+		commitAmbientSpeed(presetValue)
+	}
+
+	const handleSelectFestivalTheme = (nextTheme: FestivalThemeId) => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
+		if (nextTheme !== 'none') {
+			lastActiveFestivalRef.current = nextTheme
+		} else {
+			setFestivalExpanded(false)
+		}
+		setSettings(buildFestivalThemePatch(nextTheme))
 	}
 	const adaptiveBackground = useAppStore(
 		(state) => state.settings.adaptiveBackground ?? false,
@@ -416,26 +460,26 @@ export default function AppearanceSettingsPage() {
 				</View>
 				<View style={styles.settingRow}>
 					<Pressable
-						disabled={!enableChristmasTheme}
+						disabled={!isFestivalActive}
 						onPress={() => {
 							void Haptics.performHaptics(Haptics.AndroidHaptics.Context_Click)
-							setChristmasExpanded((prev) => !prev)
+							setFestivalExpanded((prev) => !prev)
 						}}
 						accessibilityRole='button'
 						accessibilityState={{
-							disabled: !enableChristmasTheme,
-							expanded: enableChristmasTheme && christmasExpanded,
+							disabled: !isFestivalActive,
+							expanded: isFestivalActive && festivalExpanded,
 						}}
 						style={styles.settingTextContainer}
 					>
 						<View style={styles.titleWithExpand}>
-							<Text>圣诞节落雪与装饰</Text>
-							{enableChristmasTheme && (
+							<Text>节日主题装扮</Text>
+							{isFestivalActive && (
 								<View
 									style={[
 										styles.expandPill,
 										{
-											backgroundColor: christmasExpanded
+											backgroundColor: festivalExpanded
 												? colors.primaryContainer
 												: colors.surfaceVariant,
 										},
@@ -444,19 +488,19 @@ export default function AppearanceSettingsPage() {
 									<Text
 										variant='labelSmall'
 										style={{
-											color: christmasExpanded
+											color: festivalExpanded
 												? colors.onPrimaryContainer
 												: colors.onSurfaceVariant,
 											fontWeight: '600',
 										}}
 									>
-										{christmasExpanded ? '收起' : '展开设置'}
+										{festivalExpanded ? '收起' : '展开设置'}
 									</Text>
 									<Icon
-										source={christmasExpanded ? 'chevron-up' : 'chevron-down'}
+										source={festivalExpanded ? 'chevron-up' : 'chevron-down'}
 										size={14}
 										color={
-											christmasExpanded
+											festivalExpanded
 												? colors.onPrimaryContainer
 												: colors.onSurfaceVariant
 										}
@@ -468,292 +512,396 @@ export default function AppearanceSettingsPage() {
 							variant='bodySmall'
 							style={{ color: colors.onSurfaceVariant }}
 						>
-							全局落雪与圣诞界面装饰
+							{isFestivalActive
+								? `当前：${activeFestivalMeta.name} · ${activeFestivalMeta.subtitle}`
+								: activeFestivalMeta.subtitle}
 						</Text>
 					</Pressable>
 					<UniversalSwitch
-						value={enableChristmasTheme}
+						value={isFestivalActive}
 						onValueChange={(value) => {
-							setSettings({ enableChristmasTheme: value })
-							if (!value) {
-								setChristmasExpanded(false)
+							if (value) {
+								handleSelectFestivalTheme(lastActiveFestivalRef.current)
+							} else {
+								handleSelectFestivalTheme('none')
 							}
 						}}
 						testID='christmas-theme-switch'
 					/>
 				</View>
-				{enableChristmasTheme && christmasExpanded && (
-					<Animated.View
-						entering={FadeIn.duration(180)}
-						exiting={FadeOut.duration(140)}
-						layout={LinearTransition.duration(200)}
-						style={[
-							styles.christmasPanel,
-							{
-								backgroundColor: colors.elevation.level1,
-								borderColor: colors.outlineVariant,
-							},
-						]}
-					>
-						<View style={styles.panelSwitchRow}>
-							<View style={styles.panelSwitchText}>
-								<Text
-									variant='labelLarge'
-									style={{ color: colors.onSurface }}
+				<ScrollView
+					horizontal
+					showsHorizontalScrollIndicator={false}
+					contentContainerStyle={styles.festivalStripContent}
+					style={styles.festivalStrip}
+				>
+					{FESTIVAL_THEMES.map((meta) => {
+						const selected = festivalTheme === meta.id
+						const isOff = meta.id === 'none'
+						return (
+							<Pressable
+								key={meta.id}
+								accessibilityRole='radio'
+								accessibilityState={{ selected }}
+								onPress={() => handleSelectFestivalTheme(meta.id)}
+								style={[
+									styles.festivalCard,
+									{
+										backgroundColor: selected
+											? colors.primaryContainer
+											: colors.elevation.level1,
+										borderColor: selected
+											? isOff
+												? colors.primary
+												: meta.accentColor
+											: colors.outlineVariant,
+									},
+								]}
+								testID={`festival-theme-option-${meta.id}`}
+							>
+								<View
+									style={[
+										styles.festivalIconBadge,
+										{
+											backgroundColor: `${meta.accentColor}20`,
+										},
+									]}
 								>
-									播放器圣诞节主题
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									圣诞主题音浪、进度条与界面装饰
-								</Text>
-							</View>
-							<UniversalSwitch
-								value={enablePlayerChristmasTheme}
-								onValueChange={(value) => {
-									void Haptics.performHaptics(
-										Haptics.AndroidHaptics.Context_Click,
-									)
-									setSettings({ enablePlayerChristmasTheme: value })
-								}}
-								testID='player-christmas-theme-switch'
-							/>
-						</View>
-
-						<View
+									<Icon
+										source={meta.icon}
+										size={18}
+										color={meta.accentColor}
+									/>
+									{!isOff && (
+										<View
+											style={[
+												styles.festivalAccentDot,
+												{
+													backgroundColor: meta.secondaryAccent,
+													borderColor: selected
+														? colors.primaryContainer
+														: colors.elevation.level1,
+												},
+											]}
+										/>
+									)}
+								</View>
+								<View style={styles.festivalCardText}>
+									<Text
+										variant='labelLarge'
+										numberOfLines={1}
+										style={{
+											color: selected
+												? colors.onPrimaryContainer
+												: colors.onSurface,
+											fontWeight: selected ? '700' : '500',
+										}}
+									>
+										{meta.name}
+									</Text>
+									<Text
+										variant='labelSmall'
+										numberOfLines={1}
+										style={{
+											color: selected
+												? colors.onPrimaryContainer
+												: colors.onSurfaceVariant,
+											opacity: selected ? 0.85 : 0.9,
+										}}
+									>
+										{meta.shortTag}
+									</Text>
+								</View>
+							</Pressable>
+						)
+					})}
+				</ScrollView>
+				{isFestivalActive &&
+					festivalExpanded &&
+					activeFestivalMeta.panelCopy && (
+						<Animated.View
+							entering={FadeIn.duration(180)}
+							exiting={FadeOut.duration(140)}
+							layout={LinearTransition.duration(200)}
 							style={[
-								styles.panelDivider,
-								{ backgroundColor: colors.outlineVariant },
-							]}
-						/>
-
-						<View style={styles.panelSwitchRow}>
-							<View style={styles.panelSwitchText}>
-								<Text
-									variant='labelLarge'
-									style={{ color: colors.onSurface }}
-								>
-									全局落雪特效
-								</Text>
-								<Text
-									variant='bodySmall'
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									全局显示落雪与底栏积雪
-								</Text>
-							</View>
-							<UniversalSwitch
-								value={enableChristmasSnow}
-								onValueChange={(value) => {
-									void Haptics.performHaptics(
-										Haptics.AndroidHaptics.Context_Click,
-									)
-									setSettings({ enableChristmasSnow: value })
-								}}
-								testID='christmas-snow-switch'
-							/>
-						</View>
-
-						<View
-							pointerEvents={enableChristmasSnow ? 'auto' : 'none'}
-							style={[
-								styles.panelSection,
-								!enableChristmasSnow && styles.panelSectionDisabled,
+								styles.christmasPanel,
+								{
+									backgroundColor: colors.elevation.level1,
+									borderColor: colors.outlineVariant,
+								},
 							]}
 						>
-							<View style={styles.panelHeaderRow}>
+							<View style={styles.panelSwitchRow}>
+								<View style={styles.panelSwitchText}>
+									<Text
+										variant='labelLarge'
+										style={{ color: colors.onSurface }}
+									>
+										{activeFestivalMeta.panelCopy.playerThemeTitle}
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										{activeFestivalMeta.panelCopy.playerThemeDesc}
+									</Text>
+								</View>
+								<UniversalSwitch
+									value={enablePlayerFestivalTheme}
+									onValueChange={(value) => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										setSettings({
+											enablePlayerFestivalTheme: value,
+											enablePlayerChristmasTheme: value,
+										})
+									}}
+									testID='player-christmas-theme-switch'
+								/>
+							</View>
+
+							<View
+								style={[
+									styles.panelDivider,
+									{ backgroundColor: colors.outlineVariant },
+								]}
+							/>
+
+							<View style={styles.panelSwitchRow}>
+								<View style={styles.panelSwitchText}>
+									<Text
+										variant='labelLarge'
+										style={{ color: colors.onSurface }}
+									>
+										{activeFestivalMeta.panelCopy.ambientToggleTitle}
+									</Text>
+									<Text
+										variant='bodySmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										{activeFestivalMeta.panelCopy.ambientToggleDesc}
+									</Text>
+								</View>
+								<UniversalSwitch
+									value={enableFestivalAmbientEffect}
+									onValueChange={(value) => {
+										void Haptics.performHaptics(
+											Haptics.AndroidHaptics.Context_Click,
+										)
+										setSettings({
+											enableFestivalAmbientEffect: value,
+											enableChristmasSnow: value,
+										})
+									}}
+									testID='christmas-snow-switch'
+								/>
+							</View>
+
+							<View
+								pointerEvents={enableFestivalAmbientEffect ? 'auto' : 'none'}
+								style={[
+									styles.panelSection,
+									!enableFestivalAmbientEffect && styles.panelSectionDisabled,
+								]}
+							>
+								<View style={styles.panelHeaderRow}>
+									<Text
+										variant='labelLarge'
+										style={{ color: colors.onSurface }}
+									>
+										{activeFestivalMeta.panelCopy.ambientSpeedTitle}
+									</Text>
+									<Text
+										variant='labelSmall'
+										style={{ color: colors.primary, fontWeight: '600' }}
+									>
+										{formatAmbientSpeedLabel(displayAmbientSpeed)}
+									</Text>
+								</View>
+								<View style={styles.chipRow}>
+									{AMBIENT_SPEED_PRESETS.map((preset) => {
+										const selected =
+											Math.abs(displayAmbientSpeed - preset.value) <= 0.015
+										return (
+											<Pressable
+												key={preset.key}
+												accessibilityRole='radio'
+												accessibilityState={{ selected }}
+												onPress={() => handleAmbientSpeedPreset(preset.value)}
+												style={[
+													styles.optionChip,
+													{
+														backgroundColor: selected
+															? colors.primaryContainer
+															: colors.surfaceVariant,
+														borderColor: selected
+															? colors.primary
+															: colors.outlineVariant,
+													},
+												]}
+											>
+												<Text
+													variant='labelMedium'
+													style={{
+														color: selected
+															? colors.onPrimaryContainer
+															: colors.onSurfaceVariant,
+														fontWeight: selected ? '600' : '400',
+													}}
+												>
+													{preset.label}
+												</Text>
+											</Pressable>
+										)
+									})}
+								</View>
+								<Slider
+									minimumValue={0.7}
+									maximumValue={1.3}
+									step={0}
+									value={sliderSeedSpeed}
+									minimumTrackTintColor={colors.primary}
+									onValueChange={handleAmbientSpeedSlide}
+									style={styles.christmasSlider}
+								/>
+								<View style={styles.sliderScaleRow}>
+									<Text
+										variant='labelSmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										慢 0.7x
+									</Text>
+									<Text
+										variant='labelSmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										中 1.0x
+									</Text>
+									<Text
+										variant='labelSmall'
+										style={{ color: colors.onSurfaceVariant }}
+									>
+										快 1.3x
+									</Text>
+								</View>
+							</View>
+
+							<View
+								style={[
+									styles.panelDivider,
+									{ backgroundColor: colors.outlineVariant },
+								]}
+							/>
+
+							<View style={styles.panelSection}>
 								<Text
 									variant='labelLarge'
 									style={{ color: colors.onSurface }}
 								>
-									落雪速度
+									未播放歌曲时灯带
 								</Text>
-								<Text
-									variant='labelSmall'
-									style={{ color: colors.primary, fontWeight: '600' }}
-								>
-									{formatSnowSpeedLabel(displaySnowSpeed)}
-								</Text>
-							</View>
-							<View style={styles.chipRow}>
-								{SNOW_SPEED_PRESETS.map((preset) => {
-									const selected =
-										Math.abs(displaySnowSpeed - preset.value) <= 0.015
-									return (
-										<Pressable
-											key={preset.key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() => handleSnowSpeedPreset(preset.value)}
-											style={[
-												styles.optionChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelMedium'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
+								<View style={styles.chipRow}>
+									{IDLE_LIGHT_OPTIONS.map((option) => {
+										const selected = festivalLightsIdleMode === option.key
+										return (
+											<Pressable
+												key={option.key}
+												accessibilityRole='radio'
+												accessibilityState={{ selected }}
+												onPress={() => {
+													void Haptics.performHaptics(
+														Haptics.AndroidHaptics.Context_Click,
+													)
+													setSettings({
+														festivalLightsIdleMode: option.key,
+														christmasLightsIdleMode: option.key,
+													})
 												}}
+												style={[
+													styles.optionChip,
+													{
+														backgroundColor: selected
+															? colors.primaryContainer
+															: colors.surfaceVariant,
+														borderColor: selected
+															? colors.primary
+															: colors.outlineVariant,
+													},
+												]}
 											>
-												{preset.label}
-											</Text>
-										</Pressable>
-									)
-								})}
+												<Text
+													variant='labelMedium'
+													style={{
+														color: selected
+															? colors.onPrimaryContainer
+															: colors.onSurfaceVariant,
+														fontWeight: selected ? '600' : '400',
+													}}
+												>
+													{option.label}
+												</Text>
+											</Pressable>
+										)
+									})}
+								</View>
 							</View>
-							<Slider
-								minimumValue={0.7}
-								maximumValue={1.3}
-								step={0}
-								value={sliderSeedSpeed}
-								minimumTrackTintColor={colors.primary}
-								onValueChange={handleSnowSpeedSlide}
-								style={styles.christmasSlider}
-							/>
-							<View style={styles.sliderScaleRow}>
-								<Text
-									variant='labelSmall'
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									慢 0.7x
-								</Text>
-								<Text
-									variant='labelSmall'
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									中 1.0x
-								</Text>
-								<Text
-									variant='labelSmall'
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									快 1.3x
-								</Text>
-							</View>
-						</View>
 
-						<View
-							style={[
-								styles.panelDivider,
-								{ backgroundColor: colors.outlineVariant },
-							]}
-						/>
-
-						<View style={styles.panelSection}>
-							<Text
-								variant='labelLarge'
-								style={{ color: colors.onSurface }}
-							>
-								未播放歌曲时灯带
-							</Text>
-							<View style={styles.chipRow}>
-								{IDLE_LIGHT_OPTIONS.map((option) => {
-									const selected = christmasLightsIdleMode === option.key
-									return (
-										<Pressable
-											key={option.key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() => {
-												void Haptics.performHaptics(
-													Haptics.AndroidHaptics.Context_Click,
-												)
-												setSettings({ christmasLightsIdleMode: option.key })
-											}}
-											style={[
-												styles.optionChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelMedium'
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
+							<View style={styles.panelSection}>
+								<Text
+									variant='labelLarge'
+									style={{ color: colors.onSurface }}
+								>
+									播放歌曲时灯带
+								</Text>
+								<View style={styles.chipRow}>
+									{PLAYING_LIGHT_OPTIONS.map((option) => {
+										const selected = festivalLightsPlayingMode === option.key
+										return (
+											<Pressable
+												key={option.key}
+												accessibilityRole='radio'
+												accessibilityState={{ selected }}
+												onPress={() => {
+													void Haptics.performHaptics(
+														Haptics.AndroidHaptics.Context_Click,
+													)
+													setSettings({
+														festivalLightsPlayingMode: option.key,
+														christmasLightsPlayingMode: option.key,
+													})
 												}}
+												style={[
+													styles.optionChip,
+													{
+														backgroundColor: selected
+															? colors.primaryContainer
+															: colors.surfaceVariant,
+														borderColor: selected
+															? colors.primary
+															: colors.outlineVariant,
+													},
+												]}
 											>
-												{option.label}
-											</Text>
-										</Pressable>
-									)
-								})}
+												<Text
+													variant='labelMedium'
+													numberOfLines={1}
+													style={{
+														color: selected
+															? colors.onPrimaryContainer
+															: colors.onSurfaceVariant,
+														fontWeight: selected ? '600' : '400',
+													}}
+												>
+													{option.label}
+												</Text>
+											</Pressable>
+										)
+									})}
+								</View>
 							</View>
-						</View>
-
-						<View style={styles.panelSection}>
-							<Text
-								variant='labelLarge'
-								style={{ color: colors.onSurface }}
-							>
-								播放歌曲时灯带
-							</Text>
-							<View style={styles.chipRow}>
-								{PLAYING_LIGHT_OPTIONS.map((option) => {
-									const selected = christmasLightsPlayingMode === option.key
-									return (
-										<Pressable
-											key={option.key}
-											accessibilityRole='radio'
-											accessibilityState={{ selected }}
-											onPress={() => {
-												void Haptics.performHaptics(
-													Haptics.AndroidHaptics.Context_Click,
-												)
-												setSettings({ christmasLightsPlayingMode: option.key })
-											}}
-											style={[
-												styles.optionChip,
-												{
-													backgroundColor: selected
-														? colors.primaryContainer
-														: colors.surfaceVariant,
-													borderColor: selected
-														? colors.primary
-														: colors.outlineVariant,
-												},
-											]}
-										>
-											<Text
-												variant='labelMedium'
-												numberOfLines={1}
-												style={{
-													color: selected
-														? colors.onPrimaryContainer
-														: colors.onSurfaceVariant,
-													fontWeight: selected ? '600' : '400',
-												}}
-											>
-												{option.label}
-											</Text>
-										</Pressable>
-									)
-								})}
-							</View>
-						</View>
-					</Animated.View>
-				)}
+						</Animated.View>
+					)}
 
 				<SettingsSectionTitle title='主题色' />
 				<ThemeColorSection />
@@ -969,6 +1117,44 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 8,
 		paddingVertical: 2,
 		borderRadius: 999,
+	},
+	festivalStrip: {
+		marginTop: 12,
+		marginHorizontal: -4,
+	},
+	festivalStripContent: {
+		paddingHorizontal: 4,
+		gap: 10,
+	},
+	festivalCard: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 10,
+		paddingHorizontal: 12,
+		paddingVertical: 10,
+		borderRadius: 14,
+		borderWidth: 1.25,
+		minWidth: 112,
+	},
+	festivalIconBadge: {
+		width: 34,
+		height: 34,
+		borderRadius: 17,
+		alignItems: 'center',
+		justifyContent: 'center',
+		position: 'relative',
+	},
+	festivalAccentDot: {
+		position: 'absolute',
+		right: -1,
+		bottom: -1,
+		width: 10,
+		height: 10,
+		borderRadius: 5,
+		borderWidth: 1.5,
+	},
+	festivalCardText: {
+		gap: 1,
 	},
 	christmasPanel: {
 		marginTop: 12,

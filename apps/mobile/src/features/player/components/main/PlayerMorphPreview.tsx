@@ -15,10 +15,13 @@ import {
 	ChristmasNextIcon,
 	ChristmasPlayPauseIcon,
 	ChristmasPrevIcon,
+	NewYearNextIcon,
+	NewYearPlayPauseIcon,
+	NewYearPrevIcon,
 } from '@/features/player/components/controls/ChristmasPlaybackIcons'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import {
 	type BarOrigin,
@@ -90,7 +93,8 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 		(state) => state.settings.listPlayOrderMode ?? 'sequential',
 	)
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
+	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const { position, duration } = usePlaybackClock()
@@ -278,9 +282,7 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 		}
 	})
 
-	const activeIconColor = isPlayerChristmasTheme
-		? PLAYER_CHRISTMAS_GOLD.champagneBright
-		: colors.primary
+	const activeIconColor = festivalPalette?.accentColor ?? colors.primary
 	const isSingleRepeat = repeatMode === RepeatMode.TRACK
 	const effectiveListOrder: ListPlayOrderMode = isSingleRepeat
 		? listPlayOrderMode
@@ -298,13 +300,11 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 					? 'repeat'
 					: 'playlist-play'
 	const playModeActive = shuffleMode || repeatMode !== RepeatMode.OFF
-	const sliderActiveColor = isPlayerChristmasTheme
-		? PLAYER_CHRISTMAS_GOLD.champagneBright
-		: colors.primary
-	const sliderInactiveColor = isPlayerChristmasTheme
+	const sliderActiveColor = festivalPalette?.accentColor ?? colors.primary
+	const sliderInactiveColor = festivalPalette
 		? isDark
-			? PLAYER_CHRISTMAS_GOLD.trackInactiveDark
-			: PLAYER_CHRISTMAS_GOLD.trackInactiveLight
+			? festivalPalette.trackInactiveDark
+			: festivalPalette.trackInactiveLight
 		: colors.surfaceVariant
 	const actionCircleBg = isDark
 		? 'rgba(255, 255, 255, 0.11)'
@@ -397,7 +397,9 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 						size={Math.round(skipButtonSize * 0.66)}
 						color={colors.onSurfaceVariant}
 					/>
-				) : isPlayerChristmasTheme ? (
+				) : playerFestivalTheme === 'newyear' ? (
+					<NewYearPrevIcon size={skipButtonSize * 0.76} />
+				) : playerFestivalTheme === 'christmas' ? (
 					<ChristmasPrevIcon size={skipButtonSize * 0.76} />
 				) : (
 					<Icon
@@ -417,7 +419,12 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 					},
 				]}
 			>
-				{isPlayerChristmasTheme ? (
+				{playerFestivalTheme === 'newyear' ? (
+					<NewYearPlayPauseIcon
+						size={playButtonSize * 0.82}
+						isPlaying={isPlaying}
+					/>
+				) : playerFestivalTheme === 'christmas' ? (
 					<ChristmasPlayPauseIcon
 						size={playButtonSize * 0.82}
 						isPlaying={isPlaying}
@@ -442,7 +449,9 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 						size={Math.round(skipButtonSize * 0.66)}
 						color={colors.onSurfaceVariant}
 					/>
-				) : isPlayerChristmasTheme ? (
+				) : playerFestivalTheme === 'newyear' ? (
+					<NewYearNextIcon size={skipButtonSize * 0.76} />
+				) : playerFestivalTheme === 'christmas' ? (
 					<ChristmasNextIcon size={skipButtonSize * 0.76} />
 				) : (
 					<Icon
@@ -554,9 +563,7 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 					size={sideIconSize}
 					color={
 						playModeActive
-							? isPlayerChristmasTheme
-								? PLAYER_CHRISTMAS_GOLD.champagneBright
-								: colors.primary
+							? (festivalPalette?.accentColor ?? colors.primary)
 							: secondaryControlColor
 					}
 				/>
@@ -764,7 +771,7 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 				: Math.floor(Math.min(windowWidth - 120, portraitAvailCoverHeight - 24))
 		const coverSize = isPodcast ? coverSizeRect : coverSizeCircle
 		const hasCoverHalo =
-			!isPodcast && (enableSpectrumVisualizer || isPlayerChristmasTheme)
+			!isPodcast && (enableSpectrumVisualizer || playerFestivalTheme !== null)
 		const portraitSlotHeight = isLargeTabletPortrait
 			? hasCoverHalo
 				? Math.max(coverSize + 104, coverSizeRect + 44)
@@ -930,7 +937,8 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 			insets.bottom,
 			isLargeTabletPortrait ? 24 : isTabletPortrait ? 18 : 12,
 		)
-		const showPhoneHalo = enableSpectrumVisualizer || isPlayerChristmasTheme
+		const showPhoneHalo =
+			enableSpectrumVisualizer || playerFestivalTheme !== null
 		const coverSize = isTabletPortrait
 			? showPhoneHalo
 				? isLargeTabletPortrait
@@ -1190,7 +1198,7 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 		windowHeight - headerTotalTop - padBottom - (isPhoneLandscape ? 8 : 0),
 	)
 	const showPhoneLandscapeHalo =
-		enableSpectrumVisualizer || isPlayerChristmasTheme
+		enableSpectrumVisualizer || playerFestivalTheme !== null
 	const phoneLandscapeBaseCoverSize = Math.floor(
 		Math.min(Math.max(availHeight * 0.34, 86), 116),
 	)

@@ -16,7 +16,7 @@ import {
 	type SharedValue,
 } from 'react-native-reanimated'
 
-import { usePlayerChristmasThemeEnabled } from './playerChristmasTheme'
+import { usePlayerFestivalTheme } from './playerChristmasTheme'
 
 interface BokehOrbSpec {
 	id: string
@@ -76,6 +76,52 @@ const BOKEH_ORBS: readonly BokehOrbSpec[] = [
 		ampLight: 0.008,
 		innerColor: 'rgba(246, 224, 178, 0.75)',
 		midColor: 'rgba(232, 196, 130, 0.22)',
+	},
+]
+
+// 元旦主题：克制的朱砂绯红与流金琥珀角落暖染（零光污染）
+const NEWYEAR_BOKEH_ORBS: readonly BokehOrbSpec[] = [
+	{
+		id: 'ny-top-left',
+		xRatio: 0.1,
+		yRatio: 0.12,
+		radiusRatio: 0.42,
+		periodSec: 9.2,
+		phase: 0.4,
+		baseDark: 0.03,
+		ampDark: 0.01,
+		baseLight: 0.02,
+		ampLight: 0.007,
+		innerColor: 'rgba(226, 61, 75, 0.68)',
+		midColor: 'rgba(242, 184, 84, 0.18)',
+	},
+	{
+		id: 'ny-top-right',
+		xRatio: 0.9,
+		yRatio: 0.14,
+		radiusRatio: 0.36,
+		periodSec: 10.2,
+		phase: 2.3,
+		baseDark: 0.026,
+		ampDark: 0.009,
+		baseLight: 0.016,
+		ampLight: 0.006,
+		innerColor: 'rgba(248, 217, 128, 0.72)',
+		midColor: 'rgba(218, 68, 80, 0.16)',
+	},
+	{
+		id: 'ny-bottom-right',
+		xRatio: 0.86,
+		yRatio: 0.9,
+		radiusRatio: 0.42,
+		periodSec: 11.0,
+		phase: 4.1,
+		baseDark: 0.028,
+		ampDark: 0.01,
+		baseLight: 0.018,
+		ampLight: 0.007,
+		innerColor: 'rgba(226, 61, 75, 0.62)',
+		midColor: 'rgba(248, 217, 128, 0.18)',
 	},
 ]
 
@@ -145,7 +191,8 @@ const PlayerChristmasBokeh = memo(function PlayerChristmasBokeh({
 	active,
 	isDark,
 }: PlayerChristmasBokehProps) {
-	const enabled = usePlayerChristmasThemeEnabled()
+	const festivalTheme = usePlayerFestivalTheme()
+	const enabled = festivalTheme !== null
 	const reduceMotion = useReducedMotion()
 	const [isForeground, setIsForeground] = useState(
 		AppState.currentState === 'active',
@@ -187,13 +234,22 @@ const PlayerChristmasBokeh = memo(function PlayerChristmasBokeh({
 	}
 
 	const shortSide = Math.min(width, height)
+	const orbs = festivalTheme === 'newyear' ? NEWYEAR_BOKEH_ORBS : BOKEH_ORBS
+	const topWashStart =
+		festivalTheme === 'newyear'
+			? isDark
+				? 'rgba(226, 72, 82, 0.035)'
+				: 'rgba(226, 72, 82, 0.022)'
+			: isDark
+				? 'rgba(246, 220, 168, 0.035)'
+				: 'rgba(246, 220, 168, 0.02)'
 
 	return (
 		<Canvas
 			style={StyleSheet.absoluteFill}
 			pointerEvents='none'
 		>
-			{BOKEH_ORBS.map((spec) => (
+			{orbs.map((spec) => (
 				<BokehOrb
 					key={spec.id}
 					spec={spec}
@@ -213,10 +269,7 @@ const PlayerChristmasBokeh = memo(function PlayerChristmasBokeh({
 				<LinearGradient
 					start={vec(0, 0)}
 					end={vec(0, height * 0.2)}
-					colors={[
-						isDark ? 'rgba(246, 220, 168, 0.035)' : 'rgba(246, 220, 168, 0.02)',
-						'rgba(246, 220, 168, 0)',
-					]}
+					colors={[topWashStart, 'rgba(246, 220, 168, 0)']}
 				/>
 			</Rect>
 		</Canvas>

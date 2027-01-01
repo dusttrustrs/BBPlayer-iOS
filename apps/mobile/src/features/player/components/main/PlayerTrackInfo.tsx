@@ -33,7 +33,7 @@ import Animated, {
 
 import IconButton from '@/components/common/IconButton'
 import ChristmasLikeBurst from '@/features/player/components/visuals/ChristmasLikeBurst'
-import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
+import { usePlayerFestivalTheme } from '@/features/player/components/visuals/playerChristmasTheme'
 import SkinThumbUpBurst from '@/features/player/components/visuals/SkinThumbUpBurst'
 import {
 	ChristmasCoverHalo,
@@ -162,7 +162,7 @@ export const TrackInfo = memo(function TrackInfo({
 		thumbUpBurstSignal + (externalThumbUpBurstSignal ?? 0)
 
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
 	const spectrumStyle = useAppStore((state) =>
 		state.settings.spectrumVisualizerStyle === 'wave' ? 'wave' : 'native',
 	)
@@ -413,7 +413,7 @@ export const TrackInfo = memo(function TrackInfo({
 		!hideSpectrum &&
 		(!podcast || forceCircle) &&
 		!enableSpectrumVisualizer &&
-		isPlayerChristmasTheme
+		playerFestivalTheme !== null
 	const hasCoverHalo = showSpectrum || showChristmasCoverHalo
 	const portraitSlotHeight = isLargeTabletPortrait
 		? hasCoverHalo
@@ -591,7 +591,7 @@ export const TrackInfo = memo(function TrackInfo({
 										secondaryColor={colors.tertiary}
 										verticalVisibleSpan={spectrumVisibleHeight}
 										maxBarHeight={spectrumMaxBarHeight}
-										christmasTheme={isPlayerChristmasTheme}
+										festivalTheme={playerFestivalTheme}
 									/>
 								) : (
 									<SpectrumVisualizer
@@ -600,17 +600,18 @@ export const TrackInfo = memo(function TrackInfo({
 										color={colors.primary}
 										verticalVisibleSpan={spectrumVisibleHeight}
 										maxBarHeight={spectrumMaxBarHeight}
-										christmasTheme={isPlayerChristmasTheme}
+										festivalTheme={playerFestivalTheme}
 									/>
 								)
-							) : (
+							) : playerFestivalTheme ? (
 								<ChristmasCoverHalo
 									isPlaying={isPlaying && !suspendVisuals}
 									size={coverSize}
 									verticalVisibleSpan={spectrumVisibleHeight}
 									maxBarHeight={spectrumMaxBarHeight}
+									festivalTheme={playerFestivalTheme}
 								/>
-							)}
+							) : null}
 						</Animated.View>
 					)}
 					<Animated.View
@@ -791,7 +792,8 @@ export const TrackInfo = memo(function TrackInfo({
 									playSignal={effectiveThumbUpBurstSignal}
 								/>
 								<ChristmasLikeBurst
-									enabled={isPlayerChristmasTheme}
+									enabled={playerFestivalTheme !== null}
+									theme={playerFestivalTheme}
 									playSignal={effectiveThumbUpBurstSignal}
 								/>
 								<IconButton

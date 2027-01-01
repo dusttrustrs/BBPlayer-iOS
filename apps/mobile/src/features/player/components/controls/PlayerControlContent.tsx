@@ -27,8 +27,8 @@ import Animated, {
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { SPRING_SNAPPY } from '@/constants/motion'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import useCurrentTrackId from '@/hooks/player/useCurrentTrackId'
 import useTrackDuration from '@/hooks/player/useTrackProgress'
@@ -44,6 +44,9 @@ import {
 	ChristmasNextIcon,
 	ChristmasPlayPauseIcon,
 	ChristmasPrevIcon,
+	NewYearNextIcon,
+	NewYearPlayPauseIcon,
+	NewYearPrevIcon,
 } from './ChristmasPlaybackIcons'
 
 const skipPrevSource =
@@ -88,10 +91,9 @@ export function MainPlaybackControls({
 	gap: gapOverride,
 }: MainPlaybackControlsProps) {
 	const { colors } = useTheme()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
-	const playControlTintColor = isPlayerChristmasTheme
-		? PLAYER_CHRISTMAS_GOLD.champagneBright
-		: colors.primary
+	const playerFestivalTheme = usePlayerFestivalTheme()
+	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
+	const playControlTintColor = festivalPalette?.accentColor ?? colors.primary
 	const isPlaying = useIsPlaying()
 	const state = usePlaybackState()
 
@@ -440,7 +442,9 @@ export function MainPlaybackControls({
 					onPress={() => handleSkipPress('prev')}
 					testID='player-prev'
 				>
-					{isPlayerChristmasTheme ? (
+					{playerFestivalTheme === 'newyear' ? (
+						<NewYearPrevIcon size={skipButtonSize * 0.76} />
+					) : playerFestivalTheme === 'christmas' ? (
 						<ChristmasPrevIcon size={skipButtonSize * 0.76} />
 					) : (
 						<LottieView
@@ -497,7 +501,12 @@ export function MainPlaybackControls({
 						size={playButtonSize * 0.6}
 						color={playControlTintColor}
 					/>
-				) : isPlayerChristmasTheme ? (
+				) : playerFestivalTheme === 'newyear' ? (
+					<NewYearPlayPauseIcon
+						size={playButtonSize * 0.82}
+						isPlaying={debouncedIsPlaying}
+					/>
+				) : playerFestivalTheme === 'christmas' ? (
 					<ChristmasPlayPauseIcon
 						size={playButtonSize * 0.82}
 						isPlaying={debouncedIsPlaying}
@@ -546,7 +555,9 @@ export function MainPlaybackControls({
 					onPress={() => handleSkipPress('next')}
 					testID='player-next'
 				>
-					{isPlayerChristmasTheme ? (
+					{playerFestivalTheme === 'newyear' ? (
+						<NewYearNextIcon size={skipButtonSize * 0.76} />
+					) : playerFestivalTheme === 'christmas' ? (
 						<ChristmasNextIcon size={skipButtonSize * 0.76} />
 					) : (
 						<LottieView

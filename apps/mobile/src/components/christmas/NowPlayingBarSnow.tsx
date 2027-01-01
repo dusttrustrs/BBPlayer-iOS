@@ -806,6 +806,228 @@ export const NowPlayingBarChristmasOrnaments = memo(
 	},
 )
 
+/**
+ * 元旦主题底部播放栏装饰：
+ * - 顶缘纤细金红祥瑞微光饰边
+ * - 左侧：红金宫灯 + 迷你爆竹串
+ * - 右侧：喜庆红金福袋 + 金元宝与烟花星芒
+ */
+export const NowPlayingBarNewYearOrnaments = memo(
+	function NowPlayingBarNewYearOrnaments() {
+		return (
+			<>
+				<View
+					pointerEvents='none'
+					style={styles.nyTopTrim}
+				/>
+				{/* 左侧：红金宫灯 + 小爆竹串 */}
+				<View
+					pointerEvents='none'
+					style={styles.leftOrnament}
+				>
+					<Svg
+						width={48}
+						height={48}
+						viewBox='0 0 54 54'
+					>
+						<Defs>
+							<LinearGradient
+								id='nyBarLanternGrad'
+								x1='0'
+								y1='0'
+								x2='1'
+								y2='1'
+							>
+								<Stop
+									offset='0%'
+									stopColor='#FF5E6B'
+								/>
+								<Stop
+									offset='55%'
+									stopColor='#D92638'
+								/>
+								<Stop
+									offset='100%'
+									stopColor='#9E1B28'
+								/>
+							</LinearGradient>
+						</Defs>
+						{/* 提线 */}
+						<Path
+							d='M19 4 V11'
+							stroke='#E8B84B'
+							strokeWidth='1.8'
+							strokeLinecap='round'
+						/>
+						{/* 灯笼金顶与金底 */}
+						<Rect
+							x='12.5'
+							y='11'
+							width='13'
+							height='3.6'
+							rx='1.6'
+							fill='#E8B84B'
+						/>
+						<Rect
+							x='13'
+							y='34.5'
+							width='12'
+							height='3.4'
+							rx='1.4'
+							fill='#E8B84B'
+						/>
+						{/* 红灯笼主体 */}
+						<Path
+							d='M19 14 C7.5 14, 5.5 24.5, 5.5 24.5 C5.5 24.5, 7.5 35, 19 35 C30.5 35, 32.5 24.5, 32.5 24.5 C32.5 24.5, 30.5 14, 19 14 Z'
+							fill='url(#nyBarLanternGrad)'
+						/>
+						{/* 金色弧形骨线 */}
+						<Path
+							d='M19 14.5 C13.5 18.5, 13.5 30.5, 19 34.5 M19 14.5 C24.5 18.5, 24.5 30.5, 19 34.5'
+							stroke='#F6CF6E'
+							strokeWidth='1.1'
+							fill='none'
+							opacity={0.78}
+						/>
+						{/* 高光 */}
+						<Path
+							d='M11.5 19.5 C10 22, 10 26.5, 11.5 29'
+							stroke='#FFD9A8'
+							strokeWidth='1.2'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.72}
+						/>
+						{/* 流苏 */}
+						<Path
+							d='M19 38 V48 M16.5 39 L15 47 M21.5 39 L23 47'
+							stroke='#F0C250'
+							strokeWidth='1.6'
+							strokeLinecap='round'
+						/>
+						<Circle
+							cx='19'
+							cy='39.5'
+							r='1.7'
+							fill='#D92638'
+						/>
+						{/* 右侧迷你爆竹串 */}
+						<Path
+							d='M39.5 18 V44'
+							stroke='#E8B84B'
+							strokeWidth='1.4'
+							strokeLinecap='round'
+						/>
+						<Rect
+							x='33.5'
+							y='22'
+							width='10'
+							height='4.5'
+							rx='1.5'
+							fill='#E03546'
+							transform='rotate(-12 38.5 24.25)'
+						/>
+						<Rect
+							x='35.5'
+							y='28.5'
+							width='10'
+							height='4.5'
+							rx='1.5'
+							fill='#C92435'
+							transform='rotate(14 40.5 30.75)'
+						/>
+						<Rect
+							x='33.5'
+							y='35'
+							width='10'
+							height='4.5'
+							rx='1.5'
+							fill='#E03546'
+							transform='rotate(-10 38.5 37.25)'
+						/>
+						<Circle
+							cx='39.5'
+							cy='17'
+							r='2.2'
+							fill='#FFD15C'
+						/>
+						<Path
+							d='M45 14 L46 16.5 L48.5 17.5 L46 18.5 L45 21 L44 18.5 L41.5 17.5 L44 16.5 Z'
+							fill='#FFE082'
+						/>
+					</Svg>
+				</View>
+
+				{/* 右侧：红金福袋 + 金元宝与烟花星芒 */}
+				<View
+					pointerEvents='none'
+					style={styles.rightOrnament}
+				>
+					<Svg
+						width={54}
+						height={42}
+						viewBox='0 0 54 42'
+					>
+						{/* 后方烟花星芒 */}
+						<Path
+							d='M13 7 L14.5 11 L18.5 12.5 L14.5 14 L13 18 L11.5 14 L7.5 12.5 L11.5 11 Z'
+							fill='#F8D476'
+						/>
+						<Circle
+							cx='21'
+							cy='9'
+							r='1.5'
+							fill='#FF5A68'
+						/>
+						{/* 红色福袋 */}
+						<Path
+							d='M31 12 C27 12, 23 15, 25 18 C19 22, 18 35, 31 35 C44 35, 43 22, 37 18 C39 15, 35 12, 31 12 Z'
+							fill='#D92A3C'
+						/>
+						<Path
+							d='M26.5 16.5 Q31 19 35.5 16.5'
+							stroke='#F6CF6E'
+							strokeWidth='2'
+							strokeLinecap='round'
+							fill='none'
+						/>
+						<Circle
+							cx='31'
+							cy='26'
+							r='5.5'
+							fill='none'
+							stroke='#F6CF6E'
+							strokeWidth='1.1'
+							opacity={0.9}
+						/>
+						<Path
+							d='M31 23 L32.2 25.2 L34.4 26 L32.2 26.8 L31 29 L29.8 26.8 L27.6 26 L29.8 25.2 Z'
+							fill='#FFE082'
+						/>
+						{/* 左侧金元宝 */}
+						<Path
+							d='M5 31 C5 27, 10 26.5, 13.5 29 C17 26.5, 22 27, 22 31 C22 35, 17 36, 13.5 36 C10 36, 5 35, 5 31 Z'
+							fill='#F0BC4A'
+						/>
+						<Path
+							d='M9 28.5 C10 25, 17 25, 18 28.5 Z'
+							fill='#FFD873'
+						/>
+						<Path
+							d='M8 31.5 Q13.5 33.8 19 31.5'
+							stroke='#FFF2C2'
+							strokeWidth='1.1'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.8}
+						/>
+					</Svg>
+				</View>
+			</>
+		)
+	},
+)
+
 export interface SnowShedBurstTrigger {
 	id: number
 	bins: number[]
@@ -1057,6 +1279,16 @@ const styles = StyleSheet.create({
 	spillCrumb: {
 		position: 'absolute',
 		top: 0,
+	},
+	nyTopTrim: {
+		position: 'absolute',
+		top: 0,
+		left: 24,
+		right: 24,
+		height: 1.5,
+		borderRadius: 1,
+		backgroundColor: 'rgba(240, 194, 80, 0.52)',
+		zIndex: 10,
 	},
 	leftOrnament: {
 		position: 'absolute',

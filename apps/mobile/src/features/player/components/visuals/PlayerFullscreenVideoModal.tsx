@@ -24,8 +24,8 @@ import { EASING_EMPHASIZED_DECEL } from '@/constants/motion'
 import { MainPlaybackControls } from '@/features/player/components/controls/PlayerControlContent'
 import { PlayerSlider } from '@/features/player/components/main/PlayerSlider'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
@@ -77,7 +77,7 @@ export const PlayerFullscreenVideoModal = memo(
 		}, [onCloseVideo, closeVideo])
 		const isPlaying = useIsPlaying()
 		const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
-		const isChristmasTheme = usePlayerChristmasThemeEnabled()
+		const playerFestivalTheme = usePlayerFestivalTheme()
 
 		const [hudVisible, setHudVisible] = useState(true)
 		const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
@@ -300,12 +300,14 @@ export const PlayerFullscreenVideoModal = memo(
 
 		if (!videoCtx) return null
 
-		const accentColor = isChristmasTheme
-			? PLAYER_CHRISTMAS_GOLD.champagneBright
-			: '#FFFFFF'
-		const activeBtnBg = isChristmasTheme
-			? 'rgba(232, 197, 123, 0.28)'
-			: 'rgba(255, 255, 255, 0.26)'
+		const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
+		const accentColor = festivalPalette?.accentColor ?? '#FFFFFF'
+		const activeBtnBg =
+			playerFestivalTheme === 'newyear'
+				? 'rgba(218, 68, 80, 0.32)'
+				: playerFestivalTheme === 'christmas'
+					? 'rgba(232, 197, 123, 0.28)'
+					: 'rgba(255, 255, 255, 0.26)'
 
 		return (
 			<Animated.View
@@ -443,9 +445,12 @@ export const PlayerFullscreenVideoModal = memo(
 							styles.sideLockBtn,
 							isRotationLocked && {
 								backgroundColor: activeBtnBg,
-								borderColor: isChristmasTheme
-									? 'rgba(255, 214, 140, 0.45)'
-									: 'rgba(255, 255, 255, 0.36)',
+								borderColor:
+									playerFestivalTheme === 'newyear'
+										? 'rgba(248, 212, 130, 0.48)'
+										: playerFestivalTheme === 'christmas'
+											? 'rgba(255, 214, 140, 0.45)'
+											: 'rgba(255, 255, 255, 0.36)',
 							},
 							{ opacity: pressed ? 0.68 : 1 },
 						]}

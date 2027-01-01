@@ -16,7 +16,7 @@ import {
 import { scheduleOnRN } from 'react-native-worklets'
 
 import ChristmasWavyProgressBar from '@/features/player/components/visuals/ChristmasWavyProgressBar'
-import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
+import { usePlayerFestivalTheme } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerChapters } from '@/features/player/hooks/usePlayerChapters'
 import {
 	chapterIndexAt,
@@ -323,7 +323,7 @@ export function PlayerSlider({
 	)
 	const sliderThumb = activeSkin?.sliderThumbs[activePlayIconIndex]
 	const hasSkinSliderThumb = Boolean(sliderThumb?.normal)
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
 
 	return (
 		<View style={styles.root}>
@@ -340,8 +340,9 @@ export function PlayerSlider({
 				/>
 			)}
 			<View testID='player-slider'>
-				{isPlayerChristmasTheme ? (
+				{playerFestivalTheme ? (
 					<ChristmasWavyProgressBar
+						theme={playerFestivalTheme}
 						style={podcast || fullWidth ? styles.podcastSlider : styles.slider}
 						enabled={canSeek}
 						chapterMarkers={markers}

@@ -28,7 +28,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { LyricsChristmasDecor } from '@/components/christmas/PlayerSurfaceChristmasDecor'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { getPlayerHeaderMoreButtonMetrics } from '@/features/player/components/main/PlayerHeader'
-import { usePlayerChristmasThemeEnabled } from '@/features/player/components/visuals/playerChristmasTheme'
+import { usePlayerFestivalTheme } from '@/features/player/components/visuals/playerChristmasTheme'
 import useLyricSync from '@/features/player/hooks/useLyricSync'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
 import useSmoothProgress from '@/hooks/player/useSmoothProgress'
@@ -155,7 +155,7 @@ const Lyrics = memo(function Lyrics({
 					: portraitBottomFadeHeight
 	const theme = useTheme()
 	const colors = theme.colors
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
 	const scrollViewRef = useRef<Animated.ScrollView>(null)
 	const itemLayoutsRef = useRef<{ [index: number]: number }>({})
 	const useNativeLyrics = useAppStore(
@@ -718,8 +718,9 @@ const Lyrics = memo(function Lyrics({
 				)}
 			</View>
 
-			{isPlayerChristmasTheme && (
+			{playerFestivalTheme && (
 				<LyricsChristmasDecor
+					theme={playerFestivalTheme}
 					splitMode={splitMode}
 					topInset={effectiveTopInset}
 					bottomInset={effectiveBottomInset}
