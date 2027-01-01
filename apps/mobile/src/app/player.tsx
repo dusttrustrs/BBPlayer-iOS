@@ -7,7 +7,7 @@ import {
 	useNavigation,
 } from 'expo-router'
 import * as ScreenOrientation from 'expo-screen-orientation'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 import { ExpandedPlayer } from '@/features/player/ExpandedPlayer'
 import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
@@ -26,7 +26,11 @@ export default function PlayerRoute() {
 	const isFocused = useIsFocused()
 	const { markInteractive } = useObserve()
 	const bypassPreventRemoveRef = useRef(false)
-	const [pendingMorphPop, setPendingMorphPop] = useState(false)
+	const animationNoneSetAtRef = useRef(0)
+	const popCallbackRef = useRef<(() => void) | null>(null)
+	const popDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const popRaf1Ref = useRef<number | null>(null)
+	const popRaf2Ref = useRef<number | null>(null)
 
 	const {
 		active$,
@@ -34,6 +38,8 @@ export default function PlayerRoute() {
 		morphPhase$,
 		isDismissDragging,
 		popPlayerForMorphRef,
+		preparePlayerMorphDismissRef,
+		restorePlayerSlideAnimationRef,
 	} = usePlayerExpansion()
 	const morphPhase = useValue(morphPhase$)
 
@@ -52,19 +58,30 @@ export default function PlayerRoute() {
 	useLayoutEffect(() => {
 		active$.set(true)
 		isDismissDragging.set(false)
-		let raf2 = 0
-		const raf1 = requestAnimationFrame(() => {
-			raf2 = requestAnimationFrame(() => {
-				playerMounted$.set(true)
-			})
+		const raf = requestAnimationFrame(() => {
+			playerMounted$.set(true)
 		})
 
 		return () => {
-			cancelAnimationFrame(raf1)
-			cancelAnimationFrame(raf2)
+			cancelAnimationFrame(raf)
+			if (popDelayTimerRef.current !== null) {
+				clearTimeout(popDelayTimerRef.current)
+				popDelayTimerRef.current = null
+			}
+			if (popRaf1Ref.current !== null) {
+				cancelAnimationFrame(popRaf1Ref.current)
+				popRaf1Ref.current = null
+			}
+			if (popRaf2Ref.current !== null) {
+				cancelAnimationFrame(popRaf2Ref.current)
+				popRaf2Ref.current = null
+			}
 			active$.set(false)
 			playerMounted$.set(false)
 			isDismissDragging.set(false)
+			const onPopped = popCallbackRef.current
+			popCallbackRef.current = null
+			onPopped?.()
 		}
 	}, [active$, playerMounted$, isDismissDragging])
 
@@ -83,39 +100,104 @@ export default function PlayerRoute() {
 
 	// 通过上滑 morph 进入后，待开场过渡结束恢复原生 slide_from_bottom 退场。
 	useEffect(() => {
-		if (!openedViaMorph || morphPhase !== 'idle' || pendingMorphPop) return
+		if (
+			!openedViaMorph ||
+			morphPhase !== 'idle' ||
+			animationNoneSetAtRef.current > 0
+		) {
+			return
+		}
 		navigation.setOptions({ animation: 'slide_from_bottom' })
-	}, [openedViaMorph, morphPhase, pendingMorphPop, navigation])
+	}, [openedViaMorph, morphPhase, navigation])
 
 	useEffect(() => {
-		const popForMorph = () => {
-			bypassPreventRemoveRef.current = true
-			navigation.setOptions({ animation: 'none' })
-			setPendingMorphPop(true)
+		const clearPopSchedule = () => {
+			if (popDelayTimerRef.current !== null) {
+				clearTimeout(popDelayTimerRef.current)
+				popDelayTimerRef.current = null
+			}
+			if (popRaf1Ref.current !== null) {
+				cancelAnimationFrame(popRaf1Ref.current)
+				popRaf1Ref.current = null
+			}
+			if (popRaf2Ref.current !== null) {
+				cancelAnimationFrame(popRaf2Ref.current)
+				popRaf2Ref.current = null
+			}
 		}
+		const preparePlayerMorphDismiss = () => {
+			bypassPreventRemoveRef.current = true
+			if (animationNoneSetAtRef.current === 0) {
+				navigation.setOptions({ animation: 'none' })
+				animationNoneSetAtRef.current = Date.now()
+			}
+		}
+		const restorePlayerSlideAnimation = () => {
+			clearPopSchedule()
+			popCallbackRef.current = null
+			bypassPreventRemoveRef.current = false
+			animationNoneSetAtRef.current = 0
+			navigation.setOptions({ animation: 'slide_from_bottom' })
+		}
+		const popForMorph = (onPopped?: () => void) => {
+			clearPopSchedule()
+			popCallbackRef.current = onPopped ?? null
+			bypassPreventRemoveRef.current = true
+			if (animationNoneSetAtRef.current === 0) {
+				navigation.setOptions({ animation: 'none' })
+				animationNoneSetAtRef.current = Date.now()
+			}
+			const elapsed = Date.now() - animationNoneSetAtRef.current
+			const performBack = () => {
+				if (router.canGoBack()) {
+					router.back()
+				} else {
+					const cb = popCallbackRef.current
+					popCallbackRef.current = null
+					cb?.()
+				}
+			}
+			if (elapsed >= 90) {
+				// 拖拽已持续 >=90ms，UIKit 的 stackAnimation='none' 已提交。
+				performBack()
+				return
+			}
+			// 极快轻甩（<90ms）：等待 Fabric -> UIKit 提交 animation='none' 后再退栈。
+			const delayMs = 90 - elapsed
+			popDelayTimerRef.current = setTimeout(() => {
+				popDelayTimerRef.current = null
+				popRaf1Ref.current = requestAnimationFrame(() => {
+					popRaf1Ref.current = null
+					popRaf2Ref.current = requestAnimationFrame(() => {
+						popRaf2Ref.current = null
+						performBack()
+					})
+				})
+			}, delayMs)
+		}
+		preparePlayerMorphDismissRef.current = preparePlayerMorphDismiss
+		restorePlayerSlideAnimationRef.current = restorePlayerSlideAnimation
 		popPlayerForMorphRef.current = popForMorph
 		return () => {
+			clearPopSchedule()
+			if (preparePlayerMorphDismissRef.current === preparePlayerMorphDismiss) {
+				preparePlayerMorphDismissRef.current = null
+			}
+			if (
+				restorePlayerSlideAnimationRef.current === restorePlayerSlideAnimation
+			) {
+				restorePlayerSlideAnimationRef.current = null
+			}
 			if (popPlayerForMorphRef.current === popForMorph) {
 				popPlayerForMorphRef.current = null
 			}
 		}
-	}, [navigation, popPlayerForMorphRef])
-
-	useEffect(() => {
-		if (!pendingMorphPop) return
-		let raf2 = 0
-		const raf1 = requestAnimationFrame(() => {
-			raf2 = requestAnimationFrame(() => {
-				if (router.canGoBack()) {
-					router.back()
-				}
-			})
-		})
-		return () => {
-			cancelAnimationFrame(raf1)
-			cancelAnimationFrame(raf2)
-		}
-	}, [pendingMorphPop])
+	}, [
+		navigation,
+		popPlayerForMorphRef,
+		preparePlayerMorphDismissRef,
+		restorePlayerSlideAnimationRef,
+	])
 
 	useEffect(() => {
 		if (

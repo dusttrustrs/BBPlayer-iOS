@@ -4,7 +4,7 @@ import {
 	type EventArg,
 	type NavigationAction,
 } from 'expo-router/react-navigation'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, type RefObject } from 'react'
 import { Platform } from 'react-native'
 
 const activeSwipeDisableIdsByRoute = new Map<string, Set<string>>()
@@ -16,6 +16,10 @@ export interface UsePreventRemoveOptions {
 	 * 默认 false：保留原生左滑返回，仅拦截按钮/命令式等可撤销的退出操作。
 	 */
 	disableIosSwipeBack?: boolean
+	/**
+	 * 当 ref.current 为 true 时，绕过 beforeRemove 拦截而不必触发 React 重渲染。
+	 */
+	bypassRef?: RefObject<boolean>
 }
 
 export default function usePreventRemove(
@@ -35,6 +39,7 @@ export default function usePreventRemove(
 	const navigation = useNavigation()
 	const route = useRoute()
 	const disableIosSwipeBack = options?.disableIosSwipeBack ?? false
+	const bypassRef = options?.bypassRef
 
 	const callbackRef = useRef(callback)
 	useEffect(() => {
@@ -92,7 +97,7 @@ export default function usePreventRemove(
 
 	useEffect(() => {
 		const unsubscribe = navigation.addListener('beforeRemove', (e) => {
-			if (!shouldPreventRef.current) return
+			if (!shouldPreventRef.current || bypassRef?.current) return
 			// iOS 原生侧滑返回已由 UIKit 完成退栈后会派发带当前 route.key 的 POP，此时不能再 preventDefault
 			if (
 				Platform.OS === 'ios' &&
@@ -106,5 +111,5 @@ export default function usePreventRemove(
 			callbackRef.current?.(e)
 		})
 		return unsubscribe
-	}, [navigation])
+	}, [navigation, bypassRef])
 }

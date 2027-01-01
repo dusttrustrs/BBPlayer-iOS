@@ -33,6 +33,7 @@ import Animated, {
 	cancelAnimation,
 	clamp,
 	Easing,
+	useAnimatedReaction,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
@@ -186,6 +187,10 @@ const PlayerContent = memo(function PlayerContent() {
 		coverRef$,
 		playerTopColor$,
 		startMorphDismissRef,
+		prepareMorphDismissRef,
+		cancelMorphDismissRef,
+		preparePlayerMorphDismissRef,
+		restorePlayerSlideAnimationRef,
 		popPlayerForMorphRef,
 		cover,
 		coverRotation,
@@ -201,6 +206,8 @@ const PlayerContent = memo(function PlayerContent() {
 	const playerMounted = useValue(playerMounted$)
 	const playerTopColor = useValue(playerTopColor$)
 	const isMorphing = morphPhase !== 'idle'
+	const [dismissPreviewMounted, setDismissPreviewMounted] = useState(false)
+	const showMorphPreview = isMorphing || dismissPreviewMounted
 	const segments = useSegments()
 
 	const rawCurrentTrackCover =
@@ -542,8 +549,11 @@ const PlayerContent = memo(function PlayerContent() {
 	const morphOpenSpringDoneRef = useRef(false)
 	const morphOpenFadingRef = useRef(false)
 	const morphDismissFinalizedRef = useRef(false)
+	const morphDismissSpringDoneRef = useRef(false)
+	const morphDismissPoppedRef = useRef(false)
 	const lastVisibleBarOriginRef = useRef<BarOrigin | null>(null)
 	const morphBusySv = useSharedValue(false)
+	const morphOpenNavTriggeredSv = useSharedValue(false)
 
 	useEffect(() => {
 		if (!shouldShow || isMorphing) return
@@ -638,6 +648,8 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphOpenSpringDoneRef.current = false
 		morphOpenFadingRef.current = false
+		morphOpenNavTriggeredSv.set(false)
+		setDismissPreviewMounted(false)
 		morphBusySv.set(false)
 		transitionMode.set(0)
 		progress.set(0)
@@ -645,6 +657,7 @@ const PlayerContent = memo(function PlayerContent() {
 		morphPhase$.set('idle')
 	}, [
 		clearMorphSafetyTimer,
+		morphOpenNavTriggeredSv,
 		morphBusySv,
 		transitionMode,
 		progress,
@@ -661,8 +674,8 @@ const PlayerContent = memo(function PlayerContent() {
 			withTiming(
 				0,
 				{
-					duration: 140,
-					easing: Easing.out(Easing.cubic),
+					duration: 75,
+					easing: Easing.out(Easing.quad),
 				},
 				(finished) => {
 					if (finished) {
@@ -682,6 +695,10 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphOpenSpringDoneRef.current = false
 		morphOpenFadingRef.current = false
+		morphDismissSpringDoneRef.current = false
+		morphDismissPoppedRef.current = false
+		morphOpenNavTriggeredSv.set(false)
+		setDismissPreviewMounted(false)
 		morphBusySv.set(false)
 		morphSurfaceOpacity.set(0)
 		isDismissDragging.set(false)
@@ -691,6 +708,7 @@ const PlayerContent = memo(function PlayerContent() {
 		morphPhase$.set('idle')
 	}, [
 		clearMorphSafetyTimer,
+		morphOpenNavTriggeredSv,
 		morphBusySv,
 		morphSurfaceOpacity,
 		isDismissDragging,
@@ -716,18 +734,39 @@ const PlayerContent = memo(function PlayerContent() {
 		}, 800)
 	}, [router, clearMorphSafetyTimer, completeMorphOpenFade])
 
+	useAnimatedReaction(
+		() =>
+			morphBusySv.value &&
+			!morphOpenNavTriggeredSv.value &&
+			transitionMode.value === 1 &&
+			!isDismissDragging.value &&
+			progress.value >= 0.9,
+		(shouldNavigate, prev) => {
+			if (shouldNavigate && !prev) {
+				morphOpenNavTriggeredSv.set(true)
+				scheduleOnRN(commitMorphOpen)
+			}
+		},
+	)
+
 	const markMorphOpenSpringDone = useCallback(() => {
 		clearMorphSafetyTimer()
 		morphOpenSpringDoneRef.current = true
 		if (playerMounted$.peek()) {
 			completeMorphOpenFade()
-		} else {
+		} else if (!morphOpenNavTriggeredSv.get()) {
+			morphOpenNavTriggeredSv.set(true)
 			commitMorphOpen()
+		} else {
+			morphSafetyTimerRef.current = setTimeout(() => {
+				completeMorphOpenFade()
+			}, 800)
 		}
 	}, [
 		clearMorphSafetyTimer,
 		playerMounted$,
 		completeMorphOpenFade,
+		morphOpenNavTriggeredSv,
 		commitMorphOpen,
 	])
 
@@ -748,13 +787,44 @@ const PlayerContent = memo(function PlayerContent() {
 		}
 	}, [morphPhase, playerMounted, completeMorphOpenFade])
 
+	const prepareMorphDismiss = useCallback(() => {
+		setDismissPreviewMounted(true)
+		preparePlayerMorphDismissRef.current?.()
+	}, [preparePlayerMorphDismissRef])
+
+	const cancelMorphDismiss = useCallback(() => {
+		setDismissPreviewMounted(false)
+		restorePlayerSlideAnimationRef.current?.()
+	}, [restorePlayerSlideAnimationRef])
+
+	useEffect(() => {
+		prepareMorphDismissRef.current = prepareMorphDismiss
+		cancelMorphDismissRef.current = cancelMorphDismiss
+		return () => {
+			if (prepareMorphDismissRef.current === prepareMorphDismiss) {
+				prepareMorphDismissRef.current = null
+			}
+			if (cancelMorphDismissRef.current === cancelMorphDismiss) {
+				cancelMorphDismissRef.current = null
+			}
+		}
+	}, [
+		prepareMorphDismissRef,
+		cancelMorphDismissRef,
+		prepareMorphDismiss,
+		cancelMorphDismiss,
+	])
+
 	const finalizeMorphDismiss = useCallback(() => {
 		if (morphDismissFinalizedRef.current) return
 		morphDismissFinalizedRef.current = true
 		clearMorphSafetyTimer()
+		morphDismissSpringDoneRef.current = false
+		morphDismissPoppedRef.current = false
 		nowPlayingBarStore$.hiddenScreenActive.set(false)
 		visibilitySv.set(1)
 		morphSurfaceOpacity.set(0)
+		setDismissPreviewMounted(false)
 		isDismissDragging.set(false)
 		morphBusySv.set(false)
 		transitionMode.set(0)
@@ -773,34 +843,59 @@ const PlayerContent = memo(function PlayerContent() {
 		morphPhase$,
 	])
 
+	const tryFinalizeMorphDismiss = useCallback(() => {
+		if (morphDismissSpringDoneRef.current && morphDismissPoppedRef.current) {
+			finalizeMorphDismiss()
+		}
+	}, [finalizeMorphDismiss])
+
+	const markMorphDismissSpringDone = useCallback(() => {
+		morphDismissSpringDoneRef.current = true
+		tryFinalizeMorphDismiss()
+	}, [tryFinalizeMorphDismiss])
+
+	const markMorphDismissPopped = useCallback(() => {
+		morphDismissPoppedRef.current = true
+		tryFinalizeMorphDismiss()
+	}, [tryFinalizeMorphDismiss])
+
 	const startMorphDismiss = useCallback(
 		(startProgress: number, velocity: number) => {
 			clearMorphSafetyTimer()
 			morphDismissFinalizedRef.current = false
+			morphDismissSpringDoneRef.current = false
+			morphDismissPoppedRef.current = false
 			morphBusySv.set(true)
+			setDismissPreviewMounted(true)
 			origin$.set(captureCurrentOrigin())
 			morphPhase$.set('closing')
 			transitionMode.set(1)
 			visibilitySv.set(0)
 			progress.set(clamp(startProgress, 0.05, 1))
+			morphSurfaceOpacity.set(1)
+
+			// 立即在 UI 线程启动收起弹簧，消除松手停顿。
 			progress.set(
 				withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
 					if (finished) {
-						scheduleOnRN(finalizeMorphDismiss)
+						scheduleOnRN(markMorphDismissSpringDone)
 					}
 				}),
 			)
+
+			// 待 morphSurfaceOpacity=1 绘制后的下一帧再弹出 /player。
 			morphDismissRaf1Ref.current = requestAnimationFrame(() => {
 				morphDismissRaf1Ref.current = null
-				morphSurfaceOpacity.set(1)
-				morphDismissRaf2Ref.current = requestAnimationFrame(() => {
-					morphDismissRaf2Ref.current = null
-					popPlayerForMorphRef.current?.()
-				})
+				const popFn = popPlayerForMorphRef.current
+				if (popFn) {
+					popFn(markMorphDismissPopped)
+				} else {
+					markMorphDismissPopped()
+				}
 			})
 			morphSafetyTimerRef.current = setTimeout(() => {
 				finalizeMorphDismiss()
-			}, 900)
+			}, 1000)
 		},
 		[
 			clearMorphSafetyTimer,
@@ -812,7 +907,9 @@ const PlayerContent = memo(function PlayerContent() {
 			visibilitySv,
 			progress,
 			morphSurfaceOpacity,
+			markMorphDismissSpringDone,
 			popPlayerForMorphRef,
+			markMorphDismissPopped,
 			finalizeMorphDismiss,
 		],
 	)
@@ -838,6 +935,7 @@ const PlayerContent = memo(function PlayerContent() {
 			if (morphBusySv.value) return
 			transitionMode.set(1)
 			isDismissDragging.set(false)
+			morphOpenNavTriggeredSv.set(false)
 			scrollX.set(0)
 			cancelAnimation(progress)
 			cancelAnimation(morphSurfaceOpacity)
@@ -1512,78 +1610,82 @@ const PlayerContent = memo(function PlayerContent() {
 						</ThemeProvider>
 					</Animated.View>
 				)}
+			</View>
 
-				{currentTrack && (
-					<>
-						<Animated.View
-							pointerEvents='none'
-							style={[
-								StyleSheet.absoluteFill,
-								styles.morphOverlayRoot,
-								morphSurfaceLayerStyle,
-							]}
-						>
+			{currentTrack && (
+				<>
+					<Animated.View
+						pointerEvents='none'
+						style={[
+							StyleSheet.absoluteFill,
+							styles.morphOverlayRoot,
+							morphSurfaceLayerStyle,
+						]}
+					>
+						<Animated.View style={[styles.morphSurface, morphSurfaceRectStyle]}>
 							<Animated.View
-								style={[styles.morphSurface, morphSurfaceRectStyle]}
+								style={[
+									{ width: windowWidth, height },
+									morphBodyCounterShiftStyle,
+								]}
 							>
-								<Animated.View
-									style={[
-										{ width: windowWidth, height },
-										morphBodyCounterShiftStyle,
-									]}
-								>
-									<LinearGradient
-										colors={[morphBgColor, parentTheme.colors.background]}
-										start={{ x: 0, y: 0 }}
-										end={{ x: 0, y: 1 }}
-										style={StyleSheet.absoluteFill}
-									/>
-									<LinearGradient
-										colors={
-											colorScheme === 'light'
-												? ['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0)']
-												: ['rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0)']
-										}
-										start={{ x: 0, y: 0 }}
-										end={{ x: 0, y: 1 }}
-										style={{
-											position: 'absolute',
-											top: 0,
-											left: 0,
-											right: 0,
-											height: height * 0.5,
-										}}
-									/>
-									{isMorphing && (
-										<PlayerMorphPreview
-											windowWidth={windowWidth}
-											windowHeight={height}
-											insets={insets}
-											track={currentTrack}
-											isPlaying={isPlaying}
-											fallbackCoverSv={fallbackCoverSv}
-											fallbackTitleSv={fallbackTitleSv}
-											progress={progress}
-											barRectSv={barRectSv}
-											title={title}
-											titleTravel={titleTravel}
-											titleHandoff={titleHandoff}
-											scrollX={scrollX}
-										/>
-									)}
-								</Animated.View>
-								<Animated.View
-									style={[StyleSheet.absoluteFill, morphBarTintStyle]}
+								<LinearGradient
+									colors={[morphBgColor, parentTheme.colors.background]}
+									start={{ x: 0, y: 0 }}
+									end={{ x: 0, y: 1 }}
+									style={StyleSheet.absoluteFill}
 								/>
+								<LinearGradient
+									colors={
+										colorScheme === 'light'
+											? ['rgba(255, 255, 255, 0.4)', 'rgba(255, 255, 255, 0)']
+											: ['rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0)']
+									}
+									start={{ x: 0, y: 0 }}
+									end={{ x: 0, y: 1 }}
+									style={{
+										position: 'absolute',
+										top: 0,
+										left: 0,
+										right: 0,
+										height: height * 0.5,
+									}}
+								/>
+								{showMorphPreview && (
+									<PlayerMorphPreview
+										windowWidth={windowWidth}
+										windowHeight={height}
+										insets={insets}
+										track={currentTrack}
+										isPlaying={isPlaying}
+										fallbackCoverSv={fallbackCoverSv}
+										fallbackTitleSv={fallbackTitleSv}
+										progress={progress}
+										barRectSv={barRectSv}
+										cover={cover}
+										title={title}
+										titleTravel={titleTravel}
+										titleHandoff={titleHandoff}
+										scrollX={scrollX}
+									/>
+								)}
+							</Animated.View>
+							<Animated.View
+								style={[StyleSheet.absoluteFill, morphBarTintStyle]}
+							/>
+							{showMorphPreview && (
 								<Animated.View
 									style={[
-										StyleSheet.absoluteFill,
+										styles.morphMiniChromeRoot,
+										{
+											width: barWidth,
+											height: barHeight,
+											paddingBottom: bottomPadding,
+										},
 										!floating && {
 											paddingLeft: insets.left + 20,
 											paddingRight: insets.right + 20,
 										},
-										{ paddingBottom: bottomPadding },
-										styles.morphMiniChromeRoot,
 										morphMiniBarChromeStyle,
 									]}
 								>
@@ -1643,67 +1745,67 @@ const PlayerContent = memo(function PlayerContent() {
 										</View>
 									</ThemeProvider>
 								</Animated.View>
-							</Animated.View>
+							)}
 						</Animated.View>
+					</Animated.View>
 
+					<Animated.View
+						pointerEvents='none'
+						style={[
+							StyleSheet.absoluteFill,
+							styles.morphElementsRoot,
+							morphElementsLayerStyle,
+						]}
+					>
 						<Animated.View
-							pointerEvents='none'
 							style={[
-								StyleSheet.absoluteFill,
-								styles.morphElementsRoot,
-								morphElementsLayerStyle,
+								{
+									position: 'absolute',
+									left: imageX - artworkSize / 2,
+									top: centerY - artworkSize / 2,
+									width: artworkSize,
+									height: artworkSize,
+									overflow: 'hidden',
+								},
+								morphCoverStyle,
 							]}
 						>
-							<Animated.View
-								style={[
-									{
-										position: 'absolute',
-										left: imageX - artworkSize / 2,
-										top: centerY - artworkSize / 2,
-										width: artworkSize,
-										height: artworkSize,
-										overflow: 'hidden',
-									},
-									morphCoverStyle,
-								]}
-							>
-								<Image
-									key={`morph::${coverRenderKey}`}
-									source={
-										coverRef ??
-										(currentTrackCover ? { uri: currentTrackCover } : undefined)
-									}
-									style={StyleSheet.absoluteFill}
-									recyclingKey={`morph::${coverRenderKey}`}
-									cachePolicy='memory-disk'
-									contentFit='cover'
-									priority='high'
-									transition={0}
-								/>
-							</Animated.View>
-							<Animated.View
-								style={[
-									styles.morphTitleAnchor,
-									{
-										left: titleX,
-										top: titleY,
-										maxWidth: Math.max(120, windowWidth - titleX - 24),
-									},
-									morphTitleStyle,
-								]}
-							>
-								<Text
-									variant='titleSmall'
-									numberOfLines={1}
-									style={{ color: colors.onSurface }}
-								>
-									{currentTrack.title ?? '未知曲目'}
-								</Text>
-							</Animated.View>
+							<Image
+								key={`morph::${coverRenderKey}`}
+								source={
+									coverRef ??
+									(currentTrackCover ? { uri: currentTrackCover } : undefined)
+								}
+								style={StyleSheet.absoluteFill}
+								recyclingKey={`morph::${coverRenderKey}`}
+								cachePolicy='memory-disk'
+								contentFit='cover'
+								priority='high'
+								transition={0}
+							/>
 						</Animated.View>
-					</>
-				)}
-			</View>
+						<Animated.View
+							style={[
+								styles.morphTitleAnchor,
+								{
+									left: titleX,
+									top: titleY,
+									maxWidth: Math.max(120, windowWidth - titleX - 24),
+								},
+								morphTitleStyle,
+							]}
+						>
+							<Text
+								variant='titleSmall'
+								numberOfLines={1}
+								style={{ color: colors.onSurface }}
+							>
+								{currentTrack.title ?? '未知曲目'}
+							</Text>
+						</Animated.View>
+					</Animated.View>
+				</>
+			)}
 
 			<NowPlayingBarSnowShedOverlay
 				burstTrigger={shedBurst}
@@ -1732,16 +1834,19 @@ const styles = StyleSheet.create({
 		right: 0,
 	},
 	morphOverlayRoot: {
-		zIndex: 20,
+		zIndex: 998,
 	},
 	morphElementsRoot: {
-		zIndex: 21,
+		zIndex: 999,
 	},
 	morphSurface: {
 		position: 'absolute',
 		overflow: 'hidden',
 	},
 	morphMiniChromeRoot: {
+		position: 'absolute',
+		top: 0,
+		left: 0,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},

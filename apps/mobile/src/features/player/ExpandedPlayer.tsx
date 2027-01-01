@@ -192,7 +192,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		morphPhase$,
 		scrollX,
 	} = usePlayerExpansion()
-	const morphPhase = useValue(morphPhase$)
+	const isMorphOpening = useValue(() => morphPhase$.get() === 'opening')
 	const sharedCurrentTrackCover = useValue(currentTrackCover$)
 	const coverRef = useValue(coverRef$)
 	const rawCurrentTrackCover =
@@ -303,11 +303,9 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		(isVideoMode && isVideoZoomed) ||
 		(!enableSplitPlayerLayout && index === 1)
 	const shouldPreventBack =
-		morphPhase === 'closing'
-			? false
-			: Platform.OS === 'ios'
-				? isPreventingBack && hasPlayerOverlayOrLyrics
-				: isPreventingBack
+		Platform.OS === 'ios'
+			? isPreventingBack && hasPlayerOverlayOrLyrics
+			: isPreventingBack
 
 	const suppressDesktopLyrics =
 		isFocused && isForeground && (enableSplitPlayerLayout || index === 1)
@@ -430,7 +428,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 			if (bypassPreventRemoveRef.current) return
 			handleDismiss()
 		},
-		{ disableIosSwipeBack: true },
+		{ disableIosSwipeBack: true, bypassRef: bypassPreventRemoveRef },
 	)
 
 	useEffect(() => {
@@ -1087,7 +1085,8 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 
 	const isVideoPaused =
 		!isFocused || !isForeground || isVideoFullscreen || transition !== null
-	const isMorphBusy = morphPhase !== 'idle'
+	const isMorphBusy = isMorphOpening
+	const deferDecorOverlays = openedViaMorph && isMorphOpening
 	const suspendVisuals = !isFocused || transition !== null || isMorphBusy
 
 	const canSwipeDismissPlayer =
@@ -1265,15 +1264,19 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 								/>
 							</Rect>
 						</Canvas>
-						<PlayerChristmasBokeh
-							width={width}
-							height={height}
-							active={isFocused && transition === null && !isMorphBusy}
-							isDark={colorScheme !== 'light'}
-						/>
-						<PlayerBackgroundSnowLayer
-							active={isFocused && transition === null && !isMorphBusy}
-						/>
+						{!deferDecorOverlays && (
+							<PlayerChristmasBokeh
+								width={width}
+								height={height}
+								active={isFocused && transition === null && !isMorphBusy}
+								isDark={colorScheme !== 'light'}
+							/>
+						)}
+						{!deferDecorOverlays && (
+							<PlayerBackgroundSnowLayer
+								active={isFocused && transition === null && !isMorphBusy}
+							/>
+						)}
 
 						<Animated.View style={[styles.container, dismissChromeFadeStyle]}>
 							<PlayerContentContainer menuVisible={menuVisible}>
@@ -1485,7 +1488,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 							</PlayerContentContainer>
 
 							{chaptersSheetMounted && <PlayerChaptersSheet />}
-							{!isLandscape && !effectiveSplitMode && (
+							{!deferDecorOverlays && !isLandscape && !effectiveSplitMode && (
 								<PlayerCommentsCard
 									bvid={bvid}
 									isLandscape={false}
@@ -1496,9 +1499,11 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 								setMenuVisible={setMenuVisible}
 							/>
 						</Animated.View>
-						<PlayerForegroundSnowLayer
-							active={isFocused && transition === null && !isMorphBusy}
-						/>
+						{!deferDecorOverlays && (
+							<PlayerForegroundSnowLayer
+								active={isFocused && transition === null && !isMorphBusy}
+							/>
+						)}
 						{isVideoMode && isVideoFullscreen && (
 							<PlayerFullscreenVideoModal
 								active={isFocused && isForeground && transition === null}

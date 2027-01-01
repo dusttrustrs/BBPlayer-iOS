@@ -7,6 +7,7 @@ import Animated, {
 	clamp,
 	type SharedValue,
 	useAnimatedStyle,
+	useSharedValue,
 } from 'react-native-reanimated'
 import type { EdgeInsets } from 'react-native-safe-area-context'
 
@@ -54,6 +55,7 @@ interface PlayerMorphPreviewProps {
 	fallbackTitleSv: SharedValue<TitleTarget>
 	progress: SharedValue<number>
 	barRectSv: SharedValue<BarOrigin>
+	cover: SharedValue<CoverTarget>
 	title: SharedValue<TitleTarget>
 	titleTravel: SharedValue<number>
 	titleHandoff: SharedValue<number>
@@ -70,6 +72,7 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 	fallbackTitleSv,
 	progress,
 	barRectSv,
+	cover,
 	title,
 	titleTravel,
 	titleHandoff,
@@ -166,28 +169,34 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 		const root = rootRef.current
 		if (!root) return
 
-		coverSlotRef.current?.measureLayout(root, (x, y, w, h) => {
-			if (w > 0 && h > 0) {
-				fallbackCoverSv.set({
-					x: x + w / 2,
-					y: y + h / 2,
-					size: Math.min(w, h),
-					borderRadiusRatio: targetBorderRadiusRatio,
+		if (cover.get().size <= 0) {
+			coverSlotRef.current?.measureLayout(root, (x, y, w, h) => {
+				if (w > 0 && h > 0) {
+					fallbackCoverSv.set({
+						x: x + w / 2,
+						y: y + h / 2,
+						size: Math.min(w, h),
+						borderRadiusRatio: targetBorderRadiusRatio,
+						followsScrollX,
+					})
+				}
+			})
+		}
+
+		if (!title.get().visible) {
+			titleSlotRef.current?.measureLayout(root, (x, y) => {
+				fallbackTitleSv.set({
+					x,
+					y,
+					fontSize: targetFontSize,
+					visible: true,
 					followsScrollX,
 				})
-			}
-		})
-
-		titleSlotRef.current?.measureLayout(root, (x, y) => {
-			fallbackTitleSv.set({
-				x,
-				y,
-				fontSize: targetFontSize,
-				visible: true,
-				followsScrollX,
 			})
-		})
+		}
 	}, [
+		cover,
+		title,
 		fallbackCoverSv,
 		fallbackTitleSv,
 		targetBorderRadiusRatio,
@@ -208,11 +217,22 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 		track.uniqueKey,
 	])
 
+	const sliderTrackWidthSv = useSharedValue(0)
+
 	const sliderFillStyle = useAnimatedStyle(() => {
 		const ratio =
 			duration.value > 0 ? clamp(position.value / duration.value, 0, 1) : 0
 		return {
 			transform: [{ scaleX: ratio }],
+		}
+	})
+
+	const sliderThumbStyle = useAnimatedStyle(() => {
+		const ratio =
+			duration.value > 0 ? clamp(position.value / duration.value, 0, 1) : 0
+		return {
+			opacity: sliderTrackWidthSv.value > 0 ? 1 : 0,
+			transform: [{ translateX: ratio * sliderTrackWidthSv.value - 5 }],
 		}
 	})
 
@@ -301,6 +321,10 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 	const renderSlider = (fullWidth: boolean) => (
 		<View style={styles.sliderRoot}>
 			<View
+				onLayout={(e) => {
+					const w = e.nativeEvent.layout.width
+					if (w > 0) sliderTrackWidthSv.set(w)
+				}}
 				style={[
 					styles.sliderTrackWrap,
 					fullWidth ? styles.fullWidth : styles.ninetyPercent,
@@ -317,8 +341,12 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 						]}
 					/>
 				</View>
-				<View
-					style={[styles.sliderThumb, { backgroundColor: sliderActiveColor }]}
+				<Animated.View
+					style={[
+						styles.sliderThumb,
+						{ backgroundColor: sliderActiveColor },
+						sliderThumbStyle,
+					]}
 				/>
 			</View>
 			<View
@@ -1483,10 +1511,11 @@ const styles = StyleSheet.create({
 	},
 	sliderThumb: {
 		position: 'absolute',
-		right: '50%',
-		width: 0,
-		height: 0,
-		opacity: 0,
+		left: 0,
+		top: 7.5,
+		width: 10,
+		height: 10,
+		borderRadius: 5,
 	},
 	timeContainer: {
 		marginTop: 4,
