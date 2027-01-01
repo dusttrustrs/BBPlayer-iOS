@@ -12,7 +12,7 @@ import {
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { CommentItem } from '@/features/comments/components/CommentItem'
 import { useComments } from '@/hooks/queries/bilibili/comments'
-import useAppStore from '@/hooks/stores/useAppStore'
+import { useActiveFestivalTheme } from '@/lib/theme/festivalTheme'
 import type { BilibiliCommentItem } from '@/types/apis/bilibili'
 import type { ListRenderItemInfoWithExtraData } from '@/types/legendlist'
 import * as Haptics from '@/utils/haptics'
@@ -40,9 +40,7 @@ export default function CommentsPage() {
 	const theme = useTheme()
 	const router = useRouter()
 	const isFocused = useIsFocused()
-	const enableChristmasTheme = useAppStore(
-		(state) => state.settings.enableChristmasTheme ?? true,
-	)
+	const activeFestivalTheme = useActiveFestivalTheme()
 
 	useEffect(() => {
 		if (Platform.OS !== 'ios' || !isFocused) return
@@ -102,13 +100,15 @@ export default function CommentsPage() {
 			<Appbar.Header elevated>
 				<Appbar.BackAction onPress={() => router.back()} />
 				<Appbar.Content title={'评论区'} />
-				{enableChristmasTheme && (
+				{activeFestivalTheme && (
 					<View style={{ marginRight: 16 }}>
-						<CommentsTitleHolidayBadge />
+						<CommentsTitleHolidayBadge theme={activeFestivalTheme} />
 					</View>
 				)}
 			</Appbar.Header>
-			{enableChristmasTheme && <CommentsHeaderGarland />}
+			{activeFestivalTheme && (
+				<CommentsHeaderGarland theme={activeFestivalTheme} />
+			)}
 			{isLoading ? (
 				<View style={styles.center}>
 					<ActivityIndicator

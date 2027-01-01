@@ -18,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg'
 
-import useAppStore from '@/hooks/stores/useAppStore'
+import { useFestivalAmbientConfig } from '@/lib/theme/festivalTheme'
 
 type DepthTier = 'far' | 'mid' | 'fore'
 
@@ -160,15 +160,11 @@ const FORE_FLAKES: readonly DepthFlakeSpec[] = [
 ]
 
 function usePlayerSnowRuntime(active: boolean) {
-	const enableChristmasTheme = useAppStore(
-		(state) => state.settings.enableChristmasTheme ?? true,
-	)
-	const enableChristmasSnow = useAppStore(
-		(state) => state.settings.enableChristmasSnow ?? true,
-	)
-	const rawSpeed = useAppStore(
-		(state) => state.settings.christmasSnowSpeed ?? 1,
-	)
+	const {
+		theme,
+		enabled: isAmbientEnabled,
+		speed: rawSpeed,
+	} = useFestivalAmbientConfig()
 	const speedMultiplier = Math.max(0.5, Math.min(1.5, rawSpeed))
 	const reduceMotion = useReducedMotion()
 	const isDark = useColorScheme() !== 'light'
@@ -184,12 +180,12 @@ function usePlayerSnowRuntime(active: boolean) {
 		return () => sub.remove()
 	}, [])
 
-	const snowEnabled =
-		enableChristmasTheme && enableChristmasSnow && !reduceMotion
+	const ambientEnabled = theme !== null && isAmbientEnabled && !reduceMotion
 
 	return {
-		shouldRender: snowEnabled,
-		shouldAnimate: snowEnabled && active && isForeground,
+		theme,
+		shouldRender: ambientEnabled,
+		shouldAnimate: ambientEnabled && active && isForeground,
 		speedMultiplier,
 		isDark,
 		width,
@@ -404,13 +400,169 @@ interface PlayerDepthSnowLayerProps {
 	active: boolean
 }
 
+const NewYearDepthMoteItem = memo(function NewYearDepthMoteItem({
+	spec,
+	screenWidth,
+	screenHeight,
+	isDark,
+	active,
+	speedMultiplier,
+}: DepthFlakeItemProps) {
+	const progress: SharedValue<number> = useSharedValue(spec.phase)
+	const effectiveDurationMs = Math.max(
+		3000,
+		Math.round((spec.durationMs * 1.15) / speedMultiplier),
+	)
+
+	useEffect(() => {
+		cancelAnimation(progress)
+		if (!active) return
+		const startPhase = progress.get()
+		progress.set(
+			withTiming(
+				1,
+				{
+					duration: Math.max(
+						400,
+						Math.round((1 - startPhase) * effectiveDurationMs),
+					),
+					easing: Easing.linear,
+				},
+				(finished) => {
+					'worklet'
+					if (!finished) return
+					progress.set(0)
+					progress.set(
+						withRepeat(
+							withTiming(1, {
+								duration: effectiveDurationMs,
+								easing: Easing.linear,
+							}),
+							-1,
+							false,
+						),
+					)
+				},
+			),
+		)
+		return () => cancelAnimation(progress)
+	}, [active, effectiveDurationMs, progress])
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const p = progress.value
+		// Far warm embers drift gently upward; mid/fore petals & bokeh drift downward
+		const travel = spec.tier === 'far' ? 1 - p : p
+		const y = -36 + travel * (screenHeight + 72)
+		const x =
+			spec.xRatio * screenWidth +
+			Math.sin(p * Math.PI * 2 * spec.swayFreq + spec.swayPhase) * spec.swayAmp
+		const edgeFade = Math.min(1, p / 0.12) * Math.min(1, (1 - p) / 0.12)
+		const alphaScale = isDark ? 1 : 0.78
+		return {
+			opacity: Math.min(0.65, spec.opacity * 1.15) * edgeFade * alphaScale,
+			transform: [
+				{ translateY: y },
+				{ translateX: x - spec.size / 2 },
+				{ rotate: `${p * 260 * spec.rotDir * spec.rotSpeed}deg` },
+			],
+		}
+	})
+
+	const gradId = `nyDepth-${spec.id}`
+	const colorIdx = spec.id.charCodeAt(spec.id.length - 1) % 3
+	const moteColor =
+		colorIdx === 0
+			? isDark
+				? '#F8D476'
+				: '#D99E2B'
+			: colorIdx === 1
+				? isDark
+					? '#EB5362'
+					: '#D43848'
+				: isDark
+					? '#FFF3D4'
+					: '#E5B24C'
+
+	return (
+		<Animated.View
+			style={[
+				styles.flakeWrap,
+				{ width: spec.size, height: spec.size },
+				animatedStyle,
+			]}
+		>
+			<Svg
+				width={spec.size}
+				height={spec.size}
+				viewBox='0 0 24 24'
+			>
+				{spec.tier === 'far' ? (
+					<Circle
+						cx={12}
+						cy={12}
+						r={8}
+						fill={moteColor}
+					/>
+				) : spec.tier === 'mid' ? (
+					colorIdx === 1 ? (
+						<Path
+							d='M12 2 C19 6, 20 15, 12 22 C4 15, 5 6, 12 2 Z'
+							fill={moteColor}
+						/>
+					) : (
+						<Path
+							d='M12 1 L14.4 9.6 L23 12 L14.4 14.4 L12 23 L9.6 14.4 L1 12 L9.6 9.6 Z'
+							fill={moteColor}
+						/>
+					)
+				) : (
+					<>
+						<Defs>
+							<RadialGradient
+								id={gradId}
+								cx='50%'
+								cy='50%'
+								rx='50%'
+								ry='50%'
+							>
+								<Stop
+									offset='0%'
+									stopColor='#FFF3D2'
+									stopOpacity='0.95'
+								/>
+								<Stop
+									offset='55%'
+									stopColor='#F5C45A'
+									stopOpacity='0.35'
+								/>
+								<Stop
+									offset='100%'
+									stopColor='#E85462'
+									stopOpacity='0'
+								/>
+							</RadialGradient>
+						</Defs>
+						<Circle
+							cx={12}
+							cy={12}
+							r={11}
+							fill={`url(#${gradId})`}
+						/>
+					</>
+				)}
+			</Svg>
+		</Animated.View>
+	)
+})
+
 /**
- * 播放页远景与中景落雪层（位于专辑封面、歌名、进度条与播放控件之下）
- * 仅受主开关 enableChristmasTheme 控制，独立于「播放器圣诞节主题」开关。
+ * 播放页远景与中景氛围层（位于专辑封面、歌名、进度条与播放控件之下）
+ * 根据当前节日主题渲染雪花（圣诞）或暖金星屑彩瓣（元旦）。
  */
 export const PlayerBackgroundSnowLayer = memo(
 	function PlayerBackgroundSnowLayer({ active }: PlayerDepthSnowLayerProps) {
 		const {
+			theme,
 			shouldRender,
 			shouldAnimate,
 			speedMultiplier,
@@ -419,7 +571,9 @@ export const PlayerBackgroundSnowLayer = memo(
 			height,
 		} = usePlayerSnowRuntime(active)
 
-		if (!shouldRender) return null
+		if (!shouldRender || !theme) return null
+
+		const Item = theme === 'newyear' ? NewYearDepthMoteItem : DepthFlakeItem
 
 		return (
 			<View
@@ -427,7 +581,7 @@ export const PlayerBackgroundSnowLayer = memo(
 				style={styles.bgOverlay}
 			>
 				{FAR_FLAKES.map((spec) => (
-					<DepthFlakeItem
+					<Item
 						key={spec.id}
 						spec={spec}
 						screenWidth={width}
@@ -438,7 +592,7 @@ export const PlayerBackgroundSnowLayer = memo(
 					/>
 				))}
 				{MID_FLAKES.map((spec) => (
-					<DepthFlakeItem
+					<Item
 						key={spec.id}
 						spec={spec}
 						screenWidth={width}
@@ -454,12 +608,12 @@ export const PlayerBackgroundSnowLayer = memo(
 )
 
 /**
- * 播放页前景失焦落雪层（仅 3 片柔和边缘雪花，pointerEvents='none'，不拦截手势）
- * 仅受主开关 enableChristmasTheme 控制，独立于「播放器圣诞节主题」开关。
+ * 播放页前景失焦氛围层（仅 3 枚柔和边缘元素，pointerEvents='none'，不拦截手势）
  */
 export const PlayerForegroundSnowLayer = memo(
 	function PlayerForegroundSnowLayer({ active }: PlayerDepthSnowLayerProps) {
 		const {
+			theme,
 			shouldRender,
 			shouldAnimate,
 			speedMultiplier,
@@ -468,7 +622,9 @@ export const PlayerForegroundSnowLayer = memo(
 			height,
 		} = usePlayerSnowRuntime(active)
 
-		if (!shouldRender) return null
+		if (!shouldRender || !theme) return null
+
+		const Item = theme === 'newyear' ? NewYearDepthMoteItem : DepthFlakeItem
 
 		return (
 			<View
@@ -476,7 +632,7 @@ export const PlayerForegroundSnowLayer = memo(
 				style={styles.fgOverlay}
 			>
 				{FORE_FLAKES.map((spec) => (
-					<DepthFlakeItem
+					<Item
 						key={spec.id}
 						spec={spec}
 						screenWidth={width}

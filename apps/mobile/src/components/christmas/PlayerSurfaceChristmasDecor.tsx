@@ -1,12 +1,78 @@
 import { memo } from 'react'
 import { StyleSheet, View } from 'react-native'
-import Svg, { Circle, G, Line, Path } from 'react-native-svg'
+import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg'
+
+import type { ActiveFestivalThemeId } from '@/types/core/appStore'
 
 /**
- * 评论区标题旁小巧冬青叶红果与小金铃徽章（零光晕）
+ * 评论区标题旁小巧节日徽章（圣诞：冬青金铃；元旦：迷你红金灯笼与星芒）
  */
 export const CommentsTitleHolidayBadge = memo(
-	function CommentsTitleHolidayBadge() {
+	function CommentsTitleHolidayBadge({
+		theme = 'christmas',
+	}: {
+		theme?: ActiveFestivalThemeId
+	}) {
+		if (theme === 'newyear') {
+			return (
+				<Svg
+					width={22}
+					height={18}
+					viewBox='0 0 22 18'
+					pointerEvents='none'
+				>
+					<Line
+						x1={8.5}
+						y1={1}
+						x2={8.5}
+						y2={3.5}
+						stroke='#E8B84B'
+						strokeWidth={1.2}
+					/>
+					<Rect
+						x={5.8}
+						y={3.2}
+						width={5.4}
+						height={1.6}
+						rx={0.7}
+						fill='#E8B84B'
+					/>
+					<Path
+						d='M 8.5 4.6 C 3.8 4.6, 3.2 9, 3.2 9 C 3.2 9, 3.8 13.4, 8.5 13.4 C 13.2 13.4, 13.8 9, 13.8 9 C 13.8 9, 13.2 4.6, 8.5 4.6 Z'
+						fill='#DC2E40'
+					/>
+					<Path
+						d='M 8.5 4.8 C 6.6 6.8, 6.6 11.2, 8.5 13.2 M 8.5 4.8 C 10.4 6.8, 10.4 11.2, 8.5 13.2'
+						stroke='#F6CF6E'
+						strokeWidth={0.85}
+						fill='none'
+						opacity={0.85}
+					/>
+					<Rect
+						x={6.2}
+						y={13.2}
+						width={4.6}
+						height={1.4}
+						rx={0.6}
+						fill='#E8B84B'
+					/>
+					<Line
+						x1={8.5}
+						y1={14.6}
+						x2={8.5}
+						y2={17.2}
+						stroke='#F0C250'
+						strokeWidth={1.1}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M 17.5 3.5 L 18.4 6 L 21 6.9 L 18.4 7.8 L 17.5 10.3 L 16.6 7.8 L 14 6.9 L 16.6 6 Z'
+						fill='#F8D476'
+					/>
+				</Svg>
+			)
+		}
+
 		return (
 			<Svg
 				width={22}
@@ -65,9 +131,88 @@ export const CommentsTitleHolidayBadge = memo(
 )
 
 /**
- * 评论区顶部细长松枝花环饰边（左右自适应圆润不拉伸，零光晕）
+ * 评论区顶部细长花环饰边（零光晕）
  */
-export const CommentsHeaderGarland = memo(function CommentsHeaderGarland() {
+export const CommentsHeaderGarland = memo(function CommentsHeaderGarland({
+	theme = 'christmas',
+}: {
+	theme?: ActiveFestivalThemeId
+}) {
+	if (theme === 'newyear') {
+		return (
+			<View
+				pointerEvents='none'
+				style={styles.garlandWrap}
+			>
+				<View style={styles.nyGarlandLine} />
+				<Svg
+					width={56}
+					height={14}
+					viewBox='0 0 56 14'
+					style={styles.garlandLeft}
+				>
+					<Path
+						d='M 0 2 Q 14 10 28 3 Q 42 10 56 2'
+						fill='none'
+						stroke='#E8B84B'
+						strokeWidth={1.45}
+						strokeLinecap='round'
+					/>
+					<Circle
+						cx={14}
+						cy={8.4}
+						r={2.8}
+						fill='#DC2E40'
+					/>
+					<Circle
+						cx={14}
+						cy={8.4}
+						r={1}
+						fill='#F8D476'
+					/>
+					<Circle
+						cx={42}
+						cy={8.2}
+						r={2}
+						fill='#F8D476'
+					/>
+				</Svg>
+				<Svg
+					width={56}
+					height={14}
+					viewBox='0 0 56 14'
+					style={styles.garlandRight}
+				>
+					<Path
+						d='M 0 2 Q 14 10 28 3 Q 42 10 56 2'
+						fill='none'
+						stroke='#E8B84B'
+						strokeWidth={1.45}
+						strokeLinecap='round'
+					/>
+					<Circle
+						cx={14}
+						cy={8.2}
+						r={2}
+						fill='#F8D476'
+					/>
+					<Circle
+						cx={42}
+						cy={8.4}
+						r={2.8}
+						fill='#DC2E40'
+					/>
+					<Circle
+						cx={42}
+						cy={8.4}
+						r={1}
+						fill='#F8D476'
+					/>
+				</Svg>
+			</View>
+		)
+	}
+
 	return (
 		<View
 			pointerEvents='none'
@@ -226,19 +371,201 @@ interface LyricsChristmasDecorProps {
 	topInset: number
 	bottomInset: number
 	immersiveMode?: boolean
+	theme?: ActiveFestivalThemeId
 }
 
 /**
- * 歌词页面克制零光晕角落圣诞挂件装饰（沉浸模式下自动隐藏）
+ * 歌词页面克制零光晕角落节日挂件装饰（沉浸模式下自动隐藏）
  */
 export const LyricsChristmasDecor = memo(function LyricsChristmasDecor({
 	splitMode = false,
 	topInset,
 	bottomInset,
 	immersiveMode = false,
+	theme = 'christmas',
 }: LyricsChristmasDecorProps) {
 	if (immersiveMode) {
 		return null
+	}
+
+	if (theme === 'newyear') {
+		if (splitMode) {
+			return (
+				<View
+					pointerEvents='none'
+					style={StyleSheet.absoluteFill}
+				>
+					<Svg
+						width={36}
+						height={36}
+						viewBox='0 0 36 36'
+						style={{
+							position: 'absolute',
+							top: Math.max(topInset, 6),
+							right: 10,
+							opacity: 0.58,
+						}}
+					>
+						<Path
+							d='M 34 2 Q 22 8 10 4'
+							fill='none'
+							stroke='#E8B84B'
+							strokeWidth={1.3}
+							strokeLinecap='round'
+						/>
+						<Line
+							x1={19}
+							y1={5.5}
+							x2={19}
+							y2={12}
+							stroke='#E8B84B'
+							strokeWidth={0.85}
+						/>
+						<Path
+							d='M 19 12 C 13 12, 12.5 17.5, 12.5 17.5 C 12.5 17.5, 13 23, 19 23 C 25 23, 25.5 17.5, 25.5 17.5 C 25.5 17.5, 25 12, 19 12 Z'
+							fill='#DC2E40'
+						/>
+						<Path
+							d='M 19 12.2 C 16.5 14.8, 16.5 20, 19 22.8 M 19 12.2 C 21.5 14.8, 21.5 20, 19 22.8'
+							stroke='#F6CF6E'
+							strokeWidth={0.85}
+							fill='none'
+						/>
+						<Line
+							x1={19}
+							y1={23}
+							x2={19}
+							y2={30}
+							stroke='#F0C250'
+							strokeWidth={1.2}
+							strokeLinecap='round'
+						/>
+					</Svg>
+				</View>
+			)
+		}
+
+		return (
+			<View
+				pointerEvents='none'
+				style={StyleSheet.absoluteFill}
+			>
+				{/* 左上角：金线悬挂红灯笼 */}
+				<Svg
+					width={46}
+					height={42}
+					viewBox='0 0 46 42'
+					style={{
+						position: 'absolute',
+						top: Math.max(topInset - 6, 8),
+						left: 14,
+						opacity: 0.62,
+					}}
+				>
+					<Path
+						d='M 2 3 Q 20 10 42 5'
+						fill='none'
+						stroke='#E8B84B'
+						strokeWidth={1.4}
+						strokeLinecap='round'
+					/>
+					<Line
+						x1={18}
+						y1={7}
+						x2={18}
+						y2={13.5}
+						stroke='#E8B84B'
+						strokeWidth={0.8}
+					/>
+					<Path
+						d='M 18 13.5 C 12 13.5, 11.5 19, 11.5 19 C 11.5 19, 12 24.5, 18 24.5 C 24 24.5, 24.5 19, 24.5 19 C 24.5 19, 24 13.5, 18 13.5 Z'
+						fill='#DC2E40'
+					/>
+					<Line
+						x1={18}
+						y1={24.5}
+						x2={18}
+						y2={33}
+						stroke='#F0C250'
+						strokeWidth={1.2}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M 33 13 L 34.2 16 L 37.2 17 L 34.2 18 L 33 21 L 31.8 18 L 28.8 17 L 31.8 16 Z'
+						fill='#F8D476'
+					/>
+				</Svg>
+
+				{/* 右上角：精致金红烟花星芒 */}
+				<Svg
+					width={42}
+					height={38}
+					viewBox='0 0 42 38'
+					style={{
+						position: 'absolute',
+						top: Math.max(topInset - 6, 8),
+						right: 14,
+						opacity: 0.56,
+					}}
+				>
+					<Path
+						d='M 40 3 Q 24 10 6 5'
+						fill='none'
+						stroke='#E8B84B'
+						strokeWidth={1.4}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M 24 12 L 24 16 M 24 26 L 24 30 M 15 21 L 19 21 M 29 21 L 33 21'
+						stroke='#F8D476'
+						strokeWidth={1.5}
+						strokeLinecap='round'
+					/>
+					<Path
+						d='M 18 15 L 20.5 17.5 M 27.5 24.5 L 30 27 M 30 15 L 27.5 17.5 M 20.5 24.5 L 18 27'
+						stroke='#E54454'
+						strokeWidth={1.4}
+						strokeLinecap='round'
+					/>
+					<Circle
+						cx={24}
+						cy={21}
+						r={2}
+						fill='#FFF5DC'
+					/>
+				</Svg>
+
+				{/* 左下角：极简中国结剪影 */}
+				<Svg
+					width={34}
+					height={30}
+					viewBox='0 0 34 30'
+					style={{
+						position: 'absolute',
+						bottom: bottomInset + 10,
+						left: 16,
+						opacity: 0.44,
+					}}
+				>
+					<Path
+						d='M 17 4 L 25 12 L 17 20 L 9 12 Z'
+						fill='#DC2E40'
+					/>
+					<Path
+						d='M 17 7.5 L 21.5 12 L 17 16.5 L 12.5 12 Z'
+						fill='none'
+						stroke='#F8D476'
+						strokeWidth={1.1}
+					/>
+					<Path
+						d='M 17 20 V 27 M 14.5 21 L 13 26.5 M 19.5 21 L 21 26.5'
+						stroke='#E8B84B'
+						strokeWidth={1.25}
+						strokeLinecap='round'
+					/>
+				</Svg>
+			</View>
+		)
 	}
 
 	if (splitMode) {
@@ -459,6 +786,14 @@ const styles = StyleSheet.create({
 		right: 0,
 		height: StyleSheet.hairlineWidth,
 		backgroundColor: 'rgba(46, 125, 79, 0.42)',
+	},
+	nyGarlandLine: {
+		position: 'absolute',
+		top: 2,
+		left: 0,
+		right: 0,
+		height: StyleSheet.hairlineWidth,
+		backgroundColor: 'rgba(232, 184, 75, 0.5)',
 	},
 	garlandLeft: {
 		position: 'absolute',

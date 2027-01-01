@@ -22,8 +22,9 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { NewYearAmbientOverlay } from '@/components/festival/NewYearAmbientOverlay'
 import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
-import useAppStore from '@/hooks/stores/useAppStore'
+import { useFestivalAmbientConfig } from '@/lib/theme/festivalTheme'
 
 import {
 	depositSnowAt,
@@ -432,15 +433,11 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	const { active$ } = usePlayerExpansion()
 	const isPlayerActive = useValue(active$)
 	const isOnPlayerRoute = segments[0] === 'player'
-	const enableChristmasTheme = useAppStore(
-		(state) => state.settings.enableChristmasTheme ?? true,
-	)
-	const enableChristmasSnow = useAppStore(
-		(state) => state.settings.enableChristmasSnow ?? true,
-	)
-	const rawSpeed = useAppStore(
-		(state) => state.settings.christmasSnowSpeed ?? 1,
-	)
+	const {
+		theme: activeFestivalTheme,
+		enabled: isAmbientEnabled,
+		speed: rawSpeed,
+	} = useFestivalAmbientConfig()
 	const speedMultiplier = Math.max(0.5, Math.min(1.5, rawSpeed))
 	const reduceMotion = useReducedMotion()
 	const colorScheme = useColorScheme()
@@ -472,13 +469,25 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 	}, [surfaceProfileSv])
 
 	if (
-		!enableChristmasTheme ||
-		!enableChristmasSnow ||
+		!activeFestivalTheme ||
+		!isAmbientEnabled ||
 		reduceMotion ||
 		isOnPlayerRoute ||
 		isPlayerActive
 	) {
 		return null
+	}
+
+	if (activeFestivalTheme === 'newyear') {
+		return (
+			<NewYearAmbientOverlay
+				screenWidth={width}
+				screenHeight={height}
+				isDark={isDark}
+				active={isForeground}
+				speedMultiplier={speedMultiplier}
+			/>
+		)
 	}
 
 	return (

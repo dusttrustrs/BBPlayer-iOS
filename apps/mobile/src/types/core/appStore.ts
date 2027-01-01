@@ -69,6 +69,12 @@ interface Settings {
 	christmasSnowSpeed?: number
 	christmasLightsIdleMode?: ChristmasLightsIdleMode
 	christmasLightsPlayingMode?: ChristmasLightsPlayingMode
+	festivalTheme?: FestivalThemeId
+	enablePlayerFestivalTheme?: boolean
+	enableFestivalAmbientEffect?: boolean
+	festivalAmbientSpeed?: number
+	festivalLightsIdleMode?: FestivalLightsMode
+	festivalLightsPlayingMode?: FestivalLightsMode
 }
 
 type MultiSelectActionId =
@@ -83,8 +89,11 @@ type MultiSelectActionId =
 	| 'group'
 type ImmersivePlaybackMode = 'manual' | 'auto' | 'always'
 type ListPlayOrderMode = 'sequential' | 'shuffle' | 'loop'
-type ChristmasLightsIdleMode = 'rhythm' | 'steady'
-type ChristmasLightsPlayingMode = 'rhythm' | 'steady'
+type FestivalThemeId = 'none' | 'christmas' | 'newyear'
+type ActiveFestivalThemeId = Exclude<FestivalThemeId, 'none'>
+type FestivalLightsMode = 'rhythm' | 'steady'
+type ChristmasLightsIdleMode = FestivalLightsMode
+type ChristmasLightsPlayingMode = FestivalLightsMode
 
 interface BilibiliUserSummary {
 	mid?: number
@@ -128,11 +137,14 @@ interface AppState {
 }
 
 export type {
+	ActiveFestivalThemeId,
 	AppState,
 	BBPlayerAccount,
 	BilibiliUserSummary,
 	ChristmasLightsIdleMode,
 	ChristmasLightsPlayingMode,
+	FestivalLightsMode,
+	FestivalThemeId,
 	ImmersivePlaybackMode,
 	ListPlayOrderMode,
 	MultiSelectActionId,

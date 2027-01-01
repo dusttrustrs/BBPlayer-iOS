@@ -38,8 +38,8 @@ import Lyrics from '@/features/player/components/lyrics/PlayerLyrics'
 import { PodcastSubtitles } from '@/features/player/components/lyrics/PodcastSubtitles'
 import ChristmasLikeBurst from '@/features/player/components/visuals/ChristmasLikeBurst'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { PlayerSyncedVideoCard } from '@/features/player/components/visuals/PlayerSyncedVideoCard'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
@@ -148,7 +148,8 @@ export function SplitLyricsPlayer({
 
 	const currentTrack = useCurrentTrack()
 	const enableSpectrumVisualizer = useSpectrumVisualizerEnabled()
-	const isPlayerChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
+	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
 	const podcastToolbarHeightSV = useSharedValue(0)
 	const isPodcastVideoSV = useSharedValue(isVideoMode && isPodcast)
@@ -372,7 +373,7 @@ export function SplitLyricsPlayer({
 		height - headerTopInset - phoneLandscapePadBottom - 8,
 	)
 	const showPhoneLandscapeHalo =
-		enableSpectrumVisualizer || isPlayerChristmasTheme
+		enableSpectrumVisualizer || playerFestivalTheme !== null
 	const phoneLandscapeBaseCoverSize = Math.floor(
 		Math.min(Math.max(phoneLandscapeAvailHeight * 0.34, 86), 116),
 	)
@@ -955,7 +956,8 @@ export function SplitLyricsPlayer({
 						playSignal={effectiveThumbUpBurstSignal}
 					/>
 					<ChristmasLikeBurst
-						enabled={isPlayerChristmasTheme}
+						enabled={playerFestivalTheme !== null}
+						theme={playerFestivalTheme}
 						playSignal={effectiveThumbUpBurstSignal}
 					/>
 					<Pressable
@@ -1041,9 +1043,7 @@ export function SplitLyricsPlayer({
 					size={sideIconSize}
 					color={
 						playModeActive
-							? isPlayerChristmasTheme
-								? PLAYER_CHRISTMAS_GOLD.champagneBright
-								: colors.primary
+							? (festivalPalette?.accentColor ?? colors.primary)
 							: secondaryControlColor
 					}
 				/>
@@ -1091,7 +1091,8 @@ export function SplitLyricsPlayer({
 			insets.bottom,
 			isLargeIPadPortrait ? 24 : isIPadPortrait ? 18 : 12,
 		)
-		const showPhoneHalo = enableSpectrumVisualizer || isPlayerChristmasTheme
+		const showPhoneHalo =
+			enableSpectrumVisualizer || playerFestivalTheme !== null
 		const coverSize = isIPadPortrait
 			? showPhoneHalo
 				? isLargeIPadPortrait

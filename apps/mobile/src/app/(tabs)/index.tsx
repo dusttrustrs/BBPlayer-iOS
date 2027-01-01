@@ -42,6 +42,7 @@ import useAppStore from '@/hooks/stores/useAppStore'
 import useSkinForegroundColor from '@/hooks/theme/useSkinForegroundColor'
 import { useNowPlayingBar } from '@/hooks/ui/useNowPlayingBar'
 import { markPerfInteractive } from '@/lib/performance'
+import { useActiveFestivalTheme } from '@/lib/theme/festivalTheme'
 import { toastAndLogError } from '@/utils/error-handling'
 import * as Haptics from '@/utils/haptics'
 import {
@@ -62,9 +63,7 @@ function SearchPageContent() {
 	const { colors } = useTheme()
 	const colorScheme = useColorScheme()
 	const isDark = colorScheme === 'dark'
-	const enableChristmasTheme = useAppStore(
-		(state) => state.settings.enableChristmasTheme ?? true,
-	)
+	const activeFestivalTheme = useActiveFestivalTheme()
 	const insets = useSafeAreaInsets()
 	const router = useRouter()
 	const haveTrack = useCurrentTrack()
@@ -282,11 +281,17 @@ function SearchPageContent() {
 						style={[
 							styles.searchbar,
 							{ backgroundColor: colors.surfaceVariant },
-							enableChristmasTheme && {
+							activeFestivalTheme === 'christmas' && {
 								borderWidth: StyleSheet.hairlineWidth,
 								borderColor: isDark
 									? 'rgba(216, 236, 255, 0.35)'
 									: 'rgba(130, 178, 222, 0.55)',
+							},
+							activeFestivalTheme === 'newyear' && {
+								borderWidth: StyleSheet.hairlineWidth,
+								borderColor: isDark
+									? 'rgba(248, 212, 130, 0.42)'
+									: 'rgba(218, 68, 80, 0.42)',
 							},
 						]}
 						testID='search-bar'

@@ -10,6 +10,8 @@ import Animated, {
 } from 'react-native-reanimated'
 import Svg, { Circle, Path } from 'react-native-svg'
 
+import type { ActiveFestivalThemeId } from '@/types/core/appStore'
+
 interface BurstParticleSpec {
 	id: string
 	kind: 'sparkle' | 'dot' | 'snowflake'
@@ -118,6 +120,99 @@ const BURST_PARTICLES: readonly BurstParticleSpec[] = [
 	},
 ]
 
+const NEWYEAR_BURST_PARTICLES: readonly BurstParticleSpec[] = [
+	{
+		id: 'ny-sp-0',
+		kind: 'sparkle',
+		angleRad: -Math.PI * 0.78,
+		distance: 35,
+		size: 11.5,
+		color: '#FFD262',
+		spinDeg: 65,
+	},
+	{
+		id: 'ny-sp-1',
+		kind: 'sparkle',
+		angleRad: -Math.PI * 0.24,
+		distance: 36,
+		size: 10.5,
+		color: '#FFF8E6',
+		spinDeg: -70,
+	},
+	{
+		id: 'ny-sp-2',
+		kind: 'sparkle',
+		angleRad: Math.PI * 0.2,
+		distance: 33,
+		size: 10,
+		color: '#E84152',
+		spinDeg: 55,
+	},
+	{
+		id: 'ny-sp-3',
+		kind: 'sparkle',
+		angleRad: Math.PI * 0.74,
+		distance: 34,
+		size: 10,
+		color: '#FFD262',
+		spinDeg: -50,
+	},
+	{
+		id: 'ny-dot-0',
+		kind: 'dot',
+		angleRad: -Math.PI * 0.5,
+		distance: 31,
+		size: 5.2,
+		color: '#E84152',
+		spinDeg: 0,
+	},
+	{
+		id: 'ny-dot-1',
+		kind: 'dot',
+		angleRad: -Math.PI * 0.02,
+		distance: 29,
+		size: 4.5,
+		color: '#FF8C66',
+		spinDeg: 0,
+	},
+	{
+		id: 'ny-dot-2',
+		kind: 'dot',
+		angleRad: Math.PI * 0.5,
+		distance: 29,
+		size: 4.5,
+		color: '#FFD262',
+		spinDeg: 0,
+	},
+	{
+		id: 'ny-fw-0',
+		kind: 'snowflake',
+		angleRad: -Math.PI * 0.96,
+		distance: 35,
+		size: 11,
+		color: '#FF8C66',
+		spinDeg: 100,
+	},
+	{
+		id: 'ny-fw-1',
+		kind: 'snowflake',
+		angleRad: -Math.PI * 0.4,
+		distance: 40,
+		size: 10.5,
+		color: '#FFD262',
+		spinDeg: -95,
+	},
+	{
+		id: 'ny-fw-2',
+		kind: 'snowflake',
+		angleRad: Math.PI * 0.92,
+		distance: 32,
+		size: 9.5,
+		color: '#FFF8E6',
+		spinDeg: 85,
+	},
+]
+
 interface BurstParticleProps {
 	spec: BurstParticleSpec
 	progress: SharedValue<number>
@@ -194,19 +289,24 @@ const BurstParticle = memo(function BurstParticle({
 
 interface ChristmasLikeBurstProps {
 	enabled: boolean
+	theme?: ActiveFestivalThemeId | null
 	playSignal: number
 }
 
 const ChristmasLikeBurst = memo(function ChristmasLikeBurst({
 	enabled,
+	theme,
 	playSignal,
 }: ChristmasLikeBurstProps) {
+	const resolvedTheme: ActiveFestivalThemeId | null =
+		theme !== undefined ? theme : enabled ? 'christmas' : null
+	const active = enabled && resolvedTheme !== null
 	const [visible, setVisible] = useState(false)
 	const lastHandledSignalRef = useRef(playSignal)
 	const progress = useSharedValue(0)
 
 	useEffect(() => {
-		if (!enabled || playSignal <= lastHandledSignalRef.current) {
+		if (!active || playSignal <= lastHandledSignalRef.current) {
 			lastHandledSignalRef.current = playSignal
 			return
 		}
@@ -227,16 +327,19 @@ const ChristmasLikeBurst = memo(function ChristmasLikeBurst({
 		return () => {
 			clearTimeout(hideTimer)
 		}
-	}, [enabled, playSignal, progress])
+	}, [active, playSignal, progress])
 
-	if (!visible || !enabled) return null
+	if (!visible || !active) return null
+
+	const particles =
+		resolvedTheme === 'newyear' ? NEWYEAR_BURST_PARTICLES : BURST_PARTICLES
 
 	return (
 		<View
 			pointerEvents='none'
 			style={styles.overlay}
 		>
-			{BURST_PARTICLES.map((spec) => (
+			{particles.map((spec) => (
 				<BurstParticle
 					key={spec.id}
 					spec={spec}

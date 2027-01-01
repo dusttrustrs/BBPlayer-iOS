@@ -26,7 +26,12 @@ import Svg, {
 	Path as SvgPath,
 } from 'react-native-svg'
 
-import { PLAYER_CHRISTMAS_GOLD } from './playerChristmasTheme'
+import type { ActiveFestivalThemeId } from '@/types/core/appStore'
+
+import {
+	PLAYER_CHRISTMAS_GOLD,
+	PLAYER_NEWYEAR_PALETTE,
+} from './playerChristmasTheme'
 
 interface SpectrumVisualizerProps {
 	isPlaying: boolean
@@ -35,6 +40,7 @@ interface SpectrumVisualizerProps {
 	verticalVisibleSpan?: number
 	maxBarHeight?: number
 	christmasTheme?: boolean
+	festivalTheme?: ActiveFestivalThemeId | null
 }
 
 interface HarmonicWaveVisualizerProps {
@@ -45,6 +51,7 @@ interface HarmonicWaveVisualizerProps {
 	verticalVisibleSpan?: number
 	maxBarHeight?: number
 	christmasTheme?: boolean
+	festivalTheme?: ActiveFestivalThemeId | null
 }
 
 const BAR_COUNT = 60
@@ -91,6 +98,10 @@ const WAVE_RING_SIN = WAVE_RING_ANGLES.map((a) => Math.sin(a))
 const HALO_SWEEP_COLORS = [...PLAYER_CHRISTMAS_GOLD.haloSweepColors]
 const WAVE_SWEEP_COLORS = [...PLAYER_CHRISTMAS_GOLD.waveSweepColors]
 const WAVE_SWEEP_COLORS_REV = PLAYER_CHRISTMAS_GOLD.waveSweepColors.toReversed()
+const NY_HALO_SWEEP_COLORS = [...PLAYER_NEWYEAR_PALETTE.haloSweepColors]
+const NY_WAVE_SWEEP_COLORS = [...PLAYER_NEWYEAR_PALETTE.waveSweepColors]
+const NY_WAVE_SWEEP_COLORS_REV =
+	PLAYER_NEWYEAR_PALETTE.waveSweepColors.toReversed()
 
 type WaveRingIndex = 0 | 1 | 2
 
@@ -358,17 +369,78 @@ function FineSnowflakeGlyph({
 	)
 }
 
+function FireworkStarGlyph({
+	r,
+	color,
+	opacity,
+	strokeWidth = 1.05,
+}: {
+	r: number
+	color: string
+	opacity: number
+	strokeWidth?: number
+}) {
+	return (
+		<G opacity={opacity}>
+			<Line
+				x1={0}
+				y1={-r}
+				x2={0}
+				y2={r}
+				stroke={color}
+				strokeWidth={strokeWidth}
+				strokeLinecap='round'
+			/>
+			<Line
+				x1={-r}
+				y1={0}
+				x2={r}
+				y2={0}
+				stroke={color}
+				strokeWidth={strokeWidth}
+				strokeLinecap='round'
+			/>
+			<Line
+				x1={-r * 0.52}
+				y1={-r * 0.52}
+				x2={r * 0.52}
+				y2={r * 0.52}
+				stroke='#FFF6E2'
+				strokeWidth={strokeWidth * 0.78}
+				strokeLinecap='round'
+			/>
+			<Line
+				x1={r * 0.52}
+				y1={-r * 0.52}
+				x2={-r * 0.52}
+				y2={r * 0.52}
+				stroke='#FFF6E2'
+				strokeWidth={strokeWidth * 0.78}
+				strokeLinecap='round'
+			/>
+			<SvgCircle
+				cx={0}
+				cy={0}
+				r={Math.max(1.1, r * 0.16)}
+				fill='#FFF8E8'
+			/>
+		</G>
+	)
+}
+
 /**
- * 封面外缘零光晕圣诞装饰（左上冬青红果、右下哑光金铃与红蝴蝶结、右上/左下细线雪花）
+ * 封面外缘零光晕节日装饰（圣诞：冬青/金铃/雪花；元旦：迷你宫灯/红结/金色烟花星）
  */
 const CoverChristmasOrnaments = memo(function CoverChristmasOrnaments({
 	size,
 	canvasPadding,
 	isCompact,
+	theme = 'christmas',
 }: {
 	size: number
 	canvasPadding: number
 	isCompact: boolean
+	theme?: ActiveFestivalThemeId
 }) {
 	const containerSize = size + canvasPadding * 2
 	const center = containerSize / 2
@@ -394,6 +466,142 @@ const CoverChristmasOrnaments = memo(function CoverChristmasOrnaments({
 		center + (rimRadius + 4 * scale) * Math.cos(flakeBottomLeftAngle)
 	const flakeBlY =
 		center + (rimRadius + 4 * scale) * Math.sin(flakeBottomLeftAngle)
+
+	if (theme === 'newyear') {
+		return (
+			<View
+				pointerEvents='none'
+				style={StyleSheet.absoluteFill}
+			>
+				<Svg
+					width={containerSize}
+					height={containerSize}
+					viewBox={`0 0 ${containerSize} ${containerSize}`}
+				>
+					{/* 左上 (~10:30)：迷你红金宫灯 */}
+					<G
+						transform={`translate(${hollyX} ${hollyY}) rotate(-18) scale(${scale})`}
+					>
+						<Line
+							x1={0}
+							y1={-12}
+							x2={0}
+							y2={-8.5}
+							stroke='#F2C360'
+							strokeWidth={1.1}
+							strokeLinecap='round'
+						/>
+						<SvgPath
+							d='M-3.5 -8.5 H3.5 V-6.2 H-3.5 Z'
+							fill='#F2C360'
+						/>
+						<SvgCircle
+							cx={0}
+							cy={0}
+							r={7}
+							fill='#D93242'
+							stroke='#F8D980'
+							strokeWidth={0.9}
+						/>
+						<Line
+							x1={0}
+							y1={-6.8}
+							x2={0}
+							y2={6.8}
+							stroke='#F8D980'
+							strokeWidth={0.75}
+							opacity={0.72}
+						/>
+						<SvgPath
+							d='M-3 6.2 H3 V8.2 H-3 Z'
+							fill='#F2C360'
+						/>
+						<Line
+							x1={0}
+							y1={8.2}
+							x2={0}
+							y2={13}
+							stroke='#F4C96B'
+							strokeWidth={1.15}
+							strokeLinecap='round'
+						/>
+					</G>
+
+					{/* 右下 (~4:30)：迷你中国结菱形挂饰 */}
+					<G
+						transform={`translate(${bellX} ${bellY}) rotate(-14) scale(${scale})`}
+					>
+						<SvgPath
+							d='M0 -8 L7.5 0 L0 8 L-7.5 0 Z'
+							fill='#D93242'
+							stroke='#F4C96B'
+							strokeWidth={0.95}
+						/>
+						<SvgPath
+							d='M0 -4.2 L4.2 0 L0 4.2 L-4.2 0 Z'
+							fill='none'
+							stroke='#FFF6E2'
+							strokeWidth={0.75}
+							opacity={0.85}
+						/>
+						<SvgCircle
+							cx={0}
+							cy={-8.8}
+							r={1.6}
+							fill='#F8D980'
+						/>
+						<Line
+							x1={0}
+							y1={8}
+							x2={0}
+							y2={13}
+							stroke='#E23D4B'
+							strokeWidth={1.15}
+							strokeLinecap='round'
+						/>
+						<Line
+							x1={-2}
+							y1={8.6}
+							x2={-2.8}
+							y2={12.4}
+							stroke='#F4C96B'
+							strokeWidth={0.85}
+							strokeLinecap='round'
+						/>
+						<Line
+							x1={2}
+							y1={8.6}
+							x2={2.8}
+							y2={12.4}
+							stroke='#F4C96B'
+							strokeWidth={0.85}
+							strokeLinecap='round'
+						/>
+					</G>
+
+					{/* 右上 (~1:45)：金色烟花星 */}
+					<G transform={`translate(${flakeTrX} ${flakeTrY})`}>
+						<FireworkStarGlyph
+							r={8.4 * scale}
+							color='#F8D980'
+							opacity={0.78}
+							strokeWidth={isCompact ? 0.9 : 1.15}
+						/>
+					</G>
+
+					{/* 左下 (~7:45)：小号绯红金星 */}
+					<G transform={`translate(${flakeBlX} ${flakeBlY})`}>
+						<FireworkStarGlyph
+							r={6.4 * scale}
+							color='#F28B6B'
+							opacity={0.68}
+							strokeWidth={isCompact ? 0.8 : 1.0}
+						/>
+					</G>
+				</Svg>
+			</View>
+		)
+	}
 
 	return (
 		<View
@@ -541,10 +749,18 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
 	christmasTheme = false,
+	festivalTheme,
 }: SpectrumVisualizerProps) {
+	const resolvedFestival: ActiveFestivalThemeId | null =
+		festivalTheme !== undefined
+			? festivalTheme
+			: christmasTheme
+				? 'christmas'
+				: null
+	const hasFestivalTheme = resolvedFestival !== null
 	const isCompact = maxBarHeight < 20
 	const canvasPadding =
-		maxBarHeight + GAP + (christmasTheme ? (isCompact ? 8 : 12) : 4)
+		maxBarHeight + GAP + (hasFestivalTheme ? (isCompact ? 8 : 12) : 4)
 	const strokeWidth = isCompact ? 2.4 : 4
 	const minBarHeight = isCompact ? 2 : 4
 	const reduceMotion = useReducedMotion()
@@ -731,6 +947,9 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 	const baseRadius = size / 2 + GAP
 	const centerVec = vec(center, center)
 
+	const haloColors =
+		resolvedFestival === 'newyear' ? NY_HALO_SWEEP_COLORS : HALO_SWEEP_COLORS
+
 	const christmasContent = (
 		<Group>
 			<Circle
@@ -743,7 +962,7 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={HALO_SWEEP_COLORS}
+					colors={haloColors}
 				/>
 			</Circle>
 			<Path
@@ -755,7 +974,7 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={HALO_SWEEP_COLORS}
+					colors={haloColors}
 				/>
 			</Path>
 		</Group>
@@ -770,7 +989,7 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 			}}
 		>
 			<Canvas style={{ flex: 1 }}>
-				{christmasTheme ? (
+				{hasFestivalTheme ? (
 					needsVerticalEdgeBlur ? (
 						<Mask
 							mode='alpha'
@@ -892,11 +1111,12 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 					/>
 				)}
 			</Canvas>
-			{christmasTheme && (
+			{resolvedFestival && (
 				<CoverChristmasOrnaments
 					size={size}
 					canvasPadding={canvasPadding}
 					isCompact={isCompact}
+					theme={resolvedFestival}
 				/>
 			)}
 		</View>
@@ -906,7 +1126,7 @@ export const SpectrumVisualizer = memo(function SpectrumVisualizer({
 /**
  * 环形谐波声波频谱（绕圆形歌曲封面一周）：
  * 3 条层叠谐波正弦圆环乘以 `|sin(θ - ψ)|^1.85` 窗函数，由低/中/高频实时 FFT 能量驱动。
- * 圣诞模式下移除节拍闪光与灯珠，采用清晰无光晕香槟金丝线配封面外缘圣诞挂件。
+ * 节日模式下移除节拍闪光与灯珠，采用清晰无光晕渐变丝线配封面外缘节日挂件。
  */
 export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	isPlaying,
@@ -916,10 +1136,18 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
 	christmasTheme = false,
+	festivalTheme,
 }: HarmonicWaveVisualizerProps) {
+	const resolvedFestival: ActiveFestivalThemeId | null =
+		festivalTheme !== undefined
+			? festivalTheme
+			: christmasTheme
+				? 'christmas'
+				: null
+	const hasFestivalTheme = resolvedFestival !== null
 	const isCompact = maxBarHeight < 20
 	const canvasPadding =
-		maxBarHeight + GAP + (christmasTheme ? (isCompact ? 8 : 12) : 4)
+		maxBarHeight + GAP + (hasFestivalTheme ? (isCompact ? 8 : 12) : 4)
 	const containerSize = size + canvasPadding * 2
 	const center = size / 2 + canvasPadding
 	const minRadius = size / 2 + GAP
@@ -932,16 +1160,16 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 	// [bass, mid, treble, phase1, phase2, phase3, envelopePhase]
 	const waveParams = useSharedValue<Float32Array>(
 		new Float32Array(
-			christmasTheme
+			hasFestivalTheme
 				? [0.12, 0.1, 0.07, 0, 0.9, 1.8, 0]
 				: [0, 0, 0, 0, 0.9, 1.8, 0],
 		),
 	)
 	const bufferRef = useRef(new Float32Array(SPECTRUM_SIZE))
 	const smoothRef = useRef({
-		bass: christmasTheme ? 0.12 : 0,
-		mid: christmasTheme ? 0.1 : 0,
-		treble: christmasTheme ? 0.07 : 0,
+		bass: hasFestivalTheme ? 0.12 : 0,
+		mid: hasFestivalTheme ? 0.1 : 0,
+		treble: hasFestivalTheme ? 0.07 : 0,
 		phase1: 0,
 		phase2: 0.9,
 		phase3: 1.8,
@@ -987,9 +1215,12 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 					const rawMid = sampleBandEnergy(rawData, 12, 54, 7)
 					const rawTreble = sampleBandEnergy(rawData, 54, 150, 12)
 
-					const floorBass = Math.max(rawBass, christmasTheme ? 0.16 : 0.14)
-					const floorMid = Math.max(rawMid, christmasTheme ? 0.13 : 0.11)
-					const floorTreble = Math.max(rawTreble, christmasTheme ? 0.09 : 0.08)
+					const floorBass = Math.max(rawBass, hasFestivalTheme ? 0.16 : 0.14)
+					const floorMid = Math.max(rawMid, hasFestivalTheme ? 0.13 : 0.11)
+					const floorTreble = Math.max(
+						rawTreble,
+						hasFestivalTheme ? 0.09 : 0.08,
+					)
 
 					s.bass = smoothWaveStep(s.bass, floorBass)
 					s.mid = smoothWaveStep(s.mid, floorMid)
@@ -1002,7 +1233,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 					s.envelopePhase =
 						(s.envelopePhase + dt * 0.55 * (0.85 + s.bass * 0.45)) %
 						(Math.PI * 200)
-				} else if (christmasTheme) {
+				} else if (hasFestivalTheme) {
 					s.bass = s.bass + (0.12 - s.bass) * 0.08
 					s.mid = s.mid + (0.1 - s.mid) * 0.08
 					s.treble = s.treble + (0.07 - s.treble) * 0.08
@@ -1039,14 +1270,14 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 
 				if (
 					(!isPlaying || reduceMotion) &&
-					!christmasTheme &&
+					!hasFestivalTheme &&
 					s.bass === 0 &&
 					s.mid === 0 &&
 					s.treble === 0
 				) {
 					return
 				}
-				if (reduceMotion && christmasTheme) {
+				if (reduceMotion && hasFestivalTheme) {
 					return
 				}
 			}
@@ -1063,7 +1294,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				cancelAnimationFrame(animationFrameId)
 			}
 		}
-	}, [waveParams, isPlaying, isAppActive, christmasTheme, reduceMotion])
+	}, [waveParams, isPlaying, isAppActive, hasFestivalTheme, reduceMotion])
 
 	const primaryRingPath = useDerivedValue(() => {
 		'worklet'
@@ -1073,9 +1304,9 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 			minRadius,
 			maxBarHeight,
 			waveParams.value,
-			christmasTheme,
+			hasFestivalTheme,
 		)
-	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
+	}, [center, hasFestivalTheme, maxBarHeight, minRadius, waveParams])
 
 	const secondaryRingPath = useDerivedValue(() => {
 		'worklet'
@@ -1085,9 +1316,9 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 			minRadius,
 			maxBarHeight,
 			waveParams.value,
-			christmasTheme,
+			hasFestivalTheme,
 		)
-	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
+	}, [center, hasFestivalTheme, maxBarHeight, minRadius, waveParams])
 
 	const tertiaryRingPath = useDerivedValue(() => {
 		'worklet'
@@ -1097,18 +1328,24 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 			minRadius,
 			maxBarHeight,
 			waveParams.value,
-			christmasTheme,
+			hasFestivalTheme,
 		)
-	}, [center, christmasTheme, maxBarHeight, minRadius, waveParams])
+	}, [center, hasFestivalTheme, maxBarHeight, minRadius, waveParams])
 
 	const accentColor = secondaryColor ?? color
 	const centerVec = vec(center, center)
-	const primaryColors = christmasTheme
-		? WAVE_SWEEP_COLORS
-		: [color, accentColor, color, accentColor, color]
-	const altColors = christmasTheme
-		? WAVE_SWEEP_COLORS_REV
-		: [accentColor, color, accentColor, color, accentColor]
+	const primaryColors =
+		resolvedFestival === 'newyear'
+			? NY_WAVE_SWEEP_COLORS
+			: resolvedFestival === 'christmas'
+				? WAVE_SWEEP_COLORS
+				: [color, accentColor, color, accentColor, color]
+	const altColors =
+		resolvedFestival === 'newyear'
+			? NY_WAVE_SWEEP_COLORS_REV
+			: resolvedFestival === 'christmas'
+				? WAVE_SWEEP_COLORS_REV
+				: [accentColor, color, accentColor, color, accentColor]
 
 	const overflowEachSide =
 		verticalVisibleSpan !== undefined
@@ -1133,7 +1370,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 			<Path
 				path={primaryRingPath}
 				style='fill'
-				opacity={christmasTheme ? 0.045 : 0.14}
+				opacity={hasFestivalTheme ? 0.045 : 0.14}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1147,7 +1384,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				style='stroke'
 				strokeWidth={tertiaryStroke}
 				strokeJoin='round'
-				opacity={christmasTheme ? 0.42 : 0.32}
+				opacity={hasFestivalTheme ? 0.42 : 0.32}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1161,7 +1398,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				style='stroke'
 				strokeWidth={secondaryStroke}
 				strokeJoin='round'
-				opacity={christmasTheme ? 0.62 : 0.56}
+				opacity={hasFestivalTheme ? 0.62 : 0.56}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1169,8 +1406,8 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				/>
 			</Path>
 
-			{/* 非圣诞模式保留柔和外晕；圣诞模式完全取消模糊光晕以防刺眼闪光 */}
-			{!christmasTheme && (
+			{/* 非节日模式保留柔和外晕；节日模式完全取消模糊光晕以防刺眼闪光 */}
+			{!hasFestivalTheme && (
 				<Path
 					path={primaryRingPath}
 					color={color}
@@ -1192,7 +1429,7 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 				style='stroke'
 				strokeWidth={primaryStroke}
 				strokeJoin='round'
-				opacity={christmasTheme ? 0.85 : 0.9}
+				opacity={hasFestivalTheme ? 0.85 : 0.9}
 			>
 				<SweepGradient
 					c={centerVec}
@@ -1241,11 +1478,12 @@ export const HarmonicWaveVisualizer = memo(function HarmonicWaveVisualizer({
 					waveContent
 				)}
 			</Canvas>
-			{christmasTheme && (
+			{resolvedFestival && (
 				<CoverChristmasOrnaments
 					size={size}
 					canvasPadding={canvasPadding}
 					isCompact={isCompact}
+					theme={resolvedFestival}
 				/>
 			)}
 		</View>
@@ -1257,15 +1495,17 @@ interface ChristmasCoverHaloProps {
 	size: number
 	verticalVisibleSpan?: number
 	maxBarHeight?: number
+	festivalTheme?: ActiveFestivalThemeId
 }
 
 /**
- * 关闭音频频谱时，播放器圣诞主题下的安静双环香槟金细线花环与零光晕挂件
+ * 关闭音频频谱时，播放器节日主题下的安静双环细线花环与零光晕挂件
  */
 export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 	size,
 	verticalVisibleSpan,
 	maxBarHeight = MAX_BAR_HEIGHT,
+	festivalTheme = 'christmas',
 }: ChristmasCoverHaloProps) {
 	const isCompact = maxBarHeight < 20
 	const canvasPadding = maxBarHeight + GAP + (isCompact ? 8 : 12)
@@ -1273,6 +1513,12 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 	const center = size / 2 + canvasPadding
 	const baseRadius = size / 2 + GAP + 3
 	const centerVec = vec(center, center)
+	const outerColors =
+		festivalTheme === 'newyear'
+			? NY_WAVE_SWEEP_COLORS_REV
+			: WAVE_SWEEP_COLORS_REV
+	const innerColors =
+		festivalTheme === 'newyear' ? NY_HALO_SWEEP_COLORS : HALO_SWEEP_COLORS
 
 	const overflowEachSide =
 		verticalVisibleSpan !== undefined
@@ -1303,7 +1549,7 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={WAVE_SWEEP_COLORS_REV}
+					colors={outerColors}
 				/>
 			</Circle>
 			<Circle
@@ -1316,7 +1562,7 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 			>
 				<SweepGradient
 					c={centerVec}
-					colors={HALO_SWEEP_COLORS}
+					colors={innerColors}
 				/>
 			</Circle>
 		</Group>
@@ -1365,6 +1611,7 @@ export const ChristmasCoverHalo = memo(function ChristmasCoverHalo({
 				size={size}
 				canvasPadding={canvasPadding}
 				isCompact={isCompact}
+				theme={festivalTheme}
 			/>
 		</View>
 	)

@@ -149,12 +149,18 @@ export const useAppStore = create<AppState>()(
 					transparentBBPlayerCard: false,
 					enableSplitPlayerLayout: false,
 					enableFloatingTabBar: false,
-					enableChristmasTheme: true,
+					enableChristmasTheme: false,
 					enablePlayerChristmasTheme: true,
 					enableChristmasSnow: true,
 					christmasSnowSpeed: 1,
 					christmasLightsIdleMode: 'steady',
 					christmasLightsPlayingMode: 'steady',
+					festivalTheme: 'newyear',
+					enablePlayerFestivalTheme: true,
+					enableFestivalAmbientEffect: true,
+					festivalAmbientSpeed: 1,
+					festivalLightsIdleMode: 'steady',
+					festivalLightsPlayingMode: 'steady',
 					collapseListeningHeatmap: false,
 					themeColor: undefined,
 					adaptiveBackground: false,
@@ -455,6 +461,55 @@ export const useAppStore = create<AppState>()(
 					) {
 						mergedState.settings.separateCustomFonts = true
 					}
+
+					if (typedPersistedState.settings.festivalTheme === undefined) {
+						mergedState.settings.festivalTheme =
+							typedPersistedState.settings.enableChristmasTheme === false
+								? 'none'
+								: 'christmas'
+					}
+					if (
+						typedPersistedState.settings.enablePlayerFestivalTheme ===
+							undefined &&
+						typedPersistedState.settings.enablePlayerChristmasTheme !==
+							undefined
+					) {
+						mergedState.settings.enablePlayerFestivalTheme =
+							typedPersistedState.settings.enablePlayerChristmasTheme
+					}
+					if (
+						typedPersistedState.settings.enableFestivalAmbientEffect ===
+							undefined &&
+						typedPersistedState.settings.enableChristmasSnow !== undefined
+					) {
+						mergedState.settings.enableFestivalAmbientEffect =
+							typedPersistedState.settings.enableChristmasSnow
+					}
+					if (
+						typedPersistedState.settings.festivalAmbientSpeed === undefined &&
+						typedPersistedState.settings.christmasSnowSpeed !== undefined
+					) {
+						mergedState.settings.festivalAmbientSpeed =
+							typedPersistedState.settings.christmasSnowSpeed
+					}
+					if (
+						typedPersistedState.settings.festivalLightsIdleMode === undefined &&
+						typedPersistedState.settings.christmasLightsIdleMode !== undefined
+					) {
+						mergedState.settings.festivalLightsIdleMode =
+							typedPersistedState.settings.christmasLightsIdleMode
+					}
+					if (
+						typedPersistedState.settings.festivalLightsPlayingMode ===
+							undefined &&
+						typedPersistedState.settings.christmasLightsPlayingMode !==
+							undefined
+					) {
+						mergedState.settings.festivalLightsPlayingMode =
+							typedPersistedState.settings.christmasLightsPlayingMode
+					}
+					mergedState.settings.enableChristmasTheme =
+						mergedState.settings.festivalTheme === 'christmas'
 
 					if (oldSentry === false || oldAnalytics === false) {
 						mergedState.settings.enableDataCollection = false

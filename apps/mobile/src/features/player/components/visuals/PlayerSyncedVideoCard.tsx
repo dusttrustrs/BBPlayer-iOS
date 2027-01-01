@@ -23,8 +23,8 @@ import Animated, {
 import ActivityIndicator from '@/components/common/ActivityIndicator'
 import { EASING_EMPHASIZED_DECEL, SPRING_SMOOTH } from '@/constants/motion'
 import {
-	PLAYER_CHRISTMAS_GOLD,
-	usePlayerChristmasThemeEnabled,
+	getPlayerFestivalPalette,
+	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
@@ -80,7 +80,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	)
 	const setVideoZoomed = usePlayerVideoStore((state) => state.setVideoZoomed)
 	const isPlaying = useIsPlaying()
-	const isChristmasTheme = usePlayerChristmasThemeEnabled()
+	const playerFestivalTheme = usePlayerFestivalTheme()
 
 	const [hudVisible, setHudVisible] = useState(true)
 	const [qualityMenuOpen, setQualityMenuOpen] = useState(false)
@@ -291,15 +291,20 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 
 	if (!videoCtx) return null
 
-	const borderColor = isChristmasTheme
-		? 'rgba(255, 214, 140, 0.28)'
-		: 'rgba(255, 255, 255, 0.16)'
-	const accentColor = isChristmasTheme
-		? PLAYER_CHRISTMAS_GOLD.champagneBright
-		: '#FFFFFF'
-	const activeBtnBg = isChristmasTheme
-		? 'rgba(232, 197, 123, 0.28)'
-		: 'rgba(255, 255, 255, 0.24)'
+	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
+	const borderColor =
+		playerFestivalTheme === 'newyear'
+			? 'rgba(248, 212, 130, 0.32)'
+			: playerFestivalTheme === 'christmas'
+				? 'rgba(255, 214, 140, 0.28)'
+				: 'rgba(255, 255, 255, 0.16)'
+	const accentColor = festivalPalette?.accentColor ?? '#FFFFFF'
+	const activeBtnBg =
+		playerFestivalTheme === 'newyear'
+			? 'rgba(218, 68, 80, 0.32)'
+			: playerFestivalTheme === 'christmas'
+				? 'rgba(232, 197, 123, 0.28)'
+				: 'rgba(255, 255, 255, 0.24)'
 	const btnSize = compact ? 30 : 34
 	const iconSize = compact ? 17 : 19
 	const showQualitySwitcher = videoCtx.availableQualities.length > 0
@@ -538,9 +543,12 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 												compact && styles.qualityOptionPillCompact,
 												isSelected && {
 													backgroundColor: activeBtnBg,
-													borderColor: isChristmasTheme
-														? 'rgba(255, 214, 140, 0.45)'
-														: 'rgba(255, 255, 255, 0.42)',
+													borderColor:
+														playerFestivalTheme === 'newyear'
+															? 'rgba(248, 212, 130, 0.48)'
+															: playerFestivalTheme === 'christmas'
+																? 'rgba(255, 214, 140, 0.45)'
+																: 'rgba(255, 255, 255, 0.42)',
 												},
 												{ opacity: pressed ? 0.72 : 1 },
 											]}
