@@ -16,6 +16,7 @@ import {
 } from 'react-native'
 import Animated, {
 	cancelAnimation,
+	clamp,
 	Easing,
 	useAnimatedStyle,
 	useReducedMotion,
@@ -33,6 +34,7 @@ import Svg, {
 	Stop,
 } from 'react-native-svg'
 
+import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import { nowPlayingBarStore$ } from '@/hooks/stores/nowPlayingBarStore'
 import useAppStore from '@/hooks/stores/useAppStore'
 
@@ -401,6 +403,17 @@ export const NativeTabBarChristmasOverlay = memo(
 		const { width: windowWidth, height: windowHeight } = useWindowDimensions()
 		const colorScheme = useColorScheme()
 		const isDark = colorScheme === 'dark'
+		const { morphSurfaceOpacity, progress, isDismissDragging, transitionMode } =
+			usePlayerExpansion()
+		const morphHideStyle = useAnimatedStyle(() => {
+			if (
+				morphSurfaceOpacity.value > 0.01 ||
+				(isDismissDragging.value && transitionMode.value === 1)
+			) {
+				return { opacity: clamp(1 - progress.value * 5, 0, 1) }
+			}
+			return { opacity: 1 }
+		})
 		const [measuredEntry, setMeasuredEntry] = useState<{
 			key: string
 			frame: NativeTabBarPillFrame
@@ -532,7 +545,7 @@ export const NativeTabBarChristmasOverlay = memo(
 		const pillHeight = measuredFrame?.height ?? fallbackHeight
 
 		return (
-			<View
+			<Animated.View
 				pointerEvents='none'
 				style={[
 					styles.nativePillOverlay,
@@ -542,6 +555,7 @@ export const NativeTabBarChristmasOverlay = memo(
 						width: pillWidth,
 						height: pillHeight,
 					},
+					morphHideStyle,
 				]}
 			>
 				<LiquidGlassChristmasLights
@@ -549,7 +563,7 @@ export const NativeTabBarChristmasOverlay = memo(
 					height={pillHeight}
 					isDark={isDark}
 				/>
-			</View>
+			</Animated.View>
 		)
 	},
 )

@@ -74,10 +74,10 @@ export const DEFAULT_BAR_ORIGIN: BarOrigin = {
 
 export const MORPH_SPRING = {
 	mass: 1,
-	stiffness: 240,
-	damping: 32,
-	restDisplacementThreshold: 0.001,
-	restSpeedThreshold: 0.01,
+	stiffness: 260,
+	damping: 33,
+	restDisplacementThreshold: 0.006,
+	restSpeedThreshold: 0.06,
 } as const
 
 export interface CoverTarget {
@@ -117,7 +117,13 @@ function useExpansionState() {
 	const startMorphDismissRef = useRef<
 		((startProgress: number, velocity: number) => void) | null
 	>(null)
-	const popPlayerForMorphRef = useRef<(() => void) | null>(null)
+	const prepareMorphDismissRef = useRef<(() => void) | null>(null)
+	const cancelMorphDismissRef = useRef<(() => void) | null>(null)
+	const preparePlayerMorphDismissRef = useRef<(() => void) | null>(null)
+	const restorePlayerSlideAnimationRef = useRef<(() => void) | null>(null)
+	const popPlayerForMorphRef = useRef<((onPopped?: () => void) => void) | null>(
+		null,
+	)
 
 	const scrollX = useSharedValue(0)
 	const hintOffset = useSharedValue(0)
@@ -160,6 +166,10 @@ function useExpansionState() {
 			transitionMode,
 			barRectSv,
 			startMorphDismissRef,
+			prepareMorphDismissRef,
+			cancelMorphDismissRef,
+			preparePlayerMorphDismissRef,
+			restorePlayerSlideAnimationRef,
 			popPlayerForMorphRef,
 			cover,
 			coverRotation,
@@ -228,6 +238,8 @@ export function usePlayerDismissGesture({
 		isDismissDragging,
 		active$,
 		startMorphDismissRef,
+		prepareMorphDismissRef,
+		cancelMorphDismissRef,
 	} = usePlayerExpansion()
 	const active = useValue(active$)
 	const { height } = useWindowDimensions()
@@ -243,6 +255,14 @@ export function usePlayerDismissGesture({
 		[startMorphDismissRef],
 	)
 
+	const triggerPrepareMorphDismiss = useCallback(() => {
+		prepareMorphDismissRef.current?.()
+	}, [prepareMorphDismissRef])
+
+	const triggerCancelMorphDismiss = useCallback(() => {
+		cancelMorphDismissRef.current?.()
+	}, [cancelMorphDismissRef])
+
 	return usePanGesture({
 		enabled: enabled && active,
 		activeOffsetY: canSwipeUp ? [-14, 10] : 10,
@@ -257,6 +277,7 @@ export function usePlayerDismissGesture({
 				cancelAnimation(progress)
 				progress.set(1)
 				start.set(1)
+				scheduleOnRN(triggerPrepareMorphDismiss)
 			}
 		},
 		onUpdate: (event) => {
@@ -269,6 +290,7 @@ export function usePlayerDismissGesture({
 					cancelAnimation(progress)
 					progress.set(1)
 					start.set(1)
+					scheduleOnRN(triggerPrepareMorphDismiss)
 				} else if (event.translationY < -8 && canSwipeUp) {
 					gestureMode.set(-1)
 				}
@@ -291,6 +313,7 @@ export function usePlayerDismissGesture({
 							if (finished) {
 								isDismissDragging.set(false)
 								transitionMode.set(0)
+								scheduleOnRN(triggerCancelMorphDismiss)
 							}
 						}),
 					)
