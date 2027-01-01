@@ -5,6 +5,7 @@ import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated'
 
 import { formatAudioQualityLabel } from '@/constants/audioQuality'
 import useCurrentTrack from '@/hooks/player/useCurrentTrack'
+import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
 import usePreferredAudioQuality from '@/hooks/player/usePreferredAudioQuality'
 import { useModalStore } from '@/hooks/stores/useModalStore'
 
@@ -26,10 +27,17 @@ export function MusicFunctionalMenu({
 	const router = useRouter()
 	const { colors } = useTheme()
 	const currentTrack = useCurrentTrack()
+	const { sleepTimer, sleepEndTime } = usePlaybackOptions()
 	const openModal = useModalStore((state) => state.open)
 	const audioQualityLabel = formatAudioQualityLabel(usePreferredAudioQuality())
 	const [playbackControlsExpanded, setPlaybackControlsExpanded] =
 		useState(false)
+	const sleepTimerActive = Boolean(sleepTimer?.waiting || sleepEndTime)
+	const sleepTimerLabel = sleepTimer?.waiting
+		? '播完本曲'
+		: sleepEndTime
+			? '已定时'
+			: '定时关闭'
 
 	const handleSearchLyrics = () =>
 		handleAction(() => {
@@ -51,8 +59,8 @@ export function MusicFunctionalMenu({
 					}
 				/>
 				<HighFreqButton
-					icon='timer-outline'
-					label='定时关闭'
+					icon={sleepTimerActive ? 'timer' : 'timer-outline'}
+					label={sleepTimerLabel}
 					onPress={() => handleAction(() => openModal('SleepTimer', undefined))}
 				/>
 				<PlayerDownloadButton onAction={handleAction} />

@@ -37,6 +37,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { SPRING_SMOOTH } from '@/constants/motion'
 import { PlayerCommentsCard } from '@/features/player/components/comments/PlayerCommentsCard'
 import { AppVolumeSlider } from '@/features/player/components/controls/AppVolumeSlider'
 import { PlayerControls } from '@/features/player/components/controls/PlayerControls'
@@ -187,10 +188,36 @@ const PlayerMainTab = memo(function PlayerMainTab({
 	const [controlsMeasuredHeight, setControlsMeasuredHeight] = useState<
 		number | null
 	>(null)
+	const [videoLyricsDismissed, setVideoLyricsDismissed] = useState(false)
+	const [videoTopGroupHeight, setVideoTopGroupHeight] = useState<number | null>(
+		null,
+	)
 	const isPodcastMode = mode === 'podcast'
 	const isVideoModeSV = useSharedValue(isVideoMode)
 	const isPodcastVideoSV = useSharedValue(isVideoMode && isPodcastMode)
 	const podcastToolbarHeightSV = useSharedValue(0)
+	const videoCollapsedOffsetSV = useSharedValue(0)
+
+	const handleDismissVideoLyrics = useCallback(() => {
+		setVideoLyricsDismissed(true)
+	}, [])
+
+	const handleVideoTopGroupLayout = useCallback((e: LayoutChangeEvent) => {
+		const nextH = Math.round(e.nativeEvent.layout.height)
+		if (nextH > 0) {
+			setVideoTopGroupHeight((prev) =>
+				prev !== null && Math.abs(prev - nextH) <= 2 ? prev : nextH,
+			)
+		}
+	}, [])
+
+	useEffect(() => {
+		if (!isVideoMode) {
+			setVideoLyricsDismissed(false)
+			setVideoTopGroupHeight(null)
+			videoCollapsedOffsetSV.set(0)
+		}
+	}, [isVideoMode, videoCollapsedOffsetSV])
 
 	useEffect(() => {
 		isVideoModeSV.set(isVideoMode)
@@ -695,7 +722,40 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		portraitVideoHeightPre -
 		estimatedControlsHeight
 	const showVideoTitleBlock = availableVideoMetaSpace >= 76
-	const showVideoLyricsPreview = availableVideoMetaSpace >= 168
+	const showVideoLyricsPreview =
+		availableVideoMetaSpace >= 168 && !videoLyricsDismissed
+	const effectiveTopGroupHeight =
+		videoTopGroupHeight ??
+		Math.max(
+			portraitVideoHeightPre,
+			height -
+				portraitVideoNormalTop -
+				estimatedControlsHeight -
+				(isTabletPortraitPre ? 76 : 64),
+		)
+	const rawFreeGap = Math.max(
+		0,
+		effectiveTopGroupHeight - portraitVideoHeightPre,
+	)
+	const desiredTitleGap = Math.max(
+		18,
+		Math.min(rawFreeGap * 0.26, isTabletPortraitPre ? 44 : 34),
+	)
+	const collapsedVideoOffsetY =
+		isVideoMode &&
+		!isLandscape &&
+		!showVideoLyricsPreview &&
+		showVideoTitleBlock
+			? Math.max(0, Math.round(rawFreeGap - desiredTitleGap))
+			: 0
+
+	useEffect(() => {
+		if (!isVideoMode) {
+			videoCollapsedOffsetSV.set(0)
+			return
+		}
+		videoCollapsedOffsetSV.set(withSpring(collapsedVideoOffsetY, SPRING_SMOOTH))
+	}, [isVideoMode, collapsedVideoOffsetY, videoCollapsedOffsetSV])
 
 	useEffect(() => {
 		if (!reportExpansionTarget) return
@@ -761,7 +821,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 						interpolate(
 							prog,
 							[0, 1],
-							[0, portraitVideoImmersiveTop - portraitVideoNormalTop],
+							[
+								videoCollapsedOffsetSV.value,
+								portraitVideoImmersiveTop - portraitVideoNormalTop,
+							],
 							Extrapolation.CLAMP,
 						) +
 						(isPodcastVideoSV.value ? prog * podcastToolbarHeightSV.value : 0),
@@ -775,6 +838,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 		portraitVideoNormalTop,
 		isPodcastVideoSV,
 		podcastToolbarHeightSV,
+		videoCollapsedOffsetSV,
 	])
 
 	const videoImmersiveLyricsStyle = useAnimatedStyle(() => {
@@ -951,10 +1015,10 @@ const PlayerMainTab = memo(function PlayerMainTab({
 								{isVideoMode ? (
 									<View style={styles.portraitVideoContainer}>
 										<View
+											onLayout={handleVideoTopGroupLayout}
 											style={[
 												styles.portraitVideoTopGroup,
-												showVideoLyricsPreview &&
-													styles.portraitVideoTopGroupExpanded,
+												styles.portraitVideoTopGroupExpanded,
 											]}
 										>
 											<Animated.View
@@ -982,6 +1046,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 											</Animated.View>
 											{showVideoLyricsPreview && (
 												<Animated.View
+													exiting={FadeOut.duration(160)}
 													pointerEvents={immersiveMode ? 'none' : 'auto'}
 													style={[
 														styles.portraitVideoAlignedSlot,
@@ -997,6 +1062,7 @@ const PlayerMainTab = memo(function PlayerMainTab({
 														isPodcast={isPodcastMode}
 														expanded
 														onPress={() => jumpTo('lyrics')}
+														onClose={handleDismissVideoLyrics}
 														style={[
 															styles.portraitVideoPreviewCard,
 															styles.portraitVideoPreviewCardExpanded,

@@ -19,11 +19,9 @@ import Animated, {
 	withTiming,
 } from 'react-native-reanimated'
 import Svg, {
-	Circle,
 	Defs,
 	LinearGradient as SvgLinearGradient,
 	Path,
-	Rect,
 	Stop,
 } from 'react-native-svg'
 
@@ -33,6 +31,10 @@ import ChristmasSantaSleighThumb, {
 	SANTA_THUMB_HEIGHT,
 	SANTA_THUMB_WIDTH,
 } from './ChristmasSantaSleighThumb'
+import NewYearFirecrackerThumb, {
+	FIRECRACKER_THUMB_HEIGHT,
+	FIRECRACKER_THUMB_WIDTH,
+} from './NewYearFirecrackerThumb'
 import { getPlayerFestivalPalette } from './playerChristmasTheme'
 
 interface ChristmasWavyProgressBarProps {
@@ -52,92 +54,6 @@ interface ChristmasWavyProgressBarProps {
 const WAVE_LENGTH = 30
 const WAVE_SVG_WIDTH = 1350
 const WAVE_SVG_HEIGHT = 24
-const NY_THUMB_SIZE = 30
-
-const NewYearLanternThumb = memo(function NewYearLanternThumb() {
-	return (
-		<Svg
-			width={NY_THUMB_SIZE}
-			height={NY_THUMB_SIZE}
-			viewBox='0 0 30 30'
-			pointerEvents='none'
-		>
-			<Defs>
-				<SvgLinearGradient
-					id='nyLanternGrad'
-					x1='0%'
-					y1='0%'
-					x2='100%'
-					y2='100%'
-				>
-					<Stop
-						offset='0%'
-						stopColor='#FF6670'
-					/>
-					<Stop
-						offset='52%'
-						stopColor='#D92F3E'
-					/>
-					<Stop
-						offset='100%'
-						stopColor='#A31D2A'
-					/>
-				</SvgLinearGradient>
-			</Defs>
-			{/* 顶部挂环与金盖 */}
-			<Path
-				d='M15 2.4 V5.4'
-				stroke='#F4C96B'
-				strokeWidth={1.3}
-				strokeLinecap='round'
-			/>
-			<Rect
-				x={10.8}
-				y={5.1}
-				width={8.4}
-				height={2.6}
-				rx={1.1}
-				fill='#F2BE54'
-				stroke='#C78A22'
-				strokeWidth={0.5}
-			/>
-			{/* 圆润宫灯灯身 */}
-			<Circle
-				cx={15}
-				cy={14.8}
-				r={7.6}
-				fill='url(#nyLanternGrad)'
-				stroke='#F8D482'
-				strokeWidth={0.85}
-			/>
-			{/* 纵向金骨纹路 */}
-			<Path
-				d='M15 7.4 V22.2 M15 7.4 C11.4 10.6 11.4 19 15 22.2 M15 7.4 C18.6 10.6 18.6 19 15 22.2'
-				stroke='#F8D98A'
-				strokeWidth={0.7}
-				strokeOpacity={0.75}
-				fill='none'
-			/>
-			{/* 底部金托与流苏 */}
-			<Rect
-				x={11.4}
-				y={21.8}
-				width={7.2}
-				height={2.2}
-				rx={1}
-				fill='#F2BE54'
-				stroke='#C78A22'
-				strokeWidth={0.45}
-			/>
-			<Path
-				d='M15 24 V28.1 M13.7 24.4 L13.1 27.6 M16.3 24.4 L16.9 27.6'
-				stroke='#F4C96B'
-				strokeWidth={1.05}
-				strokeLinecap='round'
-			/>
-		</Svg>
-	)
-})
 
 function buildSineWavePath(): string {
 	const a = 4.5
@@ -168,8 +84,8 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 }: ChristmasWavyProgressBarProps) {
 	const isDark = useColorScheme() !== 'light'
 	const isNewYear = theme === 'newyear'
-	const thumbWidth = isNewYear ? NY_THUMB_SIZE : SANTA_THUMB_WIDTH
-	const thumbHeight = isNewYear ? NY_THUMB_SIZE : SANTA_THUMB_HEIGHT
+	const thumbWidth = isNewYear ? FIRECRACKER_THUMB_WIDTH : SANTA_THUMB_WIDTH
+	const thumbHeight = isNewYear ? FIRECRACKER_THUMB_HEIGHT : SANTA_THUMB_HEIGHT
 	const palette = getPlayerFestivalPalette(theme)
 	const [sliderWidth, setSliderWidth] = useState(0)
 	const [panHandlers, setPanHandlers] = useState<GestureResponderHandlers>({})
@@ -372,6 +288,12 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		}
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const rawLeft = clamped * sliderWidth
+		if (isNewYear) {
+			return {
+				width: rawLeft,
+				height: '100%',
+			}
+		}
 		const minCenter = thumbWidth / 2 - 6
 		const maxCenter = Math.max(minCenter, sliderWidth - thumbWidth / 2 + 6)
 		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
@@ -380,7 +302,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 			width: activeW,
 			height: '100%',
 		}
-	}, [localProgress, sliderWidth, thumbWidth])
+	}, [isNewYear, localProgress, sliderWidth, thumbWidth])
 
 	const inactiveLineAnimatedStyle = useAnimatedStyle(() => {
 		'worklet'
@@ -393,6 +315,13 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		}
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const rawLeft = clamped * sliderWidth
+		if (isNewYear) {
+			return {
+				left: rawLeft,
+				right: 4,
+				opacity: clamped >= 0.99 ? 0 : 1,
+			}
+		}
 		const minCenter = thumbWidth / 2 - 6
 		const maxCenter = Math.max(minCenter, sliderWidth - thumbWidth / 2 + 6)
 		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
@@ -402,7 +331,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 			right: 4,
 			opacity: clamped >= 0.97 ? 0 : 1,
 		}
-	}, [localProgress, sliderWidth, thumbWidth])
+	}, [isNewYear, localProgress, sliderWidth, thumbWidth])
 
 	const flatInactiveSegmentStyle = useAnimatedStyle(() => {
 		'worklet'
@@ -415,6 +344,13 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		}
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const rawLeft = clamped * sliderWidth
+		if (isNewYear) {
+			return {
+				left: rawLeft,
+				right: 0,
+				opacity: clamped >= 0.99 ? 0 : 1,
+			}
+		}
 		const minCenter = thumbWidth / 2 - 6
 		const maxCenter = Math.max(minCenter, sliderWidth - thumbWidth / 2 + 6)
 		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
@@ -424,15 +360,15 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 			right: 0,
 			opacity: clamped >= 0.97 ? 0 : 1,
 		}
-	}, [localProgress, sliderWidth, thumbWidth])
+	}, [isNewYear, localProgress, sliderWidth, thumbWidth])
 
 	const endDotAnimatedStyle = useAnimatedStyle(() => {
 		'worklet'
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		return {
-			opacity: clamped >= 0.97 ? 0 : 1,
+			opacity: clamped >= (isNewYear ? 0.99 : 0.97) ? 0 : 1,
 		}
-	}, [localProgress])
+	}, [isNewYear, localProgress])
 
 	const animatedWaveStyle = useAnimatedStyle(() => {
 		'worklet'
@@ -462,10 +398,21 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		'worklet'
 		const clamped = Math.max(0, Math.min(1, localProgress.value))
 		const rawLeft = clamped * sliderWidth
+		const tiltDeg = dragDirShared.value * 4
+		if (isNewYear) {
+			const maxTx = Math.max(0, sliderWidth - thumbWidth)
+			const tx = Math.max(0, Math.min(maxTx, rawLeft - thumbWidth * 0.78))
+			return {
+				transform: [
+					{ translateX: tx },
+					{ scale: thumbScale.value },
+					{ rotate: `${tiltDeg}deg` },
+				],
+			}
+		}
 		const minCenter = thumbWidth / 2 - 6
 		const maxCenter = Math.max(minCenter, sliderWidth - thumbWidth / 2 + 6)
 		const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
-		const tiltDeg = dragDirShared.value * 4
 		return {
 			transform: [
 				{ translateX: center - thumbWidth / 2 },
@@ -473,7 +420,14 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				{ rotate: `${tiltDeg}deg` },
 			],
 		}
-	}, [dragDirShared, localProgress, sliderWidth, thumbScale, thumbWidth])
+	}, [
+		dragDirShared,
+		isNewYear,
+		localProgress,
+		sliderWidth,
+		thumbScale,
+		thumbWidth,
+	])
 
 	const waveGradientId = isNewYear ? 'nyWaveShimmer' : 'xmasWaveShimmer'
 
@@ -484,7 +438,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 			hitSlop={{ top: 15, bottom: 15, left: 0, right: 0 }}
 			{...panHandlers}
 		>
-			{/* 波浪轨道（播放中且未拖拽时显示，左右两端干净截断在动图外侧） */}
+			{/* 波浪轨道（播放中且未拖拽时显示；元旦主题保持连续不截断） */}
 			<Animated.View
 				pointerEvents='none'
 				style={[styles.waveTrackContainer, waveTrackVisibilityStyle]}
@@ -614,7 +568,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				</Animated.View>
 			</Animated.View>
 
-			{/* 平直渐变轨道（暂停/拖拽/关闭波浪时显示，同样避开节日滑块主体） */}
+			{/* 平直渐变轨道（暂停/拖拽/关闭波浪时显示；元旦主题保持连续不截断） */}
 			<Animated.View
 				pointerEvents='none'
 				style={[styles.track, trackAnimatedStyle, flatTrackVisibilityStyle]}
@@ -654,7 +608,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 				</View>
 			)}
 
-			{/* 节日滑块位于播放进度指示点中心 */}
+			{/* 节日滑块：元旦鞭炮贴合进度条上缘且燃放端对齐当前进度；圣诞雪橇位于指示点中心 */}
 			<Animated.View
 				pointerEvents='none'
 				style={[
@@ -662,12 +616,16 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 					{
 						width: thumbWidth,
 						height: thumbHeight,
-						marginTop: -thumbHeight / 2,
+						marginTop: isNewYear ? -thumbHeight + 4 : -thumbHeight / 2,
 					},
 					sleighThumbStyle,
 				]}
 			>
-				{isNewYear ? <NewYearLanternThumb /> : <ChristmasSantaSleighThumb />}
+				{isNewYear ? (
+					<NewYearFirecrackerThumb />
+				) : (
+					<ChristmasSantaSleighThumb />
+				)}
 			</Animated.View>
 		</View>
 	)
@@ -685,6 +643,7 @@ const styles = StyleSheet.create({
 		right: 0,
 		borderRadius: 2,
 		overflow: 'hidden',
+		zIndex: 1,
 	},
 	activeTrack: {
 		position: 'absolute',
@@ -707,6 +666,7 @@ const styles = StyleSheet.create({
 		height: 24,
 		justifyContent: 'center',
 		overflow: 'hidden',
+		zIndex: 1,
 	},
 	inactiveLine: {
 		position: 'absolute',
@@ -734,6 +694,7 @@ const styles = StyleSheet.create({
 		top: 0,
 		bottom: 0,
 		justifyContent: 'center',
+		zIndex: 2,
 	},
 	chapterMarker: {
 		position: 'absolute',
