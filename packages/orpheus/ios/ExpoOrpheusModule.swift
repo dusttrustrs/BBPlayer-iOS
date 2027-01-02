@@ -8,7 +8,6 @@ private final class SystemControlHelper: @unchecked Sendable {
     static let shared = SystemControlHelper()
 
     private var volumeView: MPVolumeView?
-    private weak var volumeHostWindow: UIWindow?
     private var removeWorkItem: DispatchWorkItem?
 
     private init() {}
@@ -62,7 +61,6 @@ private final class SystemControlHelper: @unchecked Sendable {
                 let created = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
                 created.alpha = 0.0001
                 created.isUserInteractionEnabled = false
-                created.showsVolumeSlider = true
                 self.volumeView = created
                 host = created
             }
@@ -70,14 +68,12 @@ private final class SystemControlHelper: @unchecked Sendable {
             if let window = keyWindow, host.superview !== window {
                 host.removeFromSuperview()
                 window.addSubview(host)
-                self.volumeHostWindow = window
             }
 
             self.removeWorkItem?.cancel()
             let cleanup = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
                 self.volumeView?.removeFromSuperview()
-                self.volumeHostWindow = nil
                 self.removeWorkItem = nil
             }
             self.removeWorkItem = cleanup

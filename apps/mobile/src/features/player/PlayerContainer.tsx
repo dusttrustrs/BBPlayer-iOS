@@ -676,8 +676,13 @@ const PlayerContent = memo(function PlayerContent() {
 		height,
 	])
 
+	const morphLayoutKey = `${enableSplitPlayerLayout}:${Math.round(windowWidth)}x${Math.round(height)}`
+	const prevMorphLayoutKeyRef = useRef(morphLayoutKey)
+
 	useEffect(() => {
-		if (morphPhase !== 'idle') return
+		if (prevMorphLayoutKeyRef.current === morphLayoutKey) return
+		prevMorphLayoutKeyRef.current = morphLayoutKey
+		if (morphPhase$.peek() !== 'idle' || playerMounted$.peek()) return
 		cover.set({
 			x: 0,
 			y: 0,
@@ -692,7 +697,14 @@ const PlayerContent = memo(function PlayerContent() {
 			visible: false,
 			followsScrollX: !enableSplitPlayerLayout,
 		})
-	}, [morphPhase, enableSplitPlayerLayout, windowWidth, height, cover, title])
+	}, [
+		morphLayoutKey,
+		enableSplitPlayerLayout,
+		morphPhase$,
+		playerMounted$,
+		cover,
+		title,
+	])
 
 	const finalizeMorphOpen = useCallback(() => {
 		clearMorphSafetyTimer()
