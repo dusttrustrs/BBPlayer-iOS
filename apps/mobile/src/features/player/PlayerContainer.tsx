@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient'
 import { useRouter, useSegments } from 'expo-router'
 import {
 	memo,
+	startTransition,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -33,6 +34,7 @@ import Animated, {
 	cancelAnimation,
 	clamp,
 	Easing,
+	useAnimatedReaction,
 	useAnimatedStyle,
 	useReducedMotion,
 	useSharedValue,
@@ -191,12 +193,12 @@ const PlayerContent = memo(function PlayerContent() {
 		miniTitlePosition,
 		progress,
 		morphSurfaceOpacity,
-		dismissReleaseFade,
 		isDismissDragging,
 		transitionMode,
 		barRectSv,
 		origin$,
 		morphPhase$,
+		dismissDragging$,
 		playerMounted$,
 		currentTrackCover$,
 		coverRef$,
@@ -222,7 +224,8 @@ const PlayerContent = memo(function PlayerContent() {
 	const playerMounted = useValue(playerMounted$)
 	const playerTopColor = useValue(playerTopColor$)
 	const isMorphing = morphPhase !== 'idle'
-	const showMorphPreview = morphPhase === 'opening'
+	const [dismissPreviewMounted, setDismissPreviewMounted] = useState(false)
+	const showMorphPreview = isMorphing || dismissPreviewMounted
 	const segments = useSegments()
 
 	const rawCurrentTrackCover =
@@ -711,7 +714,8 @@ const PlayerContent = memo(function PlayerContent() {
 		morphOpenSpringDoneRef.current = false
 		morphOpenFadingRef.current = false
 		morphOpenNavTriggeredSv.set(false)
-		dismissReleaseFade.set(1)
+		setDismissPreviewMounted(false)
+		dismissDragging$.set(false)
 		morphBusySv.set(false)
 		transitionMode.set(0)
 		progress.set(0)
@@ -720,7 +724,7 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [
 		clearMorphSafetyTimer,
 		morphOpenNavTriggeredSv,
-		dismissReleaseFade,
+		dismissDragging$,
 		morphBusySv,
 		transitionMode,
 		progress,
@@ -737,7 +741,7 @@ const PlayerContent = memo(function PlayerContent() {
 			withTiming(
 				0,
 				{
-					duration: 130,
+					duration: 105,
 					easing: Easing.out(Easing.cubic),
 				},
 				(finished) => {
@@ -761,7 +765,8 @@ const PlayerContent = memo(function PlayerContent() {
 		morphDismissSpringDoneRef.current = false
 		morphDismissPoppedRef.current = false
 		morphOpenNavTriggeredSv.set(false)
-		dismissReleaseFade.set(1)
+		setDismissPreviewMounted(false)
+		dismissDragging$.set(false)
 		morphBusySv.set(false)
 		morphSurfaceOpacity.set(0)
 		isDismissDragging.set(false)
@@ -772,7 +777,7 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [
 		clearMorphSafetyTimer,
 		morphOpenNavTriggeredSv,
-		dismissReleaseFade,
+		dismissDragging$,
 		morphBusySv,
 		morphSurfaceOpacity,
 		isDismissDragging,
@@ -795,8 +800,23 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer()
 		morphSafetyTimerRef.current = setTimeout(() => {
 			completeMorphOpenFade()
-		}, 900)
+		}, 800)
 	}, [router, clearMorphSafetyTimer, completeMorphOpenFade])
+
+	useAnimatedReaction(
+		() =>
+			morphBusySv.value &&
+			!morphOpenNavTriggeredSv.value &&
+			transitionMode.value === 1 &&
+			!isDismissDragging.value &&
+			progress.value >= 0.84,
+		(shouldNavigate, prev) => {
+			if (shouldNavigate && !prev) {
+				morphOpenNavTriggeredSv.set(true)
+				scheduleOnRN(commitMorphOpen)
+			}
+		},
+	)
 
 	const markMorphOpenSpringDone = useCallback(() => {
 		clearMorphSafetyTimer()
@@ -809,7 +829,7 @@ const PlayerContent = memo(function PlayerContent() {
 		} else {
 			morphSafetyTimerRef.current = setTimeout(() => {
 				completeMorphOpenFade()
-			}, 900)
+			}, 800)
 		}
 	}, [
 		clearMorphSafetyTimer,
@@ -837,12 +857,18 @@ const PlayerContent = memo(function PlayerContent() {
 	}, [morphPhase, playerMounted, completeMorphOpenFade])
 
 	const prepareMorphDismiss = useCallback(() => {
+		dismissDragging$.set(true)
 		preparePlayerMorphDismissRef.current?.()
-	}, [preparePlayerMorphDismissRef])
+		startTransition(() => {
+			setDismissPreviewMounted(true)
+		})
+	}, [dismissDragging$, preparePlayerMorphDismissRef])
 
 	const cancelMorphDismiss = useCallback(() => {
+		dismissDragging$.set(false)
+		setDismissPreviewMounted(false)
 		restorePlayerSlideAnimationRef.current?.()
-	}, [restorePlayerSlideAnimationRef])
+	}, [dismissDragging$, restorePlayerSlideAnimationRef])
 
 	useEffect(() => {
 		prepareMorphDismissRef.current = prepareMorphDismiss
@@ -871,7 +897,8 @@ const PlayerContent = memo(function PlayerContent() {
 		nowPlayingBarStore$.hiddenScreenActive.set(false)
 		visibilitySv.set(1)
 		morphSurfaceOpacity.set(0)
-		dismissReleaseFade.set(1)
+		setDismissPreviewMounted(false)
+		dismissDragging$.set(false)
 		isDismissDragging.set(false)
 		morphBusySv.set(false)
 		transitionMode.set(0)
@@ -882,7 +909,7 @@ const PlayerContent = memo(function PlayerContent() {
 		clearMorphSafetyTimer,
 		visibilitySv,
 		morphSurfaceOpacity,
-		dismissReleaseFade,
+		dismissDragging$,
 		isDismissDragging,
 		morphBusySv,
 		transitionMode,
@@ -923,15 +950,15 @@ const PlayerContent = memo(function PlayerContent() {
 			morphDismissSpringDoneRef.current = false
 			morphDismissPoppedRef.current = false
 			morphBusySv.set(true)
+			setDismissPreviewMounted(true)
 			origin$.set(captureCurrentOrigin())
 			morphPhase$.set('closing')
 			transitionMode.set(1)
 			visibilitySv.set(0)
-
 			if (!springStartedOnUI) {
 				progress.set(clamp(startProgress, 0.05, 1))
-				dismissReleaseFade.set(0)
 				morphSurfaceOpacity.set(1)
+				// 立即在 UI 线程启动收起弹簧，消除松手停顿。
 				progress.set(
 					withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
 						if (finished) {
@@ -941,7 +968,7 @@ const PlayerContent = memo(function PlayerContent() {
 				)
 			}
 
-			// 待过渡渐变卡覆盖后的下一帧在遮罩背后弹出 /player。
+			// 待 morphSurfaceOpacity=1 绘制后的下一帧再弹出 /player。
 			morphDismissRaf1Ref.current = requestAnimationFrame(() => {
 				morphDismissRaf1Ref.current = null
 				const popFn = popPlayerForMorphRef.current
@@ -964,7 +991,6 @@ const PlayerContent = memo(function PlayerContent() {
 			transitionMode,
 			visibilitySv,
 			progress,
-			dismissReleaseFade,
 			morphSurfaceOpacity,
 			markMorphDismissSpringDone,
 			popPlayerForMorphRef,
@@ -1017,10 +1043,6 @@ const PlayerContent = memo(function PlayerContent() {
 			if (shouldOpen) {
 				morphBusySv.set(true)
 				scheduleOnRN(armMorphOpenFailsafe)
-				if (!morphOpenNavTriggeredSv.value) {
-					morphOpenNavTriggeredSv.set(true)
-					scheduleOnRN(commitMorphOpen)
-				}
 				progress.set(
 					withSpring(1, { ...MORPH_SPRING, velocity }, (finished) => {
 						if (finished) {
@@ -1214,7 +1236,7 @@ const PlayerContent = memo(function PlayerContent() {
 	const miniFade = useAnimatedStyle(() => ({
 		opacity:
 			morphSurfaceOpacity.value > 0 && transitionMode.value === 1
-				? clamp(1 - progress.value / 0.14, 0, 1)
+				? clamp(1 - progress.value * 5, 0, 1)
 				: 1,
 	}))
 
@@ -1300,28 +1322,37 @@ const PlayerContent = memo(function PlayerContent() {
 		isTablet,
 	])
 
-	const morphSurfaceLayerStyle = useAnimatedStyle(() => {
-		const p = clamp(progress.value, 0, 1)
-		const edgeFade = clamp(p / 0.14, 0, 1)
-		return {
-			opacity: morphSurfaceOpacity.value * edgeFade,
-		}
-	})
+	const morphSurfaceLayerStyle = useAnimatedStyle(() => ({
+		opacity: morphSurfaceOpacity.value,
+	}))
 
 	const morphSurfaceRectStyle = useAnimatedStyle(() => {
 		const p = clamp(progress.value, 0, 1)
 		const remaining = 1 - p
 		const rect = barRectSv.value
 		const resolvedBarTop = Math.max(0, height - rect.bottom - rect.barHeight)
-		const s = (rect.barWidth / Math.max(windowWidth, 1)) * remaining + p
-		const tx = (rect.left + rect.barWidth / 2 - windowWidth / 2) * remaining
-		const ty = resolvedBarTop * remaining - (height * (1 - s)) / 2
 		return {
-			borderTopLeftRadius: 28 * remaining,
-			borderTopRightRadius: 28 * remaining,
+			top: resolvedBarTop * remaining,
+			bottom: rect.bottom * remaining,
+			left: rect.left * remaining,
+			right: rect.right * remaining,
+			borderTopLeftRadius: 24 * remaining,
+			borderTopRightRadius: 24 * remaining,
 			borderBottomLeftRadius: (rect.floating ? 24 : 0) * remaining,
 			borderBottomRightRadius: (rect.floating ? 24 : 0) * remaining,
-			transform: [{ translateX: tx }, { translateY: ty }, { scale: s }],
+		}
+	})
+
+	const morphBodyCounterShiftStyle = useAnimatedStyle(() => {
+		const p = clamp(progress.value, 0, 1)
+		const remaining = 1 - p
+		const rect = barRectSv.value
+		const resolvedBarTop = Math.max(0, height - rect.bottom - rect.barHeight)
+		return {
+			transform: [
+				{ translateX: -rect.left * remaining },
+				{ translateY: -resolvedBarTop * remaining },
+			],
 		}
 	})
 
@@ -1707,14 +1738,13 @@ const PlayerContent = memo(function PlayerContent() {
 							morphSurfaceLayerStyle,
 						]}
 					>
-						<Animated.View
-							style={[
-								styles.morphSurface,
-								{ width: windowWidth, height },
-								morphSurfaceRectStyle,
-							]}
-						>
-							<View style={{ width: windowWidth, height }}>
+						<Animated.View style={[styles.morphSurface, morphSurfaceRectStyle]}>
+							<Animated.View
+								style={[
+									{ width: windowWidth, height },
+									morphBodyCounterShiftStyle,
+								]}
+							>
 								<LinearGradient
 									colors={[morphBgColor, parentTheme.colors.background]}
 									start={{ x: 0, y: 0 }}
@@ -1755,7 +1785,7 @@ const PlayerContent = memo(function PlayerContent() {
 										scrollX={scrollX}
 									/>
 								)}
-							</View>
+							</Animated.View>
 							<Animated.View
 								style={[StyleSheet.absoluteFill, morphBarTintStyle]}
 							/>
@@ -1932,8 +1962,6 @@ const styles = StyleSheet.create({
 	},
 	morphSurface: {
 		position: 'absolute',
-		top: 0,
-		left: 0,
 		overflow: 'hidden',
 	},
 	morphMiniChromeRoot: {

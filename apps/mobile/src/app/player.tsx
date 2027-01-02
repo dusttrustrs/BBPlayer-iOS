@@ -36,6 +36,7 @@ export default function PlayerRoute() {
 		active$,
 		playerMounted$,
 		morphPhase$,
+		dismissDragging$,
 		isDismissDragging,
 		popPlayerForMorphRef,
 		preparePlayerMorphDismissRef,
@@ -57,6 +58,7 @@ export default function PlayerRoute() {
 
 	useLayoutEffect(() => {
 		active$.set(true)
+		dismissDragging$.set(false)
 		isDismissDragging.set(false)
 		let raf2: number | null = null
 		const raf1 = requestAnimationFrame(() => {
@@ -85,12 +87,13 @@ export default function PlayerRoute() {
 			}
 			active$.set(false)
 			playerMounted$.set(false)
+			dismissDragging$.set(false)
 			isDismissDragging.set(false)
 			const onPopped = popCallbackRef.current
 			popCallbackRef.current = null
 			onPopped?.()
 		}
-	}, [active$, playerMounted$, isDismissDragging])
+	}, [active$, playerMounted$, dismissDragging$, isDismissDragging])
 
 	useEffect(() => {
 		return () => {
@@ -164,13 +167,13 @@ export default function PlayerRoute() {
 					cb?.()
 				}
 			}
-			if (elapsed >= 140) {
-				// 拖拽已持续 >=140ms，UIKit 的 stackAnimation='none' 已提交。
+			if (elapsed >= 120) {
+				// 拖拽已持续 >=120ms，UIKit 的 stackAnimation='none' 已提交。
 				performBack()
 				return
 			}
-			// 极快轻甩（<140ms）：等待 Fabric -> UIKit 提交 animation='none' 后再退栈。
-			const delayMs = 140 - elapsed
+			// 极快轻甩（<120ms）：等待 Fabric -> UIKit 提交 animation='none' 后再退栈。
+			const delayMs = 120 - elapsed
 			popDelayTimerRef.current = setTimeout(() => {
 				popDelayTimerRef.current = null
 				popRaf1Ref.current = requestAnimationFrame(() => {
