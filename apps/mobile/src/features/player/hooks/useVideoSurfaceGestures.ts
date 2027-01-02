@@ -13,6 +13,11 @@ const MIN_ZOOM_SCALE = 0.75
 const MAX_ZOOM_SCALE = 3.0
 const SNAP_TO_ONE_THRESHOLD = 0.06
 const DOUBLE_TAP_EDGE_RATIO = 0.3
+const VERTICAL_CONTROL_EDGE_X = 16
+const VERTICAL_CONTROL_EDGE_Y = 22
+const VERTICAL_CONTROL_STEP = 0.005
+
+export type VerticalControlKind = 'brightness' | 'volume'
 
 interface UseVideoSurfaceGesturesOptions {
 	width: number
@@ -24,6 +29,13 @@ interface UseVideoSurfaceGesturesOptions {
 	onDoubleTapRight: () => void
 	onLongPress?: () => void
 	onZoomActiveChange?: (zoomed: boolean) => void
+	enableVerticalControls?: boolean
+	onVerticalControlStart?: (kind: VerticalControlKind) => void
+	onVerticalControlUpdate?: (
+		kind: VerticalControlKind,
+		deltaRatio: number,
+	) => void
+	onVerticalControlEnd?: () => void
 }
 
 export function useVideoSurfaceGestures({
@@ -36,6 +48,10 @@ export function useVideoSurfaceGestures({
 	onDoubleTapRight,
 	onLongPress,
 	onZoomActiveChange,
+	enableVerticalControls = false,
+	onVerticalControlStart,
+	onVerticalControlUpdate,
+	onVerticalControlEnd,
 }: UseVideoSurfaceGesturesOptions) {
 	const [isZoomed, setIsZoomed] = useState(false)
 	const [pinchPercent, setPinchPercent] = useState<number | null>(null)
@@ -64,6 +80,9 @@ export function useVideoSurfaceGestures({
 	const panLastTySV = useSharedValue(0)
 	const panActiveSV = useSharedValue(false)
 
+	const verticalKindSV = useSharedValue(0) // 0 = none, 1 = brightness, 2 = volume
+	const verticalLastStepSV = useSharedValue(0)
+
 	const lastReportedPercentSV = useSharedValue(-1)
 	const widthSV = useSharedValue(Math.max(1, width))
 	const heightSV = useSharedValue(Math.max(1, height))
@@ -84,6 +103,24 @@ export function useVideoSurfaceGestures({
 	const invokeLongPress = useCallback(() => {
 		onLongPress?.()
 	}, [onLongPress])
+
+	const invokeVerticalStart = useCallback(
+		(kind: VerticalControlKind) => {
+			onVerticalControlStart?.(kind)
+		},
+		[onVerticalControlStart],
+	)
+
+	const invokeVerticalUpdate = useCallback(
+		(kind: VerticalControlKind, deltaRatio: number) => {
+			onVerticalControlUpdate?.(kind, deltaRatio)
+		},
+		[onVerticalControlUpdate],
+	)
+
+	const invokeVerticalEnd = useCallback(() => {
+		onVerticalControlEnd?.()
+	}, [onVerticalControlEnd])
 
 	const resetZoom = useCallback(
 		(animated = true) => {
@@ -132,6 +169,9 @@ export function useVideoSurfaceGestures({
 	}, [resetKey, resetZoom])
 
 	const hasLongPress = Boolean(onLongPress)
+	const hasVerticalHandlers = Boolean(
+		enableVerticalControls && onVerticalControlStart && onVerticalControlUpdate,
+	)
 
 	const gesture = useMemo(() => {
 		const pinchGesture = Gesture.Pinch()
@@ -142,6 +182,10 @@ export function useVideoSurfaceGestures({
 				cancelAnimation(translateY)
 				isPinchingSV.set(true)
 				panActiveSV.set(false)
+				if (verticalKindSV.value !== 0) {
+					verticalKindSV.set(0)
+					scheduleOnRN(invokeVerticalEnd)
+				}
 				pinchAnchorValidSV.set(false)
 				if (
 					e.numberOfPointers !== 1 &&
@@ -322,6 +366,79 @@ export function useVideoSurfaceGestures({
 				panActiveSV.set(false)
 			})
 
+		const verticalControlPan = Gesture.Pan()
+			.enabled(hasVerticalHandlers && !isZoomed)
+			.minPointers(1)
+			.maxPointers(1)
+			.activeOffsetY([-10, 10])
+			.failOffsetX([-16, 16])
+			.onStart((e) => {
+				'worklet'
+				if (isPinchingSV.value || e.numberOfPointers !== 1) {
+					verticalKindSV.set(0)
+					return
+				}
+				const w = widthSV.value
+				const h = heightSV.value
+				const startX = e.x - e.translationX
+				const startY = e.y - e.translationY
+				if (
+					startX < VERTICAL_CONTROL_EDGE_X ||
+					startX > w - VERTICAL_CONTROL_EDGE_X
+				) {
+					verticalKindSV.set(0)
+					return
+				}
+				if (
+					h > 260 &&
+					(startY < VERTICAL_CONTROL_EDGE_Y ||
+						startY > h - VERTICAL_CONTROL_EDGE_Y)
+				) {
+					verticalKindSV.set(0)
+					return
+				}
+				const kindCode = startX < w * 0.5 ? 1 : 2
+				verticalKindSV.set(kindCode)
+				verticalLastStepSV.set(0)
+				scheduleOnRN(
+					invokeVerticalStart,
+					kindCode === 1 ? 'brightness' : 'volume',
+				)
+			})
+			.onUpdate((e) => {
+				'worklet'
+				const kindCode = verticalKindSV.value
+				if (kindCode === 0 || isPinchingSV.value || e.numberOfPointers !== 1) {
+					return
+				}
+				const travel = Math.max(140, Math.min(heightSV.value * 0.58, 340))
+				const rawDelta = -e.translationY / travel
+				const quantized =
+					Math.round(rawDelta / VERTICAL_CONTROL_STEP) * VERTICAL_CONTROL_STEP
+				if (quantized !== verticalLastStepSV.value) {
+					verticalLastStepSV.set(quantized)
+					scheduleOnRN(
+						invokeVerticalUpdate,
+						kindCode === 1 ? 'brightness' : 'volume',
+						quantized,
+					)
+				}
+			})
+			.onEnd(() => {
+				'worklet'
+				if (verticalKindSV.value !== 0) {
+					verticalKindSV.set(0)
+					scheduleOnRN(invokeVerticalEnd)
+				}
+			})
+			.onFinalize(() => {
+				'worklet'
+				if (verticalKindSV.value !== 0) {
+					verticalKindSV.set(0)
+					scheduleOnRN(invokeVerticalEnd)
+				}
+			})
+
 		const doubleTapGesture = Gesture.Tap()
 			.numberOfTaps(2)
 			.maxDelay(250)
@@ -359,12 +476,14 @@ export function useVideoSurfaceGestures({
 		return Gesture.Race(
 			pinchGesture,
 			panGesture,
+			verticalControlPan,
 			longPressGesture,
 			Gesture.Exclusive(doubleTapGesture, singleTapGesture),
 		)
 	}, [
 		isZoomed,
 		hasLongPress,
+		hasVerticalHandlers,
 		scale,
 		translateX,
 		translateY,
@@ -378,6 +497,8 @@ export function useVideoSurfaceGestures({
 		panLastTxSV,
 		panLastTySV,
 		panActiveSV,
+		verticalKindSV,
+		verticalLastStepSV,
 		lastReportedPercentSV,
 		widthSV,
 		heightSV,
@@ -388,6 +509,9 @@ export function useVideoSurfaceGestures({
 		onDoubleTapCenter,
 		onDoubleTapRight,
 		invokeLongPress,
+		invokeVerticalStart,
+		invokeVerticalUpdate,
+		invokeVerticalEnd,
 	])
 
 	return {

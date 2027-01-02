@@ -13,20 +13,36 @@ import { useModalStore } from '@/hooks/stores/useModalStore'
 import toast from '@/utils/toast'
 
 // oxlint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
-const WECHAT_QR = require('../../../../assets/images/wechat.png')
+const ORIGINAL_WECHAT_QR = require('../../../../assets/images/wechat.png')
 // oxlint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
-const ALIPAY_QR = require('../../../../assets/images/alipay.jpg')
+const ORIGINAL_ALIPAY_QR = require('../../../../assets/images/alipay.jpg')
+// oxlint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
+const IOS_WECHAT_QR = require('../../../../assets/images/ios-author-wechat.jpg')
+// oxlint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
+const IOS_ALIPAY_QR = require('../../../../assets/images/ios-author-alipay.jpg')
 
+type DonationAuthor = 'original' | 'ios'
 type DonationType = 'wechat' | 'alipay'
 
 export default function DonationQRModal({
-	type: initialType,
+	author = 'original',
+	type: initialType = 'wechat',
 }: {
-	type: DonationType
+	author?: DonationAuthor
+	type?: DonationType
 }) {
 	const close = useModalStore((state) => state.close)
 	const [currentType, setCurrentType] = useState<DonationType>(initialType)
 	const [permissionResponse, requestPermission] = MediaLibrary.usePermissions()
+
+	const qrImage =
+		author === 'ios'
+			? currentType === 'wechat'
+				? IOS_WECHAT_QR
+				: IOS_ALIPAY_QR
+			: currentType === 'wechat'
+				? ORIGINAL_WECHAT_QR
+				: ORIGINAL_ALIPAY_QR
 
 	const handleLongPress = async () => {
 		const needsPermission = !permissionResponse?.granted
@@ -42,11 +58,7 @@ export default function DonationQRModal({
 				}
 			}
 
-			let qrAsset = ALIPAY_QR
-			if (currentType === 'wechat') {
-				qrAsset = WECHAT_QR
-			}
-			const asset = Asset.fromModule(qrAsset)
+			const asset = Asset.fromModule(qrImage)
 			if (!asset.downloaded) {
 				await asset.downloadAsync()
 			}
@@ -68,8 +80,10 @@ export default function DonationQRModal({
 		}
 	}
 
-	const qrImage = currentType === 'wechat' ? WECHAT_QR : ALIPAY_QR
-	const title = currentType === 'wechat' ? '微信支付' : '支付宝'
+	const authorLabel = author === 'ios' ? '改版作者' : '原作者'
+	const paymentLabel = currentType === 'wechat' ? '微信支付' : '支付宝'
+	const title = `${authorLabel} · ${paymentLabel}`
+	const isPortraitPoster = author === 'ios' || currentType === 'alipay'
 
 	return (
 		<>
@@ -91,13 +105,16 @@ export default function DonationQRModal({
 						delayLongPress={500}
 					>
 						<SquircleView
-							style={styles.image}
+							style={[styles.image, isPortraitPoster && styles.imagePortrait]}
 							cornerSmoothing={0.6}
 						>
 							<Image
 								// oxlint-disable-next-line @typescript-eslint/no-unsafe-assignment
 								source={qrImage}
-								style={styles.imageInner}
+								style={[
+									styles.imageInner,
+									isPortraitPoster && styles.imageInnerPortrait,
+								]}
 								contentFit='contain'
 							/>
 						</SquircleView>
@@ -133,9 +150,19 @@ const styles = StyleSheet.create({
 		borderRadius: 44,
 		overflow: 'hidden',
 	},
+	imagePortrait: {
+		width: 232,
+		height: 318,
+		borderRadius: 20,
+		backgroundColor: '#ffffff',
+	},
 	imageInner: {
 		width: 200,
 		height: 200,
+	},
+	imageInnerPortrait: {
+		width: 232,
+		height: 318,
 	},
 	hint: {
 		textAlign: 'center',

@@ -27,6 +27,10 @@ import {
 	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import {
+	useVideoBrightnessVolumeControl,
+	VideoBrightnessVolumeOverlay,
+} from '@/features/player/components/visuals/VideoBrightnessVolumeOverlay'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
 import {
 	useVideoSeekFeedback,
@@ -78,6 +82,9 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 	const toggleRotationLock = usePlayerVideoStore(
 		(state) => state.toggleRotationLock,
 	)
+	const rotateScreenOrientation = usePlayerVideoStore(
+		(state) => state.rotateScreenOrientation,
+	)
 	const setVideoZoomed = usePlayerVideoStore((state) => state.setVideoZoomed)
 	const isPlaying = useIsPlaying()
 	const playerFestivalTheme = usePlayerFestivalTheme()
@@ -105,6 +112,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 
 	const { feedback: seekFeedback, triggerSeek } =
 		useVideoSeekFeedback(currentTrackId)
+	const brightnessVolume = useVideoBrightnessVolumeControl()
 
 	const handleSingleTap = useCallback(() => {
 		setHudVisible((prev) => {
@@ -132,6 +140,17 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 		onLongPress()
 	}, [onLongPress])
 
+	const handleRotateScreenOrientation = useCallback(() => {
+		void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+		void rotateScreenOrientation().then((next) => {
+			if (next) {
+				toast.info(next === 'landscape' ? '已切换为横屏' : '已切换为竖屏', {
+					id: 'video-orientation-rotate',
+				})
+			}
+		})
+	}, [rotateScreenOrientation])
+
 	const handleToggleRotationLock = useCallback(() => {
 		void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
 		void toggleRotationLock().then((locked) => {
@@ -151,6 +170,10 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 		onDoubleTapRight: handleDoubleTapRight,
 		onLongPress: onLongPress ? handleSurfaceLongPress : undefined,
 		onZoomActiveChange: setVideoZoomed,
+		enableVerticalControls: true,
+		onVerticalControlStart: brightnessVolume.onStart,
+		onVerticalControlUpdate: brightnessVolume.onUpdate,
+		onVerticalControlEnd: brightnessVolume.onEnd,
 	})
 
 	const isFrameReady = videoCtx?.isFrameReady ?? false
@@ -383,13 +406,19 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 				<View
 					style={StyleSheet.absoluteFill}
 					collapsable={false}
-					accessibilityLabel='同步视频画面，轻点显示控制，双击左右快退或快进15秒，双击中间返回封面，双指缩放画面，长按切换播放器布局'
+					accessibilityLabel='同步视频画面，轻点显示控制，左侧上下滑调亮度，右侧上下滑调音量，双击左右快退或快进15秒，双击中间返回封面，双指缩放画面，长按切换播放器布局'
 				/>
 			</GestureDetector>
 
 			<VideoSeekFeedbackOverlay
 				feedback={seekFeedback}
 				onTapIncrement={triggerSeek}
+				accentColor={accentColor}
+				compact={compact}
+			/>
+
+			<VideoBrightnessVolumeOverlay
+				state={brightnessVolume.hudState}
 				accentColor={accentColor}
 				compact={compact}
 			/>
@@ -685,7 +714,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 				</View>
 			</Animated.View>
 
-			{/* 底部控制条：左下角旋转锁定 + 缩放态中间还原屏幕按钮 */}
+			{/* 底部控制条：左下角旋转方向 + 缩放态中间还原屏幕按钮 + 右下角锁定方向 */}
 			<Animated.View
 				pointerEvents={hudVisible ? 'box-none' : 'none'}
 				style={[
@@ -695,7 +724,7 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 				]}
 			>
 				<Pressable
-					onPress={handleToggleRotationLock}
+					onPress={handleRotateScreenOrientation}
 					hitSlop={6}
 					style={({ pressed }) => [
 						styles.hudIconBtn,
@@ -703,24 +732,18 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 							width: btnSize,
 							height: btnSize,
 							borderRadius: btnSize / 2,
-							backgroundColor: isRotationLocked
-								? activeBtnBg
-								: 'rgba(12, 12, 16, 0.58)',
+							backgroundColor: 'rgba(12, 12, 16, 0.58)',
 							opacity: pressed ? 0.68 : 1,
 						},
 					]}
 					accessibilityRole='button'
-					accessibilityLabel={
-						isRotationLocked ? '解锁屏幕旋转' : '锁定屏幕方向'
-					}
-					testID='video-card-rotation-lock'
+					accessibilityLabel='旋转屏幕方向'
+					testID='video-card-rotate-orientation'
 				>
 					<Icon
-						source={
-							isRotationLocked ? 'screen-rotation-lock' : 'screen-rotation'
-						}
+						source='screen-rotation'
 						size={iconSize}
-						color={isRotationLocked ? accentColor : '#FFFFFF'}
+						color='#FFFFFF'
 					/>
 				</Pressable>
 
@@ -760,6 +783,34 @@ export const PlayerSyncedVideoCard = memo(function PlayerSyncedVideoCard({
 						</Pressable>
 					</View>
 				)}
+
+				<Pressable
+					onPress={handleToggleRotationLock}
+					hitSlop={6}
+					style={({ pressed }) => [
+						styles.hudIconBtn,
+						{
+							width: btnSize,
+							height: btnSize,
+							borderRadius: btnSize / 2,
+							backgroundColor: isRotationLocked
+								? activeBtnBg
+								: 'rgba(12, 12, 16, 0.58)',
+							opacity: pressed ? 0.68 : 1,
+						},
+					]}
+					accessibilityRole='button'
+					accessibilityLabel={
+						isRotationLocked ? '解锁屏幕旋转' : '锁定屏幕方向'
+					}
+					testID='video-card-rotation-lock'
+				>
+					<Icon
+						source={isRotationLocked ? 'lock' : 'lock-open-variant-outline'}
+						size={iconSize}
+						color={isRotationLocked ? accentColor : '#FFFFFF'}
+					/>
+				</Pressable>
 			</Animated.View>
 		</Animated.View>
 	)
@@ -866,7 +917,7 @@ const styles = StyleSheet.create({
 		right: 10,
 		flexDirection: 'row',
 		alignItems: 'center',
-		justifyContent: 'flex-start',
+		justifyContent: 'space-between',
 		zIndex: 10,
 	},
 	hudBottomBarCompact: {

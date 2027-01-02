@@ -58,12 +58,19 @@ export default function PlayerRoute() {
 	useLayoutEffect(() => {
 		active$.set(true)
 		isDismissDragging.set(false)
-		const raf = requestAnimationFrame(() => {
-			playerMounted$.set(true)
+		let raf2: number | null = null
+		const raf1 = requestAnimationFrame(() => {
+			raf2 = requestAnimationFrame(() => {
+				raf2 = null
+				playerMounted$.set(true)
+			})
 		})
 
 		return () => {
-			cancelAnimationFrame(raf)
+			cancelAnimationFrame(raf1)
+			if (raf2 !== null) {
+				cancelAnimationFrame(raf2)
+			}
 			if (popDelayTimerRef.current !== null) {
 				clearTimeout(popDelayTimerRef.current)
 				popDelayTimerRef.current = null
@@ -157,13 +164,13 @@ export default function PlayerRoute() {
 					cb?.()
 				}
 			}
-			if (elapsed >= 90) {
-				// 拖拽已持续 >=90ms，UIKit 的 stackAnimation='none' 已提交。
+			if (elapsed >= 140) {
+				// 拖拽已持续 >=140ms，UIKit 的 stackAnimation='none' 已提交。
 				performBack()
 				return
 			}
-			// 极快轻甩（<90ms）：等待 Fabric -> UIKit 提交 animation='none' 后再退栈。
-			const delayMs = 90 - elapsed
+			// 极快轻甩（<140ms）：等待 Fabric -> UIKit 提交 animation='none' 后再退栈。
+			const delayMs = 140 - elapsed
 			popDelayTimerRef.current = setTimeout(() => {
 				popDelayTimerRef.current = null
 				popRaf1Ref.current = requestAnimationFrame(() => {

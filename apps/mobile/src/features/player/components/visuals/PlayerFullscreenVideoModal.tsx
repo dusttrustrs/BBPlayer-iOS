@@ -28,6 +28,10 @@ import {
 	usePlayerFestivalTheme,
 } from '@/features/player/components/visuals/playerChristmasTheme'
 import { usePlayerVideoContext } from '@/features/player/components/visuals/PlayerVideoContext'
+import {
+	useVideoBrightnessVolumeControl,
+	VideoBrightnessVolumeOverlay,
+} from '@/features/player/components/visuals/VideoBrightnessVolumeOverlay'
 import { VideoDanmakuOverlay } from '@/features/player/components/visuals/VideoDanmakuOverlay'
 import {
 	useVideoSeekFeedback,
@@ -69,6 +73,9 @@ export const PlayerFullscreenVideoModal = memo(
 		const toggleRotationLock = usePlayerVideoStore(
 			(state) => state.toggleRotationLock,
 		)
+		const rotateScreenOrientation = usePlayerVideoStore(
+			(state) => state.rotateScreenOrientation,
+		)
 		const setFullscreen = usePlayerVideoStore((state) => state.setFullscreen)
 		const closeVideo = usePlayerVideoStore((state) => state.closeVideo)
 		const handleCloseVideo = useCallback(() => {
@@ -101,6 +108,7 @@ export const PlayerFullscreenVideoModal = memo(
 
 		const { feedback: seekFeedback, triggerSeek } =
 			useVideoSeekFeedback(currentTrackId)
+		const brightnessVolume = useVideoBrightnessVolumeControl()
 
 		const triggerCenterFlash = useCallback((icon: 'play' | 'pause') => {
 			if (flashTimerRef.current) {
@@ -148,6 +156,17 @@ export const PlayerFullscreenVideoModal = memo(
 			}
 		}, [isPlaying, triggerCenterFlash])
 
+		const handleRotateScreenOrientation = useCallback(() => {
+			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
+			void rotateScreenOrientation().then((next) => {
+				if (next) {
+					toast.info(next === 'landscape' ? '已切换为横屏' : '已切换为竖屏', {
+						id: 'video-orientation-rotate',
+					})
+				}
+			})
+		}, [rotateScreenOrientation])
+
 		const handleToggleRotationLock = useCallback(() => {
 			void Haptics.performHaptics(Haptics.AndroidHaptics.Clock_Tick)
 			void toggleRotationLock().then((locked) => {
@@ -169,6 +188,10 @@ export const PlayerFullscreenVideoModal = memo(
 			onDoubleTapLeft: handleDoubleTapLeft,
 			onDoubleTapCenter: handleDoubleTapCenter,
 			onDoubleTapRight: handleDoubleTapRight,
+			enableVerticalControls: true,
+			onVerticalControlStart: brightnessVolume.onStart,
+			onVerticalControlUpdate: brightnessVolume.onUpdate,
+			onVerticalControlEnd: brightnessVolume.onEnd,
 		})
 
 		const isWaiting = Boolean(
@@ -366,7 +389,7 @@ export const PlayerFullscreenVideoModal = memo(
 								)
 							}
 						}}
-						accessibilityLabel='全屏视频画面，轻点显示控制，双击左右快退或快进15秒，双击中间播放或暂停，双指缩放画面'
+						accessibilityLabel='全屏视频画面，轻点显示控制，左侧上下滑调亮度，右侧上下滑调音量，双击左右快退或快进15秒，双击中间播放或暂停，双指缩放画面'
 					/>
 				</GestureDetector>
 
@@ -375,6 +398,11 @@ export const PlayerFullscreenVideoModal = memo(
 					onTapIncrement={triggerSeek}
 					accentColor={accentColor}
 					centerFlashIcon={centerFlashIcon}
+				/>
+
+				<VideoBrightnessVolumeOverlay
+					state={brightnessVolume.hudState}
+					accentColor={accentColor}
 				/>
 
 				{showLoadingPill && surface.pinchPercent === null && (
@@ -430,12 +458,39 @@ export const PlayerFullscreenVideoModal = memo(
 					</View>
 				)}
 
-				{/* 左侧悬浮旋转锁定按钮（参考 PiliPlus） */}
+				{/* 左侧悬浮旋转屏幕按钮（图标保持不变） */}
 				<Animated.View
 					pointerEvents={hudVisible ? 'box-none' : 'none'}
 					style={[
 						styles.sideLockWrap,
 						{ left: Math.max(insets.left, 16) },
+						hudAnimStyle,
+					]}
+				>
+					<Pressable
+						onPress={handleRotateScreenOrientation}
+						style={({ pressed }) => [
+							styles.sideLockBtn,
+							{ opacity: pressed ? 0.68 : 1 },
+						]}
+						accessibilityRole='button'
+						accessibilityLabel='旋转屏幕方向'
+						testID='fullscreen-video-rotate-orientation'
+					>
+						<Icon
+							source='screen-rotation'
+							size={20}
+							color='#FFFFFF'
+						/>
+					</Pressable>
+				</Animated.View>
+
+				{/* 右侧悬浮锁定屏幕方向按钮 */}
+				<Animated.View
+					pointerEvents={hudVisible ? 'box-none' : 'none'}
+					style={[
+						styles.sideLockWrap,
+						{ right: Math.max(insets.right, 16) },
 						hudAnimStyle,
 					]}
 				>
@@ -461,9 +516,7 @@ export const PlayerFullscreenVideoModal = memo(
 						testID='fullscreen-video-rotation-lock'
 					>
 						<Icon
-							source={
-								isRotationLocked ? 'screen-rotation-lock' : 'screen-rotation'
-							}
+							source={isRotationLocked ? 'lock' : 'lock-open-variant-outline'}
 							size={20}
 							color={isRotationLocked ? accentColor : '#FFFFFF'}
 						/>

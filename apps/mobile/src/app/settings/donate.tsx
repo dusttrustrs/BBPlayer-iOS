@@ -31,17 +31,17 @@ export default function DonateSettingsPage() {
 						variant='bodyMedium'
 						style={styles.introText}
 					>
-						如果觉得好用的话，欢迎给 Roitium 打赏！您的所有打赏都将用于让
-						Roitium 吃顿疯狂星期四或是买一部 GalGame！
+						如果觉得 BBPlayer 好用，欢迎打赏支持原版作者 Roitium 或 iOS
+						改版作者！您的支持是我们持续维护与更新的动力。
 					</Text>
 				</View>
 				<List.Item
-					title='微信支付'
-					description='点击显示收款码'
+					title='原作者'
+					description='支持原版作者 Roitium（微信支付 / 支付宝）'
 					left={(props) => (
 						<List.Icon
 							{...props}
-							icon='wechat'
+							icon='account-heart-outline'
 						/>
 					)}
 					right={(props) => (
@@ -50,15 +50,17 @@ export default function DonateSettingsPage() {
 							icon='chevron-right'
 						/>
 					)}
-					onPress={() => openModal('DonationQR', { type: 'wechat' })}
+					onPress={() =>
+						openModal('DonationQR', { author: 'original', type: 'wechat' })
+					}
 				/>
 				<List.Item
-					title='支付宝'
-					description='点击显示收款码'
+					title='改版作者'
+					description='支持 iOS 改版作者（微信支付 / 支付宝）'
 					left={(props) => (
 						<List.Icon
 							{...props}
-							icon='wallet'
+							icon='heart-outline'
 						/>
 					)}
 					right={(props) => (
@@ -67,7 +69,9 @@ export default function DonateSettingsPage() {
 							icon='chevron-right'
 						/>
 					)}
-					onPress={() => openModal('DonationQR', { type: 'alipay' })}
+					onPress={() =>
+						openModal('DonationQR', { author: 'ios', type: 'wechat' })
+					}
 				/>
 			</ScrollView>
 		</View>

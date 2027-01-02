@@ -99,18 +99,13 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
 	const { position, duration } = usePlaybackClock()
 
-	const [timeSnapshot, setTimeSnapshot] = useState<{
+	const [timeSnapshot] = useState<{
 		elapsed: number
 		total: number
-	}>(() => ({
-		elapsed: 0,
-		total: Number.isFinite(track.duration) ? Math.max(0, track.duration) : 0,
-	}))
-
-	useLayoutEffect(() => {
+	}>(() => {
 		const pos = position.get()
 		const dur = duration.get()
-		setTimeSnapshot({
+		return {
 			elapsed: Number.isFinite(pos) ? Math.max(0, Math.trunc(pos)) : 0,
 			total:
 				Number.isFinite(dur) && dur > 0
@@ -118,8 +113,8 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 					: Number.isFinite(track.duration)
 						? Math.max(0, Math.trunc(track.duration))
 						: 0,
-		})
-	}, [position, duration, track.uniqueKey, track.duration])
+		}
+	})
 
 	const rootRef = useRef<View>(null)
 	const coverSlotRef = useRef<View>(null)

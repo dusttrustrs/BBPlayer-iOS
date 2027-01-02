@@ -101,6 +101,44 @@ export function unlockPlayerOrientation(): void {
 	applyAppOrientation()
 }
 
+export async function rotatePlayerScreenOrientation(): Promise<
+	'landscape' | 'portrait' | null
+> {
+	if (Platform.OS === 'web') return null
+
+	const current = await ScreenOrientation.getOrientationAsync().catch(
+		() => ScreenOrientation.Orientation.UNKNOWN,
+	)
+
+	let isCurrentlyLandscape: boolean
+	switch (current) {
+		case ScreenOrientation.Orientation.LANDSCAPE_LEFT:
+		case ScreenOrientation.Orientation.LANDSCAPE_RIGHT:
+			isCurrentlyLandscape = true
+			break
+		case ScreenOrientation.Orientation.PORTRAIT_UP:
+		case ScreenOrientation.Orientation.PORTRAIT_DOWN:
+			isCurrentlyLandscape = false
+			break
+		default: {
+			const { width, height } = Dimensions.get('window')
+			isCurrentlyLandscape = width > height
+			break
+		}
+	}
+
+	const nextOrientation: 'landscape' | 'portrait' = isCurrentlyLandscape
+		? 'portrait'
+		: 'landscape'
+	const targetLock = isCurrentlyLandscape
+		? ScreenOrientation.OrientationLock.PORTRAIT_UP
+		: ScreenOrientation.OrientationLock.LANDSCAPE_RIGHT
+
+	playerOrientationLock = targetLock
+	await ScreenOrientation.lockAsync(targetLock).catch(() => undefined)
+	return nextOrientation
+}
+
 export function enterPlayerOrientationScope(): () => void {
 	playerScreenRefCount += 1
 	applyAppOrientation()

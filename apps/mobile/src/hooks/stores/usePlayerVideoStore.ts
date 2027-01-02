@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 import {
 	lockPlayerToCurrentOrientation,
+	rotatePlayerScreenOrientation,
 	unlockPlayerOrientation,
 } from '@/lib/player/orientation'
 import { storage } from '@/utils/mmkv'
@@ -42,6 +43,7 @@ interface PlayerVideoStoreState {
 	toggleDanmaku: () => void
 	setRotationLocked: (locked: boolean) => Promise<void>
 	toggleRotationLock: () => Promise<boolean>
+	rotateScreenOrientation: () => Promise<'landscape' | 'portrait' | null>
 	setVideoZoomed: (zoomed: boolean) => void
 	reset: () => void
 }
@@ -117,6 +119,9 @@ export const usePlayerVideoStore = create<PlayerVideoStoreState>(
 			unlockPlayerOrientation()
 			set({ isRotationLocked: false })
 			return false
+		},
+		rotateScreenOrientation: async () => {
+			return await rotatePlayerScreenOrientation()
 		},
 		setVideoZoomed: (isVideoZoomed) => set({ isVideoZoomed }),
 		reset: () => {
