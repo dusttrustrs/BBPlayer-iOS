@@ -17,7 +17,6 @@ import {
 	useDerivedValue,
 	useSharedValue,
 	withSpring,
-	withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
@@ -77,8 +76,8 @@ export const MORPH_SPRING = {
 	mass: 1,
 	stiffness: 260,
 	damping: 33,
-	restDisplacementThreshold: 0.006,
-	restSpeedThreshold: 0.06,
+	restDisplacementThreshold: 0.002,
+	restSpeedThreshold: 0.02,
 } as const
 
 export interface CoverTarget {
@@ -103,6 +102,7 @@ function useExpansionState() {
 	const contentRef = useRef<View>(null)
 	const origin$ = useObservable<BarOrigin | null>(null)
 	const morphPhase$ = useObservable<MorphPhase>('idle')
+	const dismissDragging$ = useObservable(false)
 	const active$ = useObservable(false)
 	const playerMounted$ = useObservable(false)
 	const currentTrackCover$ = useObservable<string | null>(null)
@@ -111,7 +111,6 @@ function useExpansionState() {
 
 	const progress = useSharedValue(0)
 	const morphSurfaceOpacity = useSharedValue(0)
-	const dismissReleaseFade = useSharedValue(1)
 	const isDismissDragging = useSharedValue(false)
 	const transitionMode = useSharedValue<0 | 1>(0)
 	const barRectSv = useSharedValue<BarOrigin>(DEFAULT_BAR_ORIGIN)
@@ -163,6 +162,7 @@ function useExpansionState() {
 			contentRef,
 			origin$,
 			morphPhase$,
+			dismissDragging$,
 			active$,
 			playerMounted$,
 			currentTrackCover$,
@@ -170,7 +170,6 @@ function useExpansionState() {
 			playerTopColor$,
 			progress,
 			morphSurfaceOpacity,
-			dismissReleaseFade,
 			isDismissDragging,
 			transitionMode,
 			barRectSv,
@@ -193,6 +192,7 @@ function useExpansionState() {
 		[
 			origin$,
 			morphPhase$,
+			dismissDragging$,
 			active$,
 			playerMounted$,
 			currentTrackCover$,
@@ -200,7 +200,6 @@ function useExpansionState() {
 			playerTopColor$,
 			progress,
 			morphSurfaceOpacity,
-			dismissReleaseFade,
 			isDismissDragging,
 			transitionMode,
 			barRectSv,
@@ -246,7 +245,6 @@ export function usePlayerDismissGesture({
 	const {
 		progress,
 		morphSurfaceOpacity,
-		dismissReleaseFade,
 		transitionMode,
 		isDismissDragging,
 		active$,
@@ -293,10 +291,6 @@ export function usePlayerDismissGesture({
 				transitionMode.set(1)
 				isDismissDragging.set(true)
 				cancelAnimation(progress)
-				cancelAnimation(dismissReleaseFade)
-				cancelAnimation(morphSurfaceOpacity)
-				dismissReleaseFade.set(1)
-				morphSurfaceOpacity.set(0)
 				progress.set(1)
 				start.set(1)
 				scheduleOnRN(triggerPrepareMorphDismiss)
@@ -310,10 +304,6 @@ export function usePlayerDismissGesture({
 					transitionMode.set(1)
 					isDismissDragging.set(true)
 					cancelAnimation(progress)
-					cancelAnimation(dismissReleaseFade)
-					cancelAnimation(morphSurfaceOpacity)
-					dismissReleaseFade.set(1)
-					morphSurfaceOpacity.set(0)
 					progress.set(1)
 					start.set(1)
 					scheduleOnRN(triggerPrepareMorphDismiss)
@@ -334,8 +324,6 @@ export function usePlayerDismissGesture({
 				const shouldStayOpen =
 					event.canceled || progress.value + velocity * 0.18 > 0.65
 				if (shouldStayOpen) {
-					dismissReleaseFade.set(withTiming(1, { duration: 100 }))
-					morphSurfaceOpacity.set(withTiming(0, { duration: 100 }))
 					progress.set(
 						withSpring(1, { ...MORPH_SPRING, velocity }, (finished) => {
 							if (finished) {
@@ -348,8 +336,7 @@ export function usePlayerDismissGesture({
 				} else {
 					const startProgress = clamp(progress.value, 0.05, 1)
 					progress.set(startProgress)
-					dismissReleaseFade.set(withTiming(0, { duration: 70 }))
-					morphSurfaceOpacity.set(withTiming(1, { duration: 70 }))
+					morphSurfaceOpacity.set(1)
 					progress.set(
 						withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
 							if (finished) {

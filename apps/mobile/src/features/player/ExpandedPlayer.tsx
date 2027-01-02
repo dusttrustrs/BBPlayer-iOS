@@ -184,16 +184,19 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const {
 		contentRef,
 		progress,
-		dismissReleaseFade,
 		isDismissDragging,
 		barRectSv,
 		currentTrackCover$,
 		coverRef$,
 		playerTopColor$,
 		morphPhase$,
+		dismissDragging$,
 		scrollX,
 	} = usePlayerExpansion()
 	const isMorphOpening = useValue(() => morphPhase$.get() === 'opening')
+	const isMorphBusy = useValue(
+		() => morphPhase$.get() !== 'idle' || dismissDragging$.get(),
+	)
 	const sharedCurrentTrackCover = useValue(currentTrackCover$)
 	const coverRef = useValue(coverRef$)
 	const rawCurrentTrackCover =
@@ -1086,7 +1089,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 
 	const isVideoPaused =
 		!isFocused || !isForeground || isVideoFullscreen || transition !== null
-	const isMorphBusy = isMorphOpening
+	const deferDecorOverlays = openedViaMorph && isMorphOpening
 	const suspendVisuals = !isFocused || transition !== null || isMorphBusy
 
 	const canSwipeDismissPlayer =
@@ -1104,26 +1107,49 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 	const dismissSheetStyle = useAnimatedStyle(() => {
 		if (!isDismissDragging.value) {
 			return {
+				top: 0,
+				bottom: 0,
+				left: 0,
+				right: 0,
 				borderTopLeftRadius: 0,
 				borderTopRightRadius: 0,
 				borderBottomLeftRadius: 0,
 				borderBottomRightRadius: 0,
-				transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
 			}
 		}
 		const p = clamp(progress.value, 0, 1)
 		const remaining = 1 - p
 		const rect = barRectSv.value
 		const barTop = Math.max(0, height - rect.bottom - rect.barHeight)
-		const s = (rect.barWidth / Math.max(width, 1)) * remaining + p
-		const tx = (rect.left + rect.barWidth / 2 - width / 2) * remaining
-		const ty = barTop * remaining - (height * (1 - s)) / 2
 		return {
-			borderTopLeftRadius: 28 * remaining,
-			borderTopRightRadius: 28 * remaining,
+			top: barTop * remaining,
+			bottom: rect.bottom * remaining,
+			left: rect.left * remaining,
+			right: rect.right * remaining,
+			borderTopLeftRadius: 24 * remaining,
+			borderTopRightRadius: 24 * remaining,
 			borderBottomLeftRadius: (rect.floating ? 24 : 0) * remaining,
 			borderBottomRightRadius: (rect.floating ? 24 : 0) * remaining,
-			transform: [{ translateX: tx }, { translateY: ty }, { scale: s }],
+		}
+	})
+
+	const dismissBodyStyle = useAnimatedStyle(() => {
+		if (!isDismissDragging.value) {
+			return {
+				opacity: 1,
+				transform: [{ translateX: 0 }, { translateY: 0 }],
+			}
+		}
+		const p = clamp(progress.value, 0, 1)
+		const remaining = 1 - p
+		const rect = barRectSv.value
+		const barTop = Math.max(0, height - rect.bottom - rect.barHeight)
+		return {
+			opacity: 1,
+			transform: [
+				{ translateX: -rect.left * remaining },
+				{ translateY: -barTop * remaining },
+			],
 		}
 	})
 
@@ -1133,7 +1159,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 		const p = clamp(progress.value, 0, 1)
 		return {
-			opacity: clamp((p - 0.35) / 0.5, 0, 1) * dismissReleaseFade.value,
+			opacity: clamp((p - 0.14) / 0.34, 0, 1),
 		}
 	})
 
@@ -1143,7 +1169,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 		}
 		const p = clamp(progress.value, 0, 1)
 		return {
-			opacity: (1 - clamp(p / 0.24, 0, 1)) * dismissReleaseFade.value,
+			opacity: 1 - clamp(p / 0.24, 0, 1),
 			backgroundColor: barRectSv.value.color,
 		}
 	})
@@ -1191,14 +1217,14 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 				<Animated.View
 					style={[
 						styles.dismissClipSheet,
-						{ width, height, backgroundColor: colors.background },
+						{ backgroundColor: colors.background },
 						dismissSheetStyle,
 					]}
 				>
 					<Animated.View
 						ref={contentRef}
 						collapsable={false}
-						style={{ width, height }}
+						style={[{ width, height }, dismissBodyStyle]}
 					>
 						{isFluidBackground && (
 							<FluidBackground
@@ -1247,9 +1273,11 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 							active={isFocused && transition === null && !isMorphBusy}
 							isDark={colorScheme !== 'light'}
 						/>
-						<PlayerBackgroundSnowLayer
-							active={isFocused && transition === null && !isMorphBusy}
-						/>
+						{!deferDecorOverlays && (
+							<PlayerBackgroundSnowLayer
+								active={isFocused && transition === null && !isMorphBusy}
+							/>
+						)}
 
 						<Animated.View style={[styles.container, dismissChromeFadeStyle]}>
 							<PlayerContentContainer menuVisible={menuVisible}>
@@ -1461,7 +1489,7 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 							</PlayerContentContainer>
 
 							{chaptersSheetMounted && <PlayerChaptersSheet />}
-							{!isLandscape && !effectiveSplitMode && (
+							{!deferDecorOverlays && !isLandscape && !effectiveSplitMode && (
 								<PlayerCommentsCard
 									bvid={bvid}
 									isLandscape={false}
@@ -1472,9 +1500,11 @@ export const ExpandedPlayer = memo(function ExpandedPlayer({
 								setMenuVisible={setMenuVisible}
 							/>
 						</Animated.View>
-						<PlayerForegroundSnowLayer
-							active={isFocused && transition === null && !isMorphBusy}
-						/>
+						{!deferDecorOverlays && (
+							<PlayerForegroundSnowLayer
+								active={isFocused && transition === null && !isMorphBusy}
+							/>
+						)}
 						{isVideoMode && isVideoFullscreen && (
 							<PlayerFullscreenVideoModal
 								active={isFocused && isForeground && transition === null}
@@ -1498,8 +1528,6 @@ const styles = StyleSheet.create({
 	},
 	dismissClipSheet: {
 		position: 'absolute',
-		top: 0,
-		left: 0,
 		overflow: 'hidden',
 	},
 	container: {

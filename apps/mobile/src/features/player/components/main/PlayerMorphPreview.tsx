@@ -29,9 +29,10 @@ import {
 	type TitleTarget,
 	usePlaybackClock,
 } from '@/features/player/PlayerExpansion'
-import { usePlaybackOptions } from '@/hooks/player/usePlaybackOptions'
+import { orpheusQueryKeys } from '@/hooks/queries/orpheus'
 import { playbackContextStore$ } from '@/hooks/stores/playbackContextStore'
 import useAppStore from '@/hooks/stores/useAppStore'
+import { queryClient } from '@/lib/config/queryClient'
 import { SQUIRCLE_RADIUS_RATIO } from '@/theme/dimensions'
 import type { ListPlayOrderMode } from '@/types/core/appStore'
 import type { Track } from '@/types/core/media'
@@ -41,6 +42,8 @@ import {
 	getPlayerHeaderHeight,
 	getPlayerHeaderMoreButtonMetrics,
 } from './PlayerHeader'
+
+const REPEAT_MODE_QUERY_KEY = [...orpheusQueryKeys.all, 'repeatMode'] as const
 
 const LIST_ORDER_ICON: Record<ListPlayOrderMode, string> = {
 	sequential: 'playlist-play',
@@ -96,7 +99,11 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 	const playerFestivalTheme = usePlayerFestivalTheme()
 	const festivalPalette = getPlayerFestivalPalette(playerFestivalTheme)
 	const isPodcast = useValue(playbackContextStore$.context.mode) === 'podcast'
-	const { shuffle: shuffleMode, repeat: repeatMode } = usePlaybackOptions()
+	const shuffleMode =
+		queryClient.getQueryData<boolean>(orpheusQueryKeys.shuffleMode()) ?? false
+	const repeatMode =
+		queryClient.getQueryData<RepeatMode>(REPEAT_MODE_QUERY_KEY) ??
+		RepeatMode.OFF
 	const { position, duration } = usePlaybackClock()
 
 	const [timeSnapshot] = useState<{
@@ -204,10 +211,13 @@ export const PlayerMorphPreview = memo(function PlayerMorphPreview({
 	])
 
 	useLayoutEffect(() => {
+		if (cover.get().size > 0 && title.get().visible) return
 		measurePreviewTargets()
 		const raf = requestAnimationFrame(measurePreviewTargets)
 		return () => cancelAnimationFrame(raf)
 	}, [
+		cover,
+		title,
 		measurePreviewTargets,
 		windowWidth,
 		windowHeight,
