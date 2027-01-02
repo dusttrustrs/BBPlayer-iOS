@@ -17,6 +17,7 @@ import {
 	useDerivedValue,
 	useSharedValue,
 	withSpring,
+	withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
@@ -110,13 +111,20 @@ function useExpansionState() {
 
 	const progress = useSharedValue(0)
 	const morphSurfaceOpacity = useSharedValue(0)
+	const dismissReleaseFade = useSharedValue(1)
 	const isDismissDragging = useSharedValue(false)
 	const transitionMode = useSharedValue<0 | 1>(0)
 	const barRectSv = useSharedValue<BarOrigin>(DEFAULT_BAR_ORIGIN)
 
 	const startMorphDismissRef = useRef<
-		((startProgress: number, velocity: number) => void) | null
+		| ((
+				startProgress: number,
+				velocity: number,
+				springStartedOnUI?: boolean,
+		  ) => void)
+		| null
 	>(null)
+	const morphDismissSpringDoneRef = useRef<(() => void) | null>(null)
 	const prepareMorphDismissRef = useRef<(() => void) | null>(null)
 	const cancelMorphDismissRef = useRef<(() => void) | null>(null)
 	const preparePlayerMorphDismissRef = useRef<(() => void) | null>(null)
@@ -162,10 +170,12 @@ function useExpansionState() {
 			playerTopColor$,
 			progress,
 			morphSurfaceOpacity,
+			dismissReleaseFade,
 			isDismissDragging,
 			transitionMode,
 			barRectSv,
 			startMorphDismissRef,
+			morphDismissSpringDoneRef,
 			prepareMorphDismissRef,
 			cancelMorphDismissRef,
 			preparePlayerMorphDismissRef,
@@ -190,6 +200,7 @@ function useExpansionState() {
 			playerTopColor$,
 			progress,
 			morphSurfaceOpacity,
+			dismissReleaseFade,
 			isDismissDragging,
 			transitionMode,
 			barRectSv,
@@ -234,10 +245,13 @@ export function usePlayerDismissGesture({
 } = {}) {
 	const {
 		progress,
+		morphSurfaceOpacity,
+		dismissReleaseFade,
 		transitionMode,
 		isDismissDragging,
 		active$,
 		startMorphDismissRef,
+		morphDismissSpringDoneRef,
 		prepareMorphDismissRef,
 		cancelMorphDismissRef,
 	} = usePlayerExpansion()
@@ -249,11 +263,15 @@ export function usePlayerDismissGesture({
 	const canSwipeUp = enableSwipeUpComments && Boolean(onOpenComments)
 
 	const triggerMorphDismiss = useCallback(
-		(startProgress: number, velocity: number) => {
-			startMorphDismissRef.current?.(startProgress, velocity)
+		(startProgress: number, velocity: number, springStartedOnUI = false) => {
+			startMorphDismissRef.current?.(startProgress, velocity, springStartedOnUI)
 		},
 		[startMorphDismissRef],
 	)
+
+	const triggerMorphDismissSpringDone = useCallback(() => {
+		morphDismissSpringDoneRef.current?.()
+	}, [morphDismissSpringDoneRef])
 
 	const triggerPrepareMorphDismiss = useCallback(() => {
 		prepareMorphDismissRef.current?.()
@@ -275,6 +293,10 @@ export function usePlayerDismissGesture({
 				transitionMode.set(1)
 				isDismissDragging.set(true)
 				cancelAnimation(progress)
+				cancelAnimation(dismissReleaseFade)
+				cancelAnimation(morphSurfaceOpacity)
+				dismissReleaseFade.set(1)
+				morphSurfaceOpacity.set(0)
 				progress.set(1)
 				start.set(1)
 				scheduleOnRN(triggerPrepareMorphDismiss)
@@ -288,6 +310,10 @@ export function usePlayerDismissGesture({
 					transitionMode.set(1)
 					isDismissDragging.set(true)
 					cancelAnimation(progress)
+					cancelAnimation(dismissReleaseFade)
+					cancelAnimation(morphSurfaceOpacity)
+					dismissReleaseFade.set(1)
+					morphSurfaceOpacity.set(0)
 					progress.set(1)
 					start.set(1)
 					scheduleOnRN(triggerPrepareMorphDismiss)
@@ -308,6 +334,8 @@ export function usePlayerDismissGesture({
 				const shouldStayOpen =
 					event.canceled || progress.value + velocity * 0.18 > 0.65
 				if (shouldStayOpen) {
+					dismissReleaseFade.set(withTiming(1, { duration: 100 }))
+					morphSurfaceOpacity.set(withTiming(0, { duration: 100 }))
 					progress.set(
 						withSpring(1, { ...MORPH_SPRING, velocity }, (finished) => {
 							if (finished) {
@@ -318,7 +346,18 @@ export function usePlayerDismissGesture({
 						}),
 					)
 				} else {
-					scheduleOnRN(triggerMorphDismiss, progress.value, velocity)
+					const startProgress = clamp(progress.value, 0.05, 1)
+					progress.set(startProgress)
+					dismissReleaseFade.set(withTiming(0, { duration: 70 }))
+					morphSurfaceOpacity.set(withTiming(1, { duration: 70 }))
+					progress.set(
+						withSpring(0, { ...MORPH_SPRING, velocity }, (finished) => {
+							if (finished) {
+								scheduleOnRN(triggerMorphDismissSpringDone)
+							}
+						}),
+					)
+					scheduleOnRN(triggerMorphDismiss, startProgress, velocity, true)
 				}
 			} else if (
 				canSwipeUp &&

@@ -548,6 +548,14 @@ declare class NativeOrpheusModule extends NativeModule<OrpheusEvents> {
 	setAppVolume(volume: number): void
 	/** 获取当前 App 独立播放音量（0.0 ~ 1.0）。 */
 	getAppVolume(): number
+	/** 获取当前设备屏幕亮度（0.0 ~ 1.0）。 */
+	getScreenBrightness?(): number
+	/** 设置当前设备屏幕亮度（0.0 ~ 1.0）。 */
+	setScreenBrightness?(brightness: number): void
+	/** 获取当前系统媒体音量（0.0 ~ 1.0）。 */
+	getSystemVolume?(): number
+	/** 设置当前系统媒体音量（0.0 ~ 1.0）。 */
+	setSystemVolume?(volume: number): void
 	/** 同步原生 Sentry 遥测上下文。 */
 	syncTelemetry(): void
 	/** 返回当前曲目的音质信息。 */

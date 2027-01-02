@@ -1,6 +1,100 @@
+import AVFoundation
 import ExpoModulesCore
+import MediaPlayer
 import MMKV
 import UIKit
+
+private final class SystemControlHelper: @unchecked Sendable {
+    static let shared = SystemControlHelper()
+
+    private var volumeView: MPVolumeView?
+    private weak var volumeHostWindow: UIWindow?
+    private var removeWorkItem: DispatchWorkItem?
+
+    private init() {}
+
+    func getScreenBrightness() -> Double {
+        let value: Double
+        if Thread.isMainThread {
+            value = Double(UIScreen.main.brightness)
+        } else {
+            value = DispatchQueue.main.sync {
+                Double(UIScreen.main.brightness)
+            }
+        }
+        return min(1.0, max(0.0, value))
+    }
+
+    func setScreenBrightness(_ value: Double) {
+        let clamped = CGFloat(min(1.0, max(0.0, value)))
+        let apply = {
+            UIScreen.main.brightness = clamped
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+
+    func getSystemVolume() -> Double {
+        let value = Double(AVAudioSession.sharedInstance().outputVolume)
+        return min(1.0, max(0.0, value))
+    }
+
+    func setSystemVolume(_ value: Double) {
+        let clamped = Float(min(1.0, max(0.0, value)))
+        let apply = { [weak self] in
+            guard let self = self else { return }
+            let keyWindow = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }
+                .first { $0.isKeyWindow }
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }
+                    .first
+
+            let host: MPVolumeView
+            if let existing = self.volumeView {
+                host = existing
+            } else {
+                let created = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+                created.alpha = 0.0001
+                created.isUserInteractionEnabled = false
+                created.showsVolumeSlider = true
+                self.volumeView = created
+                host = created
+            }
+
+            if let window = keyWindow, host.superview !== window {
+                host.removeFromSuperview()
+                window.addSubview(host)
+                self.volumeHostWindow = window
+            }
+
+            self.removeWorkItem?.cancel()
+            let cleanup = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                self.volumeView?.removeFromSuperview()
+                self.volumeHostWindow = nil
+                self.removeWorkItem = nil
+            }
+            self.removeWorkItem = cleanup
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: cleanup)
+
+            if let slider = host.subviews.first(where: { $0 is UISlider }) as? UISlider {
+                slider.setValue(clamped, animated: false)
+                slider.sendActions(for: .valueChanged)
+            }
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+    }
+}
 
 private final class LiveActivityCoverHelper: @unchecked Sendable {
     static let shared = LiveActivityCoverHelper()
@@ -928,6 +1022,22 @@ public class ExpoOrpheusModule: Module {
 
     Function("getAppVolume") { () -> Double in
         return Double(OrpheusPlayerManager.shared.getAppVolume())
+    }
+
+    Function("getScreenBrightness") { () -> Double in
+        return SystemControlHelper.shared.getScreenBrightness()
+    }
+
+    Function("setScreenBrightness") { (value: Double) in
+        SystemControlHelper.shared.setScreenBrightness(value)
+    }
+
+    Function("getSystemVolume") { () -> Double in
+        return SystemControlHelper.shared.getSystemVolume()
+    }
+
+    Function("setSystemVolume") { (value: Double) in
+        SystemControlHelper.shared.setSystemVolume(value)
     }
 
     Function("syncTelemetry") {

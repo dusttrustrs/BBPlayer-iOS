@@ -34,6 +34,17 @@ export const useModalStore = create<ModalState>()(
 		eventEmitter: mitt<{ modalHostDidClose: undefined }>(),
 
 		open: (key, props, options) => {
+			if (key === 'Alert') {
+				set((state) => ({
+					modals: [
+						...state.modals.filter((m) => m.key !== 'Alert'),
+						{ key, props, options },
+					],
+				}))
+				navigateToModalHost?.()
+				return
+			}
+
 			const exists = get().modals.some((m) => m.key === key)
 
 			if (exists) {

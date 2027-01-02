@@ -31,7 +31,10 @@ export interface ModalPropsMap {
 	EditLyrics: { uniqueKey: string; lyrics: LyricFileData }
 	SleepTimer: undefined
 	SaveQueueToPlaylist: { trackIds: string[] }
-	DonationQR: { type: 'wechat' | 'alipay' }
+	DonationQR: {
+		author?: 'original' | 'ios'
+		type?: 'wechat' | 'alipay'
+	}
 	PlaybackSpeed: undefined
 	AudioQuality: { scope?: 'default' | 'track' } | undefined
 	EqPresetName: {
