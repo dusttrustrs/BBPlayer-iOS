@@ -11,12 +11,24 @@ import Animated, {
 import Svg, {
 	Circle,
 	Defs,
+	G,
 	LinearGradient,
 	Path,
 	Rect,
 	Stop,
 } from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
+
+import {
+	getNewYearPieces,
+	subscribeNewYearImpact,
+	subscribeNewYearPieces,
+	subscribeNewYearSpill,
+	type NewYearImpactEvent,
+	type NewYearPieceKind,
+	type NewYearSettledPiece,
+	type NewYearSpillEvent,
+} from '@/components/festival/newYearBarBridge'
 
 import {
 	getSnowBins,
@@ -806,29 +818,347 @@ export const NowPlayingBarChristmasOrnaments = memo(
 	},
 )
 
+const NY_PLUM_PATH =
+	'M12 12 C9.5 7, 10.5 2.5, 12 2.5 C13.5 2.5, 14.5 7, 12 12 Z ' +
+	'M12 12 C16.5 8.5, 21 8.5, 21.3 10.2 C21.6 11.9, 17.5 13.8, 12 12 Z ' +
+	'M12 12 C16.8 14.6, 18.8 19.3, 17.2 20.4 C15.6 21.5, 12.6 17.8, 12 12 Z ' +
+	'M12 12 C11.4 17.8, 8.4 21.5, 6.8 20.4 C5.2 19.3, 7.2 14.6, 12 12 Z ' +
+	'M12 12 C6.5 13.8, 2.4 11.9, 2.7 10.2 C3 8.5, 7.5 8.5, 12 12 Z'
+const NY_PETAL_PATH =
+	'M12 2.5 C18.5 5, 20 13.2, 12 21.5 C4 13.2, 5.5 5, 12 2.5 Z'
+const NY_GOLD_PATH = 'M5 3.5 L15.5 2 L20.5 11.5 L16 21 L4.5 18.5 L3 10 Z'
+
+function getNewYearPieceColor(
+	kind: NewYearPieceKind,
+	variant: 0 | 1 | 2,
+	isDark: boolean,
+): string {
+	if (kind === 'gold') {
+		return variant === 0
+			? isDark
+				? '#F8D476'
+				: '#D99B22'
+			: isDark
+				? '#ECC052'
+				: '#C88B1C'
+	}
+	if (variant === 2 && kind === 'petal') {
+		return isDark ? '#F498A0' : '#DA6878'
+	}
+	return variant === 0
+		? isDark
+			? '#DC3242'
+			: '#C42032'
+		: isDark
+			? '#EB4F5E'
+			: '#D63848'
+}
+
+const NewYearSettledGlyph = memo(function NewYearSettledGlyph({
+	kind,
+	size,
+	color,
+}: {
+	kind: NewYearPieceKind
+	size: number
+	color: string
+}) {
+	return (
+		<Svg
+			width={size}
+			height={size}
+			viewBox='0 0 24 24'
+		>
+			{kind === 'plum' ? (
+				<>
+					<Path
+						d={NY_PLUM_PATH}
+						fill={color}
+					/>
+					<Circle
+						cx={12}
+						cy={12}
+						r={2.2}
+						fill='#F8D476'
+					/>
+				</>
+			) : kind === 'petal' ? (
+				<Path
+					d={NY_PETAL_PATH}
+					fill={color}
+				/>
+			) : (
+				<Path
+					d={NY_GOLD_PATH}
+					fill={color}
+					stroke='#FFF3C6'
+					strokeWidth={0.9}
+					strokeOpacity={0.75}
+				/>
+			)}
+		</Svg>
+	)
+})
+
+const NewYearLandingSpark = memo(function NewYearLandingSpark({
+	event,
+	onDone,
+}: {
+	event: NewYearImpactEvent
+	onDone: (id: number) => void
+}) {
+	const progress = useSharedValue(0)
+	const puffSize = Math.max(5, Math.min(11, event.size * 0.9))
+
+	useEffect(() => {
+		const id = event.id
+		progress.set(0)
+		progress.set(
+			withTiming(
+				1,
+				{ duration: 360, easing: Easing.out(Easing.cubic) },
+				(finished) => {
+					'worklet'
+					if (finished) {
+						scheduleOnRN(onDone, id)
+					}
+				},
+			),
+		)
+		return () => cancelAnimation(progress)
+	}, [event.id, onDone, progress])
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const t = progress.value
+		return {
+			opacity: (1 - t) * 0.85,
+			transform: [{ translateY: -t * 2 }, { scale: 0.75 + t * 0.7 }],
+		}
+	})
+
+	return (
+		<Animated.View
+			style={[
+				styles.meltPuff,
+				{
+					left: `${event.u * 100}%`,
+					top: 8 - event.stackY - puffSize * 0.5,
+					width: puffSize,
+					height: puffSize,
+					borderRadius: puffSize / 2,
+					marginLeft: -puffSize / 2,
+					backgroundColor:
+						event.kind === 'gold'
+							? 'rgba(248, 212, 118, 0.9)'
+							: 'rgba(235, 92, 102, 0.7)',
+				},
+				animatedStyle,
+			]}
+		/>
+	)
+})
+
+const NewYearEdgeFlutter = memo(function NewYearEdgeFlutter({
+	spec,
+	isDark,
+	onDone,
+}: {
+	spec: NewYearSpillEvent
+	isDark: boolean
+	onDone: (id: number) => void
+}) {
+	const progress = useSharedValue(0)
+	const dir = spec.side === 'left' ? -1 : 1
+	const vx = dir * (14 + (spec.id % 14))
+	const fallY = 44 + (spec.id % 20)
+
+	useEffect(() => {
+		const id = spec.id
+		progress.set(0)
+		progress.set(
+			withTiming(
+				1,
+				{ duration: 920, easing: Easing.out(Easing.quad) },
+				(finished) => {
+					'worklet'
+					if (finished) {
+						scheduleOnRN(onDone, id)
+					}
+				},
+			),
+		)
+		return () => cancelAnimation(progress)
+	}, [onDone, progress, spec.id])
+
+	const animatedStyle = useAnimatedStyle(() => {
+		const t = progress.value
+		return {
+			opacity: t < 0.1 ? t / 0.1 : (1 - t) * 0.92,
+			transform: [
+				{ translateX: vx * t },
+				{ translateY: -4 * t + (fallY + 4) * t * t },
+				{ rotate: `${dir * t * 180}deg` },
+			],
+		}
+	})
+
+	return (
+		<Animated.View
+			style={[
+				styles.spillCrumb,
+				{
+					left: `${Math.max(1, Math.min(97, spec.u * 100))}%`,
+				},
+				animatedStyle,
+			]}
+		>
+			<NewYearSettledGlyph
+				kind={spec.kind}
+				size={spec.kind === 'plum' ? 9 : 7}
+				color={getNewYearPieceColor(spec.kind, spec.colorVariant, isDark)}
+			/>
+		</Animated.View>
+	)
+})
+
 /**
- * 元旦主题底部播放栏装饰：
- * - 顶缘纤细金红祥瑞微光饰边
- * - 左侧：红金宫灯 + 迷你爆竹串
- * - 右侧：喜庆红金福袋 + 金元宝与烟花星芒
+ * 元旦主题底部播放栏顶缘落梅与金箔渐进累积层（初始为空，随飘落逐一沉积）
+ */
+export const NowPlayingBarNewYearPetalsCap = memo(
+	function NowPlayingBarNewYearPetalsCap({ isDark }: { isDark: boolean }) {
+		const [pieces, setPieces] = useState<NewYearSettledPiece[]>(() =>
+			getNewYearPieces(),
+		)
+		const [sparks, setSparks] = useState<NewYearImpactEvent[]>([])
+		const [flutters, setFlutters] = useState<NewYearSpillEvent[]>([])
+
+		const removeSpark = useCallback((id: number) => {
+			setSparks((prev) => prev.filter((item) => item.id !== id))
+		}, [])
+		const removeFlutter = useCallback((id: number) => {
+			setFlutters((prev) => prev.filter((item) => item.id !== id))
+		}, [])
+
+		useEffect(() => {
+			const unsubPieces = subscribeNewYearPieces(setPieces)
+			const unsubImpact = subscribeNewYearImpact((ev) => {
+				setSparks((prev) => [...prev.slice(-5), ev])
+			})
+			const unsubSpill = subscribeNewYearSpill((ev) => {
+				setFlutters((prev) => [...prev.slice(-5), ev])
+			})
+			return () => {
+				unsubPieces()
+				unsubImpact()
+				unsubSpill()
+			}
+		}, [])
+
+		if (pieces.length === 0 && sparks.length === 0 && flutters.length === 0) {
+			return null
+		}
+
+		return (
+			<View
+				pointerEvents='none'
+				style={styles.nyPetalsWrapper}
+			>
+				{pieces.map((p) => (
+					<View
+						key={p.id}
+						style={[
+							styles.nySettledPiece,
+							{
+								left: `${p.u * 100}%`,
+								bottom: p.stackY,
+								marginLeft: -p.size / 2,
+								transform: [{ rotate: `${p.rotDeg}deg` }],
+							},
+						]}
+					>
+						<NewYearSettledGlyph
+							kind={p.kind}
+							size={p.size}
+							color={getNewYearPieceColor(p.kind, p.colorVariant, isDark)}
+						/>
+					</View>
+				))}
+				{sparks.map((ev) => (
+					<NewYearLandingSpark
+						key={ev.id}
+						event={ev}
+						onDone={removeSpark}
+					/>
+				))}
+				{flutters.map((ev) => (
+					<NewYearEdgeFlutter
+						key={ev.id}
+						spec={ev}
+						isDark={isDark}
+						onDone={removeFlutter}
+					/>
+				))}
+			</View>
+		)
+	},
+)
+
+/**
+ * 元旦中国风底部播放栏装饰：
+ * - 顶缘水墨祥云与流金细饰边
+ * - 左侧：水墨红梅枝 + 盛开五瓣红梅 + 悬挂红金宫灯流苏
+ * - 右侧：朱砂菱形「福」挂牌 + 水墨祥云 + 鎏金元宝与迷你红爆竹
  */
 export const NowPlayingBarNewYearOrnaments = memo(
-	function NowPlayingBarNewYearOrnaments() {
+	function NowPlayingBarNewYearOrnaments({
+		isDark = true,
+	}: {
+		isDark?: boolean
+	}) {
+		const inkStroke = isDark ? 'rgba(24, 18, 18, 0.88)' : '#322B29'
+		const inkEdge = isDark
+			? 'rgba(232, 184, 75, 0.42)'
+			: 'rgba(130, 86, 48, 0.36)'
+		const cloudFill = isDark
+			? 'rgba(42, 34, 34, 0.42)'
+			: 'rgba(120, 108, 102, 0.16)'
+		const cloudStroke = isDark
+			? 'rgba(246, 207, 110, 0.68)'
+			: 'rgba(182, 126, 42, 0.66)'
+
 		return (
 			<>
 				<View
 					pointerEvents='none'
-					style={styles.nyTopTrim}
+					style={[styles.nyTopTrim, { backgroundColor: inkEdge }]}
 				/>
-				{/* 左侧：红金宫灯 + 小爆竹串 */}
+				<View
+					pointerEvents='none'
+					style={styles.nyTopCloudLine}
+				>
+					<Svg
+						width={48}
+						height={10}
+						viewBox='0 0 48 10'
+					>
+						<Path
+							d='M2 8 C8 2.5, 16 2.5, 22 6.5 C27 2, 36 2, 46 7.5'
+							fill={cloudFill}
+							stroke={cloudStroke}
+							strokeWidth={1}
+							strokeLinecap='round'
+						/>
+					</Svg>
+				</View>
+				{/* 左侧：水墨红梅枝 + 悬挂六角红金宫灯 */}
 				<View
 					pointerEvents='none'
 					style={styles.leftOrnament}
 				>
 					<Svg
-						width={48}
-						height={48}
-						viewBox='0 0 54 54'
+						width={62}
+						height={52}
+						viewBox='0 0 68 56'
 					>
 						<Defs>
 							<LinearGradient
@@ -848,182 +1178,368 @@ export const NowPlayingBarNewYearOrnaments = memo(
 								/>
 								<Stop
 									offset='100%'
-									stopColor='#9E1B28'
+									stopColor='#921825'
 								/>
 							</LinearGradient>
 						</Defs>
-						{/* 提线 */}
+						{/* 水墨梅枝主干与细梢 */}
 						<Path
-							d='M19 4 V11'
-							stroke='#E8B84B'
+							d='M3 53 C10 38, 17 24, 34 15 C42 11, 52 9, 64 10'
+							stroke={inkStroke}
+							strokeWidth='3.2'
+							strokeLinecap='round'
+							fill='none'
+						/>
+						<Path
+							d='M3 53 C10 38, 17 24, 34 15 C42 11, 52 9, 64 10'
+							stroke={cloudStroke}
+							strokeWidth='0.7'
+							strokeLinecap='round'
+							fill='none'
+							opacity={0.55}
+						/>
+						<Path
+							d='M20 26 C18 19, 14 14, 9 11'
+							stroke={inkStroke}
 							strokeWidth='1.8'
 							strokeLinecap='round'
+							fill='none'
 						/>
-						{/* 灯笼金顶与金底 */}
-						<Rect
-							x='12.5'
-							y='11'
-							width='13'
-							height='3.6'
-							rx='1.6'
-							fill='#E8B84B'
+						<Path
+							d='M38 14 C44 18, 49 21, 55 21'
+							stroke={inkStroke}
+							strokeWidth='1.5'
+							strokeLinecap='round'
+							fill='none'
+						/>
+						{/* 三朵五瓣红梅 */}
+						<G transform='translate(10 11) scale(0.46)'>
+							<Path
+								d={NY_PLUM_PATH}
+								fill='#E03546'
+								transform='translate(-12 -12)'
+							/>
+							<Circle
+								cx={0}
+								cy={0}
+								r={2.2}
+								fill='#F8D476'
+							/>
+						</G>
+						<G transform='translate(28 16) scale(0.38)'>
+							<Path
+								d={NY_PLUM_PATH}
+								fill='#EE5262'
+								transform='translate(-12 -12)'
+							/>
+							<Circle
+								cx={0}
+								cy={0}
+								r={2.1}
+								fill='#F8D476'
+							/>
+						</G>
+						<G transform='translate(57 10) scale(0.32)'>
+							<Path
+								d={NY_PLUM_PATH}
+								fill='#DC2E40'
+								transform='translate(-12 -12)'
+							/>
+							<Circle
+								cx={0}
+								cy={0}
+								r={2}
+								fill='#FFE082'
+							/>
+						</G>
+						{/* 从梅枝垂挂的六角红金宫灯 */}
+						<Path
+							d='M40 13 V19'
+							stroke='#E8B84B'
+							strokeWidth='1.5'
+							strokeLinecap='round'
 						/>
 						<Rect
-							x='13'
-							y='34.5'
+							x='34'
+							y='19'
 							width='12'
-							height='3.4'
-							rx='1.4'
+							height='3'
+							rx='1.2'
 							fill='#E8B84B'
 						/>
-						{/* 红灯笼主体 */}
 						<Path
-							d='M19 14 C7.5 14, 5.5 24.5, 5.5 24.5 C5.5 24.5, 7.5 35, 19 35 C30.5 35, 32.5 24.5, 32.5 24.5 C32.5 24.5, 30.5 14, 19 14 Z'
+							d='M35 22 H45 L49 30 L45 38 H35 L31 30 Z'
 							fill='url(#nyBarLanternGrad)'
-						/>
-						{/* 金色弧形骨线 */}
-						<Path
-							d='M19 14.5 C13.5 18.5, 13.5 30.5, 19 34.5 M19 14.5 C24.5 18.5, 24.5 30.5, 19 34.5'
 							stroke='#F6CF6E'
-							strokeWidth='1.1'
-							fill='none'
-							opacity={0.78}
+							strokeWidth='0.8'
 						/>
-						{/* 高光 */}
 						<Path
-							d='M11.5 19.5 C10 22, 10 26.5, 11.5 29'
-							stroke='#FFD9A8'
-							strokeWidth='1.2'
-							strokeLinecap='round'
+							d='M40 22 V38 M35.5 22.5 L34.5 30 L35.5 37.5 M44.5 22.5 L45.5 30 L44.5 37.5'
+							stroke='#F6CF6E'
+							strokeWidth='0.8'
 							fill='none'
-							opacity={0.72}
+							opacity={0.75}
 						/>
-						{/* 流苏 */}
-						<Path
-							d='M19 38 V48 M16.5 39 L15 47 M21.5 39 L23 47'
-							stroke='#F0C250'
-							strokeWidth='1.6'
-							strokeLinecap='round'
+						<Rect
+							x='35'
+							y='38'
+							width='10'
+							height='2.6'
+							rx='1'
+							fill='#E8B84B'
 						/>
 						<Circle
-							cx='19'
-							cy='39.5'
-							r='1.7'
+							cx='40'
+							cy='42'
+							r='1.4'
 							fill='#D92638'
 						/>
-						{/* 右侧迷你爆竹串 */}
 						<Path
-							d='M39.5 18 V44'
-							stroke='#E8B84B'
-							strokeWidth='1.4'
+							d='M40 43.4 V52 M37.8 44 L36.6 50.8 M42.2 44 L43.4 50.8'
+							stroke='#F0C250'
+							strokeWidth='1.35'
 							strokeLinecap='round'
-						/>
-						<Rect
-							x='33.5'
-							y='22'
-							width='10'
-							height='4.5'
-							rx='1.5'
-							fill='#E03546'
-							transform='rotate(-12 38.5 24.25)'
-						/>
-						<Rect
-							x='35.5'
-							y='28.5'
-							width='10'
-							height='4.5'
-							rx='1.5'
-							fill='#C92435'
-							transform='rotate(14 40.5 30.75)'
-						/>
-						<Rect
-							x='33.5'
-							y='35'
-							width='10'
-							height='4.5'
-							rx='1.5'
-							fill='#E03546'
-							transform='rotate(-10 38.5 37.25)'
-						/>
-						<Circle
-							cx='39.5'
-							cy='17'
-							r='2.2'
-							fill='#FFD15C'
-						/>
-						<Path
-							d='M45 14 L46 16.5 L48.5 17.5 L46 18.5 L45 21 L44 18.5 L41.5 17.5 L44 16.5 Z'
-							fill='#FFE082'
 						/>
 					</Svg>
 				</View>
 
-				{/* 右侧：红金福袋 + 金元宝与烟花星芒 */}
+				{/* 右侧：朱砂菱形「福」挂牌 + 水墨祥云 + 鎏金元宝与小爆竹 */}
 				<View
 					pointerEvents='none'
 					style={styles.rightOrnament}
 				>
 					<Svg
-						width={54}
-						height={42}
-						viewBox='0 0 54 42'
+						width={64}
+						height={48}
+						viewBox='0 0 66 48'
 					>
-						{/* 后方烟花星芒 */}
+						{/* 背后水墨祥云 */}
 						<Path
-							d='M13 7 L14.5 11 L18.5 12.5 L14.5 14 L13 18 L11.5 14 L7.5 12.5 L11.5 11 Z'
-							fill='#F8D476'
+							d='M4 34 C10 26, 22 26, 28 31 C34 25, 48 25, 56 32 C60 35, 62 39, 58 42 H8 C4 41, 2 37, 4 34 Z'
+							fill={cloudFill}
+							stroke={cloudStroke}
+							strokeWidth='1'
 						/>
-						<Circle
-							cx='21'
-							cy='9'
-							r='1.5'
-							fill='#FF5A68'
-						/>
-						{/* 红色福袋 */}
+						{/* 朱砂菱形「福」挂牌 */}
 						<Path
-							d='M31 12 C27 12, 23 15, 25 18 C19 22, 18 35, 31 35 C44 35, 43 22, 37 18 C39 15, 35 12, 31 12 Z'
-							fill='#D92A3C'
+							d='M45 6 L59 20 L45 34 L31 20 Z'
+							fill='#C92435'
+							stroke='#F4C96B'
+							strokeWidth='1.3'
 						/>
 						<Path
-							d='M26.5 16.5 Q31 19 35.5 16.5'
-							stroke='#F6CF6E'
-							strokeWidth='2'
+							d='M45 9.5 L55.5 20 L45 30.5 L34.5 20 Z'
+							fill='none'
+							stroke='#F8D980'
+							strokeWidth='0.75'
+							opacity={0.85}
+						/>
+						{/* 简笔金字印纹（福意象形笔触） */}
+						<Path
+							d='M40.5 14.5 H43 M39.5 18 H43.5 L40 23.5 M41.8 18 V26 M45 14.5 H50 M45.5 17.5 H49.5 V20 H45.5 Z M45 21.8 H50 V26 H45 Z M47.5 21.8 V26 M45 23.9 H50'
+							stroke='#FFE49C'
+							strokeWidth='1.15'
 							strokeLinecap='round'
+							strokeLinejoin='round'
 							fill='none'
+						/>
+						{/* 菱形下流苏 */}
+						<Path
+							d='M45 34 V44 M43 35 L42 42.5 M47 35 L48 42.5'
+							stroke='#F0C250'
+							strokeWidth='1.3'
+							strokeLinecap='round'
+						/>
+						{/* 左上迷你爆竹 */}
+						<Path
+							d='M19 10 V31'
+							stroke='#E8B84B'
+							strokeWidth='1.3'
+							strokeLinecap='round'
+						/>
+						<Rect
+							x='14'
+							y='13'
+							width='9.5'
+							height='4'
+							rx='1.4'
+							fill='#E03546'
+							transform='rotate(-14 18.75 15)'
+						/>
+						<Rect
+							x='16'
+							y='19'
+							width='9.5'
+							height='4'
+							rx='1.4'
+							fill='#C92435'
+							transform='rotate(14 20.75 21)'
+						/>
+						<Rect
+							x='14'
+							y='25'
+							width='9.5'
+							height='4'
+							rx='1.4'
+							fill='#E03546'
+							transform='rotate(-10 18.75 27)'
 						/>
 						<Circle
-							cx='31'
-							cy='26'
-							r='5.5'
-							fill='none'
-							stroke='#F6CF6E'
-							strokeWidth='1.1'
-							opacity={0.9}
+							cx='19'
+							cy='9.5'
+							r='2'
+							fill='#FFD15C'
 						/>
+						{/* 左下鎏金元宝 */}
 						<Path
-							d='M31 23 L32.2 25.2 L34.4 26 L32.2 26.8 L31 29 L29.8 26.8 L27.6 26 L29.8 25.2 Z'
-							fill='#FFE082'
-						/>
-						{/* 左侧金元宝 */}
-						<Path
-							d='M5 31 C5 27, 10 26.5, 13.5 29 C17 26.5, 22 27, 22 31 C22 35, 17 36, 13.5 36 C10 36, 5 35, 5 31 Z'
+							d='M6 38 C6 34.5, 11 33.8, 14.5 36.2 C18 33.8, 23 34.5, 23 38 C23 41.8, 18 42.8, 14.5 42.8 C11 42.8, 6 41.8, 6 38 Z'
 							fill='#F0BC4A'
 						/>
 						<Path
-							d='M9 28.5 C10 25, 17 25, 18 28.5 Z'
+							d='M10 35.8 C11 32.8, 18 32.8, 19 35.8 Z'
 							fill='#FFD873'
-						/>
-						<Path
-							d='M8 31.5 Q13.5 33.8 19 31.5'
-							stroke='#FFF2C2'
-							strokeWidth='1.1'
-							strokeLinecap='round'
-							fill='none'
-							opacity={0.8}
 						/>
 					</Svg>
 				</View>
 			</>
+		)
+	},
+)
+
+export interface NewYearShedBurstTrigger {
+	id: number
+	pieces: NewYearSettledPiece[]
+	bottomOffset: number
+	leftOffset: number
+	width: number
+}
+
+const NewYearShedPieceItem = memo(function NewYearShedPieceItem({
+	piece,
+	progressSv,
+	isDark,
+	seed,
+}: {
+	piece: NewYearSettledPiece
+	progressSv: SharedValue<number>
+	isDark: boolean
+	seed: number
+}) {
+	const vx = ((seed % 100) / 100 - 0.5) * 62
+	const vyPop = -(14 + (seed % 22))
+	const fallY = 76 + (seed % 64)
+	const spin = (seed % 2 === 0 ? 1 : -1) * (120 + (seed % 180))
+	const delayRatio = (seed % 18) / 100
+
+	const style = useAnimatedStyle(() => {
+		const raw = progressSv.value
+		const local = Math.max(
+			0,
+			Math.min(1, (raw - delayRatio) / (1 - delayRatio)),
+		)
+		const opacity = local < 0.1 ? local / 0.1 : 1 - local
+		return {
+			opacity,
+			transform: [
+				{ translateX: vx * local },
+				{ translateY: vyPop * local + (fallY - vyPop) * local * local },
+				{ rotate: `${piece.rotDeg + spin * local}deg` },
+				{ scale: 1 - local * 0.25 },
+			],
+		}
+	})
+
+	return (
+		<Animated.View
+			style={[
+				styles.clump,
+				{
+					left: `${Math.max(1, Math.min(97, piece.u * 100))}%`,
+					bottom: piece.stackY,
+					marginLeft: -piece.size / 2,
+				},
+				style,
+			]}
+		>
+			<NewYearSettledGlyph
+				kind={piece.kind}
+				size={piece.size}
+				color={getNewYearPieceColor(piece.kind, piece.colorVariant, isDark)}
+			/>
+		</Animated.View>
+	)
+})
+
+/**
+ * 元旦主题底部播放栏退出/切歌抖动时，将已沉积的红梅花瓣与金箔优雅拂散
+ */
+export const NowPlayingBarNewYearShedOverlay = memo(
+	function NowPlayingBarNewYearShedOverlay({
+		burstTrigger,
+		isDark,
+		onFinished,
+	}: {
+		burstTrigger: NewYearShedBurstTrigger | null
+		isDark: boolean
+		onFinished: (id: number) => void
+	}) {
+		const progressSv = useSharedValue(0)
+		const activePieces = useMemo(
+			() => (burstTrigger ? burstTrigger.pieces.slice(-26) : []),
+			[burstTrigger],
+		)
+
+		useEffect(() => {
+			if (!burstTrigger) return
+			const burstId = burstTrigger.id
+			if (activePieces.length === 0) {
+				onFinished(burstId)
+				return
+			}
+			cancelAnimation(progressSv)
+			progressSv.set(0)
+			progressSv.set(
+				withTiming(
+					1,
+					{ duration: 860, easing: Easing.out(Easing.quad) },
+					(finished) => {
+						'worklet'
+						if (finished) {
+							scheduleOnRN(onFinished, burstId)
+						}
+					},
+				),
+			)
+			return () => cancelAnimation(progressSv)
+		}, [activePieces.length, burstTrigger, onFinished, progressSv])
+
+		if (!burstTrigger || activePieces.length === 0) return null
+
+		return (
+			<View
+				pointerEvents='none'
+				style={[styles.shedContainer, { bottom: burstTrigger.bottomOffset }]}
+			>
+				<View
+					style={[
+						styles.shedTrack,
+						{
+							marginLeft: burstTrigger.leftOffset,
+							width: burstTrigger.width,
+						},
+					]}
+				>
+					{activePieces.map((piece, idx) => (
+						<NewYearShedPieceItem
+							key={`${burstTrigger.id}-${piece.id}`}
+							piece={piece}
+							progressSv={progressSv}
+							isDark={isDark}
+							seed={(piece.id * 73 + idx * 31 + burstTrigger.id * 17) % 360}
+						/>
+					))}
+				</View>
+			</View>
 		)
 	},
 )
@@ -1280,6 +1796,17 @@ const styles = StyleSheet.create({
 		position: 'absolute',
 		top: 0,
 	},
+	nyPetalsWrapper: {
+		position: 'absolute',
+		top: -10,
+		left: 20,
+		right: 20,
+		height: 14,
+		zIndex: 10,
+	},
+	nySettledPiece: {
+		position: 'absolute',
+	},
 	nyTopTrim: {
 		position: 'absolute',
 		top: 0,
@@ -1289,6 +1816,12 @@ const styles = StyleSheet.create({
 		borderRadius: 1,
 		backgroundColor: 'rgba(240, 194, 80, 0.52)',
 		zIndex: 10,
+	},
+	nyTopCloudLine: {
+		position: 'absolute',
+		top: -7,
+		alignSelf: 'center',
+		zIndex: 11,
 	},
 	leftOrnament: {
 		position: 'absolute',

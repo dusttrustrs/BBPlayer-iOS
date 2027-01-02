@@ -16,59 +16,72 @@ export const CommentsTitleHolidayBadge = memo(
 		if (theme === 'newyear') {
 			return (
 				<Svg
-					width={22}
+					width={26}
 					height={18}
-					viewBox='0 0 22 18'
+					viewBox='0 0 26 18'
 					pointerEvents='none'
 				>
+					{/* 迷你红金宫灯 */}
 					<Line
-						x1={8.5}
+						x1={7.5}
 						y1={1}
-						x2={8.5}
-						y2={3.5}
+						x2={7.5}
+						y2={3.4}
 						stroke='#E8B84B'
-						strokeWidth={1.2}
+						strokeWidth={1.15}
 					/>
 					<Rect
-						x={5.8}
+						x={4.8}
 						y={3.2}
 						width={5.4}
-						height={1.6}
-						rx={0.7}
-						fill='#E8B84B'
-					/>
-					<Path
-						d='M 8.5 4.6 C 3.8 4.6, 3.2 9, 3.2 9 C 3.2 9, 3.8 13.4, 8.5 13.4 C 13.2 13.4, 13.8 9, 13.8 9 C 13.8 9, 13.2 4.6, 8.5 4.6 Z'
-						fill='#DC2E40'
-					/>
-					<Path
-						d='M 8.5 4.8 C 6.6 6.8, 6.6 11.2, 8.5 13.2 M 8.5 4.8 C 10.4 6.8, 10.4 11.2, 8.5 13.2'
-						stroke='#F6CF6E'
-						strokeWidth={0.85}
-						fill='none'
-						opacity={0.85}
-					/>
-					<Rect
-						x={6.2}
-						y={13.2}
-						width={4.6}
-						height={1.4}
+						height={1.5}
 						rx={0.6}
 						fill='#E8B84B'
 					/>
+					<Path
+						d='M 5.2 4.6 H 9.8 L 12 9 L 9.8 13.2 H 5.2 L 3 9 Z'
+						fill='#DC2E40'
+						stroke='#F6CF6E'
+						strokeWidth={0.7}
+					/>
 					<Line
-						x1={8.5}
+						x1={7.5}
+						y1={4.8}
+						x2={7.5}
+						y2={13}
+						stroke='#F6CF6E'
+						strokeWidth={0.7}
+					/>
+					<Rect
+						x={5.2}
+						y={13.2}
+						width={4.6}
+						height={1.4}
+						rx={0.5}
+						fill='#E8B84B'
+					/>
+					<Line
+						x1={7.5}
 						y1={14.6}
-						x2={8.5}
+						x2={7.5}
 						y2={17.2}
 						stroke='#F0C250'
-						strokeWidth={1.1}
+						strokeWidth={1.05}
 						strokeLinecap='round'
 					/>
-					<Path
-						d='M 17.5 3.5 L 18.4 6 L 21 6.9 L 18.4 7.8 L 17.5 10.3 L 16.6 7.8 L 14 6.9 L 16.6 6 Z'
-						fill='#F8D476'
-					/>
+					{/* 右侧五瓣红梅 */}
+					<G transform='translate(19.5 9) scale(0.42)'>
+						<Path
+							d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+							fill='#E03546'
+						/>
+						<Circle
+							cx={0}
+							cy={0}
+							r={2.2}
+							fill='#F8D476'
+						/>
+					</G>
 				</Svg>
 			)
 		}
@@ -146,67 +159,83 @@ export const CommentsHeaderGarland = memo(function CommentsHeaderGarland({
 			>
 				<View style={styles.nyGarlandLine} />
 				<Svg
-					width={56}
-					height={14}
-					viewBox='0 0 56 14'
+					width={68}
+					height={16}
+					viewBox='0 0 68 16'
 					style={styles.garlandLeft}
 				>
 					<Path
-						d='M 0 2 Q 14 10 28 3 Q 42 10 56 2'
+						d='M 0 2.5 Q 16 10.5 32 3 Q 50 10.5 68 2.5'
 						fill='none'
 						stroke='#E8B84B'
-						strokeWidth={1.45}
+						strokeWidth={1.3}
 						strokeLinecap='round'
 					/>
-					<Circle
-						cx={14}
-						cy={8.4}
-						r={2.8}
+					<Path
+						d='M 13 6.2 H 19 L 20.8 9.2 L 19 12.2 H 13 L 11.2 9.2 Z'
 						fill='#DC2E40'
+						stroke='#F8D476'
+						strokeWidth={0.6}
 					/>
-					<Circle
-						cx={14}
-						cy={8.4}
-						r={1}
-						fill='#F8D476'
+					<Line
+						x1={16}
+						y1={12.2}
+						x2={16}
+						y2={15.2}
+						stroke='#F0C250'
+						strokeWidth={0.9}
 					/>
-					<Circle
-						cx={42}
-						cy={8.2}
-						r={2}
-						fill='#F8D476'
-					/>
+					<G transform='translate(49 8.6) scale(0.28)'>
+						<Path
+							d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+							fill='#E03546'
+						/>
+						<Circle
+							cx={0}
+							cy={0}
+							r={2.2}
+							fill='#F8D476'
+						/>
+					</G>
 				</Svg>
 				<Svg
-					width={56}
-					height={14}
-					viewBox='0 0 56 14'
+					width={68}
+					height={16}
+					viewBox='0 0 68 16'
 					style={styles.garlandRight}
 				>
 					<Path
-						d='M 0 2 Q 14 10 28 3 Q 42 10 56 2'
+						d='M 0 2.5 Q 18 10.5 36 3 Q 52 10.5 68 2.5'
 						fill='none'
 						stroke='#E8B84B'
-						strokeWidth={1.45}
+						strokeWidth={1.3}
 						strokeLinecap='round'
 					/>
-					<Circle
-						cx={14}
-						cy={8.2}
-						r={2}
-						fill='#F8D476'
-					/>
-					<Circle
-						cx={42}
-						cy={8.4}
-						r={2.8}
+					<G transform='translate(19 8.6) scale(0.28)'>
+						<Path
+							d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+							fill='#E03546'
+						/>
+						<Circle
+							cx={0}
+							cy={0}
+							r={2.2}
+							fill='#F8D476'
+						/>
+					</G>
+					<Path
+						d='M 49 6.2 H 55 L 56.8 9.2 L 55 12.2 H 49 L 47.2 9.2 Z'
 						fill='#DC2E40'
+						stroke='#F8D476'
+						strokeWidth={0.6}
 					/>
-					<Circle
-						cx={42}
-						cy={8.4}
-						r={1}
-						fill='#F8D476'
+					<Line
+						x1={52}
+						y1={12.2}
+						x2={52}
+						y2={15.2}
+						stroke='#F0C250'
+						strokeWidth={0.9}
 					/>
 				</Svg>
 			</View>
@@ -396,46 +425,62 @@ export const LyricsChristmasDecor = memo(function LyricsChristmasDecor({
 					style={StyleSheet.absoluteFill}
 				>
 					<Svg
-						width={36}
-						height={36}
-						viewBox='0 0 36 36'
+						width={46}
+						height={40}
+						viewBox='0 0 46 40'
 						style={{
 							position: 'absolute',
 							top: Math.max(topInset, 6),
 							right: 10,
-							opacity: 0.58,
+							opacity: 0.62,
 						}}
 					>
 						<Path
-							d='M 34 2 Q 22 8 10 4'
+							d='M 44 4 Q 28 11 10 6'
 							fill='none'
-							stroke='#E8B84B'
-							strokeWidth={1.3}
+							stroke='#23191A'
+							strokeWidth={2}
 							strokeLinecap='round'
 						/>
+						<G transform='translate(14 6.8) scale(0.34)'>
+							<Path
+								d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+								fill='#E03546'
+							/>
+							<Circle
+								cx={0}
+								cy={0}
+								r={2.2}
+								fill='#F8D476'
+							/>
+						</G>
 						<Line
-							x1={19}
-							y1={5.5}
-							x2={19}
-							y2={12}
+							x1={27}
+							y1={8}
+							x2={27}
+							y2={13}
 							stroke='#E8B84B'
 							strokeWidth={0.85}
 						/>
 						<Path
-							d='M 19 12 C 13 12, 12.5 17.5, 12.5 17.5 C 12.5 17.5, 13 23, 19 23 C 25 23, 25.5 17.5, 25.5 17.5 C 25.5 17.5, 25 12, 19 12 Z'
+							d='M 23.5 13 H 30.5 L 33.5 19 L 30.5 25 H 23.5 L 20.5 19 Z'
 							fill='#DC2E40'
-						/>
-						<Path
-							d='M 19 12.2 C 16.5 14.8, 16.5 20, 19 22.8 M 19 12.2 C 21.5 14.8, 21.5 20, 19 22.8'
 							stroke='#F6CF6E'
-							strokeWidth={0.85}
-							fill='none'
+							strokeWidth={0.8}
 						/>
 						<Line
-							x1={19}
-							y1={23}
-							x2={19}
-							y2={30}
+							x1={27}
+							y1={13.2}
+							x2={27}
+							y2={24.8}
+							stroke='#F6CF6E'
+							strokeWidth={0.75}
+						/>
+						<Line
+							x1={27}
+							y1={25}
+							x2={27}
+							y2={33}
 							stroke='#F0C250'
 							strokeWidth={1.2}
 							strokeLinecap='round'
@@ -450,119 +495,152 @@ export const LyricsChristmasDecor = memo(function LyricsChristmasDecor({
 				pointerEvents='none'
 				style={StyleSheet.absoluteFill}
 			>
-				{/* 左上角：金线悬挂红灯笼 */}
+				{/* 左上角：水墨红梅斜枝悬挂六角宫灯 */}
 				<Svg
-					width={46}
-					height={42}
-					viewBox='0 0 46 42'
+					width={56}
+					height={44}
+					viewBox='0 0 56 44'
 					style={{
 						position: 'absolute',
 						top: Math.max(topInset - 6, 8),
-						left: 14,
-						opacity: 0.62,
+						left: 12,
+						opacity: 0.64,
 					}}
 				>
 					<Path
-						d='M 2 3 Q 20 10 42 5'
+						d='M 2 5 Q 24 12 52 6'
 						fill='none'
-						stroke='#E8B84B'
-						strokeWidth={1.4}
+						stroke='#23191A'
+						strokeWidth={2.2}
 						strokeLinecap='round'
 					/>
+					<G transform='translate(38 8) scale(0.38)'>
+						<Path
+							d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+							fill='#E03546'
+						/>
+						<Circle
+							cx={0}
+							cy={0}
+							r={2.2}
+							fill='#F8D476'
+						/>
+					</G>
 					<Line
-						x1={18}
-						y1={7}
-						x2={18}
-						y2={13.5}
+						x1={20}
+						y1={8}
+						x2={20}
+						y2={14.5}
 						stroke='#E8B84B'
-						strokeWidth={0.8}
+						strokeWidth={0.85}
 					/>
 					<Path
-						d='M 18 13.5 C 12 13.5, 11.5 19, 11.5 19 C 11.5 19, 12 24.5, 18 24.5 C 24 24.5, 24.5 19, 24.5 19 C 24.5 19, 24 13.5, 18 13.5 Z'
+						d='M 16 14.5 H 24 L 27.5 21 L 24 27.5 H 16 L 12.5 21 Z'
 						fill='#DC2E40'
+						stroke='#F6CF6E'
+						strokeWidth={0.8}
 					/>
 					<Line
-						x1={18}
-						y1={24.5}
-						x2={18}
-						y2={33}
+						x1={20}
+						y1={14.7}
+						x2={20}
+						y2={27.3}
+						stroke='#F6CF6E'
+						strokeWidth={0.75}
+					/>
+					<Line
+						x1={20}
+						y1={27.5}
+						x2={20}
+						y2={36.5}
 						stroke='#F0C250'
 						strokeWidth={1.2}
 						strokeLinecap='round'
 					/>
-					<Path
-						d='M 33 13 L 34.2 16 L 37.2 17 L 34.2 18 L 33 21 L 31.8 18 L 28.8 17 L 31.8 16 Z'
-						fill='#F8D476'
-					/>
 				</Svg>
 
-				{/* 右上角：精致金红烟花星芒 */}
+				{/* 右上角：水墨祥云与盘长中国结 */}
 				<Svg
-					width={42}
-					height={38}
-					viewBox='0 0 42 38'
+					width={48}
+					height={42}
+					viewBox='0 0 48 42'
 					style={{
 						position: 'absolute',
 						top: Math.max(topInset - 6, 8),
-						right: 14,
-						opacity: 0.56,
+						right: 12,
+						opacity: 0.58,
 					}}
 				>
 					<Path
-						d='M 40 3 Q 24 10 6 5'
+						d='M 46 6 C 38 1, 28 3, 22 7 C 16 3, 8 5, 4 9'
 						fill='none'
 						stroke='#E8B84B'
-						strokeWidth={1.4}
+						strokeWidth={1.3}
 						strokeLinecap='round'
+					/>
+					<Line
+						x1={26}
+						y1={6}
+						x2={26}
+						y2={12}
+						stroke='#E8B84B'
+						strokeWidth={0.85}
 					/>
 					<Path
-						d='M 24 12 L 24 16 M 24 26 L 24 30 M 15 21 L 19 21 M 29 21 L 33 21'
-						stroke='#F8D476'
-						strokeWidth={1.5}
-						strokeLinecap='round'
+						d='M 26 12 L 33 19 L 26 26 L 19 19 Z'
+						fill='#DC2E40'
+						stroke='#F6CF6E'
+						strokeWidth={0.8}
 					/>
 					<Path
-						d='M 18 15 L 20.5 17.5 M 27.5 24.5 L 30 27 M 30 15 L 27.5 17.5 M 20.5 24.5 L 18 27'
-						stroke='#E54454'
-						strokeWidth={1.4}
-						strokeLinecap='round'
+						d='M 26 15.2 L 29.8 19 L 26 22.8 L 22.2 19 Z'
+						fill='none'
+						stroke='#FFF5DC'
+						strokeWidth={0.75}
 					/>
-					<Circle
-						cx={24}
-						cy={21}
-						r={2}
-						fill='#FFF5DC'
+					<Path
+						d='M 26 26 V 35 M 24 26.8 L 22.8 34 M 28 26.8 L 29.2 34'
+						stroke='#F0C250'
+						strokeWidth={1.15}
+						strokeLinecap='round'
 					/>
 				</Svg>
 
-				{/* 左下角：极简中国结剪影 */}
+				{/* 左下角：淡墨远山剪影 + 红梅祥云 */}
 				<Svg
-					width={34}
-					height={30}
-					viewBox='0 0 34 30'
+					width={72}
+					height={32}
+					viewBox='0 0 72 32'
 					style={{
 						position: 'absolute',
-						bottom: bottomInset + 10,
-						left: 16,
+						bottom: bottomInset + 8,
+						left: 12,
 						opacity: 0.44,
 					}}
 				>
 					<Path
-						d='M 17 4 L 25 12 L 17 20 L 9 12 Z'
-						fill='#DC2E40'
+						d='M 2 28 C 14 14, 26 16, 36 22 C 46 12, 58 14, 70 28 Z'
+						fill='rgba(26, 18, 20, 0.55)'
 					/>
 					<Path
-						d='M 17 7.5 L 21.5 12 L 17 16.5 L 12.5 12 Z'
+						d='M 6 20 C 12 15, 20 15, 25 19'
 						fill='none'
-						stroke='#F8D476'
-						strokeWidth={1.1}
-					/>
-					<Path
-						d='M 17 20 V 27 M 14.5 21 L 13 26.5 M 19.5 21 L 21 26.5'
-						stroke='#E8B84B'
-						strokeWidth={1.25}
+						stroke='#F6CF6E'
+						strokeWidth={1}
 						strokeLinecap='round'
 					/>
+					<G transform='translate(52 13) scale(0.36)'>
+						<Path
+							d='M0 0 C-2.5 -5, -1.5 -9.5, 0 -9.5 C1.5 -9.5, 2.5 -5, 0 0 Z M0 0 C4.5 -3.5, 9 -3.5, 9.3 -1.8 C9.6 -0.1, 5.5 1.8, 0 0 Z M0 0 C4.8 2.6, 6.8 7.3, 5.2 8.4 C3.6 9.5, 0.6 5.8, 0 0 Z M0 0 C-0.6 5.8, -3.6 9.5, -5.2 8.4 C-6.8 7.3, -4.8 2.6, 0 0 Z M0 0 C-5.5 1.8, -9.6 -0.1, -9.3 -1.8 C-9 -3.5, -4.5 -3.5, 0 0 Z'
+							fill='#E03546'
+						/>
+						<Circle
+							cx={0}
+							cy={0}
+							r={2.2}
+							fill='#F8D476'
+						/>
+					</G>
 				</Svg>
 			</View>
 		)

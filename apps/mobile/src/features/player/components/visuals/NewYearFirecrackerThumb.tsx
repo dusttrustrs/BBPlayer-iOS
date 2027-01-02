@@ -2,8 +2,9 @@ import { Image, type ImageSource } from 'expo-image'
 import { memo } from 'react'
 import { StyleSheet, View } from 'react-native'
 
-export const FIRECRACKER_THUMB_WIDTH = 60
-export const FIRECRACKER_THUMB_HEIGHT = 22
+export const FIRECRACKER_THUMB_WIDTH = 42
+export const FIRECRACKER_THUMB_HEIGHT = 54
+export const FIRECRACKER_ANCHOR_Y = 5.5
 
 // oxlint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
 const FIRECRACKER_BURNING_GIF: ImageSource = require('../../../../../assets/images/newyear/firecracker-burning.gif')
@@ -33,8 +34,8 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 		shadowColor: '#000',
 		shadowOffset: { width: 0, height: 1 },
-		shadowOpacity: 0.28,
-		shadowRadius: 2.5,
+		shadowOpacity: 0.25,
+		shadowRadius: 2,
 	},
 	gif: {
 		width: FIRECRACKER_THUMB_WIDTH,

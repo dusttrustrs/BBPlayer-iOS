@@ -339,7 +339,10 @@ export function PlayerSlider({
 					}}
 				/>
 			)}
-			<View testID='player-slider'>
+			<View
+				testID='player-slider'
+				style={styles.sliderWrapper}
+			>
 				{playerFestivalTheme ? (
 					<ChristmasWavyProgressBar
 						theme={playerFestivalTheme}
@@ -408,6 +411,12 @@ const styles = StyleSheet.create({
 	root: {
 		width: '100%',
 		justifyContent: 'center',
+		overflow: 'visible',
+		zIndex: 5,
+	},
+	sliderWrapper: {
+		overflow: 'visible',
+		zIndex: 5,
 	},
 	slider: {
 		height: 25,

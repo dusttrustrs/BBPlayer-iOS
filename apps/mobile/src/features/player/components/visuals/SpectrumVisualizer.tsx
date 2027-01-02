@@ -478,67 +478,83 @@ const CoverChristmasOrnaments = memo(function CoverChristmasOrnaments({
 					height={containerSize}
 					viewBox={`0 0 ${containerSize} ${containerSize}`}
 				>
-					{/* 左上 (~10:30)：迷你红金宫灯 */}
+					{/* 左上 (~10:30)：墨梅折枝 + 悬挂六角宫灯 */}
 					<G
-						transform={`translate(${hollyX} ${hollyY}) rotate(-18) scale(${scale})`}
+						transform={`translate(${hollyX} ${hollyY}) rotate(-14) scale(${scale})`}
 					>
+						<SvgPath
+							d='M-14 -7 Q-2 -14 11 -10'
+							stroke='#23191A'
+							strokeWidth={2.2}
+							strokeLinecap='round'
+							fill='none'
+						/>
+						<SvgPath
+							d='M-6 -10 Q-10 -15 -14 -16'
+							stroke='#23191A'
+							strokeWidth={1.3}
+							strokeLinecap='round'
+							fill='none'
+						/>
+						<SvgPath
+							d='M-11 -13.5 C-13 -16.5, -11.5 -19, -10.5 -19 C-9.5 -19, -8 -16.5, -10.5 -13.5 Z'
+							fill='#E03546'
+						/>
 						<Line
-							x1={0}
-							y1={-12}
-							x2={0}
-							y2={-8.5}
+							x1={2}
+							y1={-11}
+							x2={2}
+							y2={-7}
 							stroke='#F2C360'
 							strokeWidth={1.1}
 							strokeLinecap='round'
 						/>
 						<SvgPath
-							d='M-3.5 -8.5 H3.5 V-6.2 H-3.5 Z'
+							d='M-1.5 -7 H5.5 V-4.8 H-1.5 Z'
 							fill='#F2C360'
 						/>
-						<SvgCircle
-							cx={0}
-							cy={0}
-							r={7}
-							fill='#D93242'
+						<SvgPath
+							d='M-2 -4.8 H6 L9 1.5 L6 7.8 H-2 L-5 1.5 Z'
+							fill='#D92838'
 							stroke='#F8D980'
 							strokeWidth={0.9}
 						/>
 						<Line
-							x1={0}
-							y1={-6.8}
-							x2={0}
-							y2={6.8}
+							x1={2}
+							y1={-4.6}
+							x2={2}
+							y2={7.6}
 							stroke='#F8D980'
 							strokeWidth={0.75}
-							opacity={0.72}
+							opacity={0.75}
 						/>
 						<SvgPath
-							d='M-3 6.2 H3 V8.2 H-3 Z'
+							d='M-1 7.8 H5 V9.8 H-1 Z'
 							fill='#F2C360'
 						/>
 						<Line
-							x1={0}
-							y1={8.2}
-							x2={0}
-							y2={13}
+							x1={2}
+							y1={9.8}
+							x2={2}
+							y2={15.2}
 							stroke='#F4C96B'
 							strokeWidth={1.15}
 							strokeLinecap='round'
 						/>
 					</G>
 
-					{/* 右下 (~4:30)：迷你中国结菱形挂饰 */}
+					{/* 右下 (~4:30)：盘长中国结与金红双流苏 */}
 					<G
-						transform={`translate(${bellX} ${bellY}) rotate(-14) scale(${scale})`}
+						transform={`translate(${bellX} ${bellY}) rotate(-12) scale(${scale})`}
 					>
 						<SvgPath
-							d='M0 -8 L7.5 0 L0 8 L-7.5 0 Z'
-							fill='#D93242'
+							d='M0 -8.5 L8 0 L0 8.5 L-8 0 Z'
+							fill='#D92838'
 							stroke='#F4C96B'
 							strokeWidth={0.95}
 						/>
 						<SvgPath
-							d='M0 -4.2 L4.2 0 L0 4.2 L-4.2 0 Z'
+							d='M0 -4.5 L4.5 0 L0 4.5 L-4.5 0 Z'
 							fill='none'
 							stroke='#FFF6E2'
 							strokeWidth={0.75}
@@ -546,56 +562,69 @@ const CoverChristmasOrnaments = memo(function CoverChristmasOrnaments({
 						/>
 						<SvgCircle
 							cx={0}
-							cy={-8.8}
+							cy={-9.2}
 							r={1.6}
 							fill='#F8D980'
 						/>
 						<Line
 							x1={0}
-							y1={8}
+							y1={8.5}
 							x2={0}
-							y2={13}
+							y2={14}
 							stroke='#E23D4B'
 							strokeWidth={1.15}
 							strokeLinecap='round'
 						/>
 						<Line
-							x1={-2}
-							y1={8.6}
-							x2={-2.8}
-							y2={12.4}
+							x1={-2.2}
+							y1={9}
+							x2={-3}
+							y2={13}
 							stroke='#F4C96B'
 							strokeWidth={0.85}
 							strokeLinecap='round'
 						/>
 						<Line
-							x1={2}
-							y1={8.6}
-							x2={2.8}
-							y2={12.4}
+							x1={2.2}
+							y1={9}
+							x2={3}
+							y2={13}
 							stroke='#F4C96B'
 							strokeWidth={0.85}
 							strokeLinecap='round'
 						/>
 					</G>
 
-					{/* 右上 (~1:45)：金色烟花星 */}
+					{/* 右上 (~1:45)：水墨祥云与金菊烟花星 */}
 					<G transform={`translate(${flakeTrX} ${flakeTrY})`}>
+						<SvgPath
+							d='M-11 5 C-6 0, 2 1, 6 4 C10 1, 14 3, 15 6'
+							fill='none'
+							stroke='rgba(246, 207, 110, 0.56)'
+							strokeWidth={1.05 * scale}
+							strokeLinecap='round'
+						/>
 						<FireworkStarGlyph
-							r={8.4 * scale}
+							r={8 * scale}
 							color='#F8D980'
-							opacity={0.78}
+							opacity={0.8}
 							strokeWidth={isCompact ? 0.9 : 1.15}
 						/>
 					</G>
 
-					{/* 左下 (~7:45)：小号绯红金星 */}
-					<G transform={`translate(${flakeBlX} ${flakeBlY})`}>
-						<FireworkStarGlyph
-							r={6.4 * scale}
-							color='#F28B6B'
-							opacity={0.68}
-							strokeWidth={isCompact ? 0.8 : 1.0}
+					{/* 左下 (~7:45)：五瓣红梅花 */}
+					<G
+						transform={`translate(${flakeBlX - 7 * scale} ${flakeBlY - 7 * scale}) scale(${0.6 * scale})`}
+					>
+						<SvgPath
+							d='M12 12 C9.5 7, 10.5 2.5, 12 2.5 C13.5 2.5, 14.5 7, 12 12 Z M12 12 C16.5 8.5, 21 8.5, 21.3 10.2 C21.6 11.9, 17.5 13.8, 12 12 Z M12 12 C16.8 14.6, 18.8 19.3, 17.2 20.4 C15.6 21.5, 12.6 17.8, 12 12 Z M12 12 C11.4 17.8, 8.4 21.5, 6.8 20.4 C5.2 19.3, 7.2 14.6, 12 12 Z M12 12 C6.5 13.8, 2.4 11.9, 2.7 10.2 C3 8.5, 7.5 8.5, 12 12 Z'
+							fill='#E03546'
+						/>
+						<SvgCircle
+							cx={12}
+							cy={12}
+							r={2.1}
+							fill='#F8D980'
 						/>
 					</G>
 				</Svg>

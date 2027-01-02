@@ -32,6 +32,7 @@ import ChristmasSantaSleighThumb, {
 	SANTA_THUMB_WIDTH,
 } from './ChristmasSantaSleighThumb'
 import NewYearFirecrackerThumb, {
+	FIRECRACKER_ANCHOR_Y,
 	FIRECRACKER_THUMB_HEIGHT,
 	FIRECRACKER_THUMB_WIDTH,
 } from './NewYearFirecrackerThumb'
@@ -400,13 +401,18 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		const rawLeft = clamped * sliderWidth
 		const tiltDeg = dragDirShared.value * 4
 		if (isNewYear) {
-			const maxTx = Math.max(0, sliderWidth - thumbWidth)
-			const tx = Math.max(0, Math.min(maxTx, rawLeft - thumbWidth * 0.78))
+			const minCenter = 5
+			const maxCenter = Math.max(minCenter, sliderWidth - 5)
+			const center = Math.max(minCenter, Math.min(maxCenter, rawLeft))
+			const tx = center - thumbWidth / 2
+			const pivotShift = thumbHeight / 2 - FIRECRACKER_ANCHOR_Y
 			return {
 				transform: [
 					{ translateX: tx },
+					{ translateY: -pivotShift },
+					{ rotate: `${dragDirShared.value * 9}deg` },
 					{ scale: thumbScale.value },
-					{ rotate: `${tiltDeg}deg` },
+					{ translateY: pivotShift },
 				],
 			}
 		}
@@ -425,6 +431,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 		isNewYear,
 		localProgress,
 		sliderWidth,
+		thumbHeight,
 		thumbScale,
 		thumbWidth,
 	])
@@ -616,7 +623,7 @@ const ChristmasWavyProgressBar = memo(function ChristmasWavyProgressBar({
 					{
 						width: thumbWidth,
 						height: thumbHeight,
-						marginTop: isNewYear ? -thumbHeight + 4 : -thumbHeight / 2,
+						marginTop: isNewYear ? -FIRECRACKER_ANCHOR_Y : -thumbHeight / 2,
 					},
 					sleighThumbStyle,
 				]}

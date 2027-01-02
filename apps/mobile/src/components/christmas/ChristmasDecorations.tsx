@@ -298,7 +298,7 @@ export const LiquidGlassChristmasLights = memo(
 				? 'rgba(255,255,255,0.28)'
 				: 'rgba(60,82,70,0.34)'
 		const signLeft = LIGHT_STRIP_PAD + Math.max(18, Math.round(height / 2) - 6)
-		const signText = isNewYear ? 'Happy New Year' : 'Merry Christmas'
+		const signText = isNewYear ? '恭贺新禧' : 'Merry Christmas'
 
 		return (
 			<View
@@ -365,17 +365,21 @@ export const LiquidGlassChristmasLights = memo(
 					/>
 				</Animated.View>
 
-				{/* 左上角花体发光节日标语灯带 */}
+				{/* 左上角节日标语灯带（圣诞花体英文 / 元旦宋体「恭贺新禧」+ 迷你宫灯缀饰） */}
 				<View
 					pointerEvents='none'
 					style={[styles.neonSignWrap, { left: signLeft }]}
 				>
-					<View style={[styles.neonEndNode, styles.neonEndNodeRed]} />
+					{isNewYear ? (
+						<View style={styles.nySignEndLantern} />
+					) : (
+						<View style={[styles.neonEndNode, styles.neonEndNodeRed]} />
+					)}
 					<View style={styles.neonTextBox}>
 						<Animated.Text
 							numberOfLines={1}
 							style={[
-								styles.neonTextBase,
+								isNewYear ? styles.nySignTextBase : styles.neonTextBase,
 								styles.neonTextGlow,
 								isDark ? styles.neonGlowDark : styles.neonGlowLight,
 								neonGlowStyle,
@@ -386,7 +390,7 @@ export const LiquidGlassChristmasLights = memo(
 						<Animated.Text
 							numberOfLines={1}
 							style={[
-								styles.neonTextBase,
+								isNewYear ? styles.nySignTextBase : styles.neonTextBase,
 								styles.neonTextCore,
 								isDark ? styles.neonCoreDark : styles.neonCoreLight,
 								neonCoreStyle,
@@ -395,7 +399,11 @@ export const LiquidGlassChristmasLights = memo(
 							{signText}
 						</Animated.Text>
 					</View>
-					<View style={[styles.neonEndNode, styles.neonEndNodeGold]} />
+					{isNewYear ? (
+						<View style={styles.nySignEndLantern} />
+					) : (
+						<View style={[styles.neonEndNode, styles.neonEndNodeGold]} />
+					)}
 				</View>
 			</View>
 		)
@@ -614,10 +622,11 @@ export const SearchBarChristmasDecor = memo(function SearchBarChristmasDecor({
 	if (!activeTheme) return null
 
 	if (activeTheme === 'newyear') {
-		const cloudStroke = isDark ? 'rgba(248, 212, 130, 0.72)' : '#D99B2A'
+		const inkStroke = isDark ? 'rgba(26, 18, 20, 0.85)' : '#342B29'
+		const cloudStroke = isDark ? 'rgba(248, 212, 130, 0.72)' : '#C88D22'
 		const cloudFill = isDark
-			? 'rgba(226, 61, 75, 0.22)'
-			: 'rgba(255, 232, 186, 0.65)'
+			? 'rgba(226, 61, 75, 0.16)'
+			: 'rgba(255, 232, 186, 0.56)'
 		return (
 			<View
 				pointerEvents='none'
@@ -628,28 +637,48 @@ export const SearchBarChristmasDecor = memo(function SearchBarChristmasDecor({
 			>
 				<View style={styles.searchSnowLeft}>
 					<Svg
-						width={compact ? 42 : 68}
-						height={compact ? 11 : 14}
-						viewBox='0 0 68 14'
+						width={compact ? 48 : 74}
+						height={compact ? 12 : 16}
+						viewBox='0 0 74 16'
 					>
 						<Path
-							d='M2 10 C8 4, 18 4, 24 8 C29 3, 39 3, 45 7 C51 4, 59 5, 66 9'
+							d='M2 12 C9 5, 18 5, 24 9 C30 4, 41 4, 47 8 C54 5, 62 6, 70 11'
 							fill={cloudFill}
 							stroke={cloudStroke}
-							strokeWidth={1.35}
+							strokeWidth={1.15}
+							strokeLinecap='round'
+						/>
+						{/* 墨梅细枝与两朵五瓣红梅 */}
+						<Path
+							d='M4 14 Q22 7 44 10'
+							fill='none'
+							stroke={inkStroke}
+							strokeWidth={1.5}
 							strokeLinecap='round'
 						/>
 						<Circle
 							cx='16'
-							cy='6'
-							r='1.2'
+							cy='7.5'
+							r='2.1'
+							fill='#E03546'
+						/>
+						<Circle
+							cx='16'
+							cy='7.5'
+							r='0.7'
 							fill='#F8D476'
 						/>
 						<Circle
-							cx='42'
-							cy='5.5'
-							r='1.1'
-							fill='#E54454'
+							cx='36'
+							cy='8'
+							r='1.85'
+							fill='#EE5262'
+						/>
+						<Circle
+							cx='36'
+							cy='8'
+							r='0.6'
+							fill='#F8D476'
 						/>
 					</Svg>
 				</View>
@@ -660,8 +689,8 @@ export const SearchBarChristmasDecor = memo(function SearchBarChristmasDecor({
 					]}
 				>
 					<Svg
-						width={compact ? 15 : 19}
-						height={compact ? 18 : 22}
+						width={compact ? 16 : 20}
+						height={compact ? 19 : 23}
 						viewBox='0 0 20 24'
 					>
 						<Path
@@ -671,19 +700,20 @@ export const SearchBarChristmasDecor = memo(function SearchBarChristmasDecor({
 							strokeLinecap='round'
 						/>
 						<Path
-							d='M6.5 4.2 H13.5 V6 H6.5 Z M7 15.5 H13 V17.2 H7 Z'
+							d='M6.5 4 H13.5 V5.8 H6.5 Z M7 15.6 H13 V17.2 H7 Z'
 							fill='#E8B84B'
 						/>
 						<Path
-							d='M10 5.5 C4 5.5, 3 10.8, 3 10.8 C3 10.8, 4 16, 10 16 C16 16, 17 10.8, 17 10.8 C17 10.8, 16 5.5, 10 5.5 Z'
+							d='M6.8 5.8 H13.2 L16.2 10.7 L13.2 15.6 H6.8 L3.8 10.7 Z'
 							fill='#DE3042'
+							stroke='#F6CF6E'
+							strokeWidth={0.75}
 						/>
 						<Path
-							d='M10 6 C7 8.5, 7 13, 10 15.5 M10 6 C13 8.5, 13 13, 10 15.5'
+							d='M10 6 V15.4'
 							stroke='#F6CF6E'
-							strokeWidth={0.9}
-							fill='none'
-							opacity={0.75}
+							strokeWidth={0.8}
+							opacity={0.78}
 						/>
 						<Path
 							d='M10 17.5 V22.5 M8.5 18 L7.8 22 M11.5 18 L12.2 22'
@@ -811,7 +841,7 @@ export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 
 	if (activeTheme === 'newyear') {
 		if (kind === 'tree') {
-			// 迷你红金宫灯
+			// 精致六角红金宫灯
 			return (
 				<Svg
 					width={size}
@@ -833,15 +863,17 @@ export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 						fill='#E8B84B'
 					/>
 					<Path
-						d='M12 6.5 C5.8 6.5, 4.5 11.8, 4.5 11.8 C4.5 11.8, 5.8 17.2, 12 17.2 C18.2 17.2, 19.5 11.8, 19.5 11.8 C19.5 11.8, 18.2 6.5, 12 6.5 Z'
+						d='M8.5 6.7 H15.5 L18.8 11.9 L15.5 17.2 H8.5 L5.2 11.9 Z'
 						fill='#DF2E40'
+						stroke='#F6CF6E'
+						strokeWidth={0.85}
 					/>
 					<Path
-						d='M12 6.8 C9 9.2, 9 14.4, 12 16.9 M12 6.8 C15 9.2, 15 14.4, 12 16.9'
+						d='M12 6.9 V17 M9 7.2 L8 11.9 L9 16.8 M15 7.2 L16 11.9 L15 16.8'
 						stroke='#F6CF6E'
-						strokeWidth={1.05}
+						strokeWidth={0.8}
 						fill='none'
-						opacity={0.85}
+						opacity={0.78}
 					/>
 					<Rect
 						x='8.6'
@@ -862,8 +894,8 @@ export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 		}
 
 		if (kind === 'holly') {
-			// 金红小烟花
-			const gold = isDark ? '#F8D476' : '#E0A228'
+			// 墨枝五瓣红梅
+			const ink = isDark ? 'rgba(34, 24, 24, 0.9)' : '#322826'
 			return (
 				<Svg
 					width={size}
@@ -871,46 +903,22 @@ export const ChristmasTitleOrnament = memo(function ChristmasTitleOrnament({
 					viewBox='0 0 24 24'
 				>
 					<Path
-						d='M12 2.5 L12 7 M12 17 L12 21.5 M2.5 12 L7 12 M17 12 L21.5 12'
-						stroke={gold}
+						d='M2 20 Q10 15 21 6'
+						stroke={ink}
 						strokeWidth={1.8}
 						strokeLinecap='round'
+						fill='none'
 					/>
 					<Path
-						d='M5.3 5.3 L8.6 8.6 M15.4 15.4 L18.7 18.7 M18.7 5.3 L15.4 8.6 M8.6 15.4 L5.3 18.7'
-						stroke='#E54454'
-						strokeWidth={1.6}
-						strokeLinecap='round'
+						d='M12 12 C9.5 7, 10.5 2.5, 12 2.5 C13.5 2.5, 14.5 7, 12 12 Z M12 12 C16.5 8.5, 21 8.5, 21.3 10.2 C21.6 11.9, 17.5 13.8, 12 12 Z M12 12 C16.8 14.6, 18.8 19.3, 17.2 20.4 C15.6 21.5, 12.6 17.8, 12 12 Z M12 12 C11.4 17.8, 8.4 21.5, 6.8 20.4 C5.2 19.3, 7.2 14.6, 12 12 Z M12 12 C6.5 13.8, 2.4 11.9, 2.7 10.2 C3 8.5, 7.5 8.5, 12 12 Z'
+						fill='#E03546'
+						transform='translate(12 12) scale(0.76) translate(-12 -12)'
 					/>
 					<Circle
 						cx='12'
 						cy='12'
-						r='2.4'
-						fill='#FFF1CC'
-					/>
-					<Circle
-						cx='12'
-						cy='2.5'
-						r='1.2'
-						fill='#FFE082'
-					/>
-					<Circle
-						cx='21.5'
-						cy='12'
-						r='1.2'
-						fill='#FFE082'
-					/>
-					<Circle
-						cx='5.3'
-						cy='5.3'
-						r='1.1'
-						fill='#FF6A78'
-					/>
-					<Circle
-						cx='18.7'
-						cy='18.7'
-						r='1.1'
-						fill='#FF6A78'
+						r='1.9'
+						fill='#F8D476'
 					/>
 				</Svg>
 			)
@@ -1105,10 +1113,11 @@ export const SantaHatBadge = memo(function SantaHatBadge({
 
 	if (activeTheme === 'newyear') {
 		const isGold = variant === 'green'
-		const hatBody = isGold ? '#E6B242' : '#DC2E40'
-		const stripeColor = isGold ? '#D92E40' : '#F8D476'
-		const brimColor = isGold ? '#B82534' : '#E8B84B'
-		const starColor = isGold ? '#FFF4D4' : '#FFE082'
+		const domeFill = isGold ? '#E6B242' : '#C92435'
+		const seamColor = isGold ? '#C92435' : '#F4C96B'
+		const brimFill = isGold ? '#9E1B28' : '#2C2222'
+		const brimTrim = '#F6CF6E'
+		const jewelColor = isGold ? '#DC2E40' : '#FFE082'
 		return (
 			<View
 				pointerEvents='none'
@@ -1121,23 +1130,43 @@ export const SantaHatBadge = memo(function SantaHatBadge({
 					height={svgHeight}
 					viewBox='0 0 32 28'
 				>
+					{/* 传统中式贺岁瓜皮帽穹顶 */}
 					<Path
-						d='M6 21 L16 4 L25 21 Z'
-						fill={hatBody}
+						d='M5 20 C5 11.5, 10 6.5, 16 6.5 C22 6.5, 27 11.5, 27 20 Z'
+						fill={domeFill}
+						stroke={seamColor}
+						strokeWidth={0.9}
+					/>
+					{/* 六瓣帽筋金线 */}
+					<Path
+						d='M16 6.5 V20 M16 6.5 C12 9.5, 10 14, 10 20 M16 6.5 C20 9.5, 22 14, 22 20'
+						stroke={seamColor}
+						strokeWidth={0.85}
+						fill='none'
+						opacity={0.78}
+					/>
+					{/* 帽檐滚边与金线祥云纹 */}
+					<Path
+						d='M4 20.5 C4 18.8, 6.2 18.2, 9 18.4 L23 18.4 C25.8 18.2, 28 18.8, 28 20.5 C28 22.4, 25.8 23.2, 23 23.2 L9 23.2 C6.2 23.2, 4 22.4, 4 20.5 Z'
+						fill={brimFill}
+						stroke={brimTrim}
+						strokeWidth={0.9}
 					/>
 					<Path
-						d='M9.5 15.5 L21.5 15.5 M12.2 10.5 L19.2 10.5'
-						stroke={stripeColor}
-						strokeWidth={1.6}
-						strokeLinecap='round'
+						d='M8 20.8 Q11 19.6 14 20.8 Q17 19.6 20 20.8 Q22.5 19.8 24.5 20.8'
+						stroke={brimTrim}
+						strokeWidth={0.7}
+						fill='none'
+						opacity={0.75}
 					/>
-					<Path
-						d='M4 21.5 C4 19.8, 6.2 19, 9 19.2 L22 19.2 C24.8 19, 27 19.8, 27 21.5 C27 23.2, 24.8 24, 22 24 L9 24 C6.2 24, 4 23.2, 4 21.5 Z'
-						fill={brimColor}
-					/>
-					<Path
-						d='M16 1 L17.1 3.5 L19.7 3.9 L17.7 5.7 L18.2 8.2 L16 6.9 L13.8 8.2 L14.3 5.7 L12.3 3.9 L14.9 3.5 Z'
-						fill={starColor}
+					{/* 顶珠红珊瑚/金珠结 */}
+					<Circle
+						cx='16'
+						cy='5.6'
+						r='2.4'
+						fill={jewelColor}
+						stroke='#FFF3CE'
+						strokeWidth={0.65}
 					/>
 				</Svg>
 			</View>
@@ -1223,6 +1252,18 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFE082',
 		shadowColor: '#FFD54F',
 	},
+	nySignEndLantern: {
+		width: 5.5,
+		height: 7.5,
+		borderRadius: 2.5,
+		backgroundColor: '#D92638',
+		borderWidth: 0.9,
+		borderColor: '#F6CF6E',
+		shadowColor: '#FFD54F',
+		shadowOffset: { width: 0, height: 0 },
+		shadowOpacity: 0.8,
+		shadowRadius: 3,
+	},
 	neonTextBox: {
 		position: 'relative',
 		justifyContent: 'center',
@@ -1235,6 +1276,15 @@ const styles = StyleSheet.create({
 		lineHeight: 17,
 		letterSpacing: 0.2,
 		paddingHorizontal: 2,
+	},
+	nySignTextBase: {
+		fontFamily: Platform.OS === 'ios' ? 'Songti SC' : 'serif',
+		fontWeight: '700',
+		fontStyle: 'normal',
+		fontSize: 12.5,
+		lineHeight: 17,
+		letterSpacing: 1.5,
+		paddingHorizontal: 3,
 	},
 	neonTextGlow: {
 		position: 'absolute',
