@@ -504,15 +504,31 @@ const NewYearDepthMoteItem = memo(function NewYearDepthMoteItem({
 						fill={moteColor}
 					/>
 				) : spec.tier === 'mid' ? (
-					colorIdx === 1 ? (
+					colorIdx === 0 ? (
+						<>
+							<Path
+								d='M12 12 C9.5 7, 10.5 2.5, 12 2.5 C13.5 2.5, 14.5 7, 12 12 Z M12 12 C16.5 8.5, 21 8.5, 21.3 10.2 C21.6 11.9, 17.5 13.8, 12 12 Z M12 12 C16.8 14.6, 18.8 19.3, 17.2 20.4 C15.6 21.5, 12.6 17.8, 12 12 Z M12 12 C11.4 17.8, 8.4 21.5, 6.8 20.4 C5.2 19.3, 7.2 14.6, 12 12 Z M12 12 C6.5 13.8, 2.4 11.9, 2.7 10.2 C3 8.5, 7.5 8.5, 12 12 Z'
+								fill={isDark ? '#E03546' : '#C82234'}
+							/>
+							<Circle
+								cx={12}
+								cy={12}
+								r={2.1}
+								fill='#F8D476'
+							/>
+						</>
+					) : colorIdx === 1 ? (
 						<Path
-							d='M12 2 C19 6, 20 15, 12 22 C4 15, 5 6, 12 2 Z'
+							d='M12 2.5 C18.5 5, 20 13.2, 12 21.5 C4 13.2, 5.5 5, 12 2.5 Z'
 							fill={moteColor}
 						/>
 					) : (
 						<Path
-							d='M12 1 L14.4 9.6 L23 12 L14.4 14.4 L12 23 L9.6 14.4 L1 12 L9.6 9.6 Z'
-							fill={moteColor}
+							d='M5 3.5 L15.5 2 L20.5 11.5 L16 21 L4.5 18.5 L3 10 Z'
+							fill={isDark ? '#F6C95E' : '#D89B22'}
+							stroke='#FFF3C6'
+							strokeWidth={0.9}
+							strokeOpacity={0.68}
 						/>
 					)
 				) : (

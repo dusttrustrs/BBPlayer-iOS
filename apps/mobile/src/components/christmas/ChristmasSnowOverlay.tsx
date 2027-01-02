@@ -23,6 +23,11 @@ import Svg, { Path } from 'react-native-svg'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { NewYearAmbientOverlay } from '@/components/festival/NewYearAmbientOverlay'
+import {
+	getNewYearBarRect,
+	subscribeNewYearBarRect,
+	type NewYearBarRect,
+} from '@/components/festival/newYearBarBridge'
 import { usePlayerExpansion } from '@/features/player/PlayerExpansion'
 import { useFestivalAmbientConfig } from '@/lib/theme/festivalTheme'
 
@@ -447,6 +452,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 		AppState.currentState === 'active',
 	)
 	const barRectSv = useSharedValue<SnowBarRect>(getSnowBarRect())
+	const newYearBarRectSv = useSharedValue<NewYearBarRect>(getNewYearBarRect())
 	const surfaceProfileSv = useSharedValue<number[]>(getSnowSurfaceProfile())
 
 	useEffect(() => {
@@ -461,6 +467,12 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 			barRectSv.set(rect)
 		})
 	}, [barRectSv])
+
+	useEffect(() => {
+		return subscribeNewYearBarRect((rect) => {
+			newYearBarRectSv.set(rect)
+		})
+	}, [newYearBarRectSv])
 
 	useEffect(() => {
 		return subscribeSnowSurfaceProfile((profile) => {
@@ -486,6 +498,7 @@ const ChristmasSnowOverlay = memo(function ChristmasSnowOverlay() {
 				isDark={isDark}
 				active={isForeground}
 				speedMultiplier={speedMultiplier}
+				barRectSv={newYearBarRectSv}
 			/>
 		)
 	}

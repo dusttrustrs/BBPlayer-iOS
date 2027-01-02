@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import Animated, {
 	cancelAnimation,
 	Easing,
+	useAnimatedReaction,
 	useAnimatedStyle,
 	useSharedValue,
 	withDelay,
@@ -10,21 +11,33 @@ import Animated, {
 	withTiming,
 	type SharedValue,
 } from 'react-native-reanimated'
-import Svg, { Circle, G, Line, Path } from 'react-native-svg'
+import Svg, { Circle, G, Path } from 'react-native-svg'
+import { scheduleOnRN } from 'react-native-worklets'
 
-interface PetalSpec {
+import {
+	depositNewYearPieceAt,
+	type NewYearBarRect,
+	type NewYearPieceKind,
+} from './newYearBarBridge'
+
+type AmbientFallKind = NewYearPieceKind | 'ribbon'
+
+interface FallingSpec {
 	id: string
 	xRatio: number
 	size: number
 	durationMs: number
-	delayMs: number
+	phase: number
 	swayAmp: number
-	spinDeg: number
+	swayFreq: number
+	swayPhase: number
+	spinDir: 1 | -1
+	spinSpeed: number
 	colorDark: string
 	colorLight: string
 	opacityDark: number
 	opacityLight: number
-	kind: 'petal' | 'ribbon' | 'diamond'
+	kind: AmbientFallKind
 }
 
 interface StarMoteSpec {
@@ -52,362 +65,402 @@ interface FireworkBloomSpec {
 	secondaryColor: string
 }
 
-const PETAL_SPECS: readonly PetalSpec[] = [
-	{
-		id: 'ny-p-1',
-		xRatio: 0.06,
-		size: 9,
-		durationMs: 11200,
-		delayMs: 0,
-		swayAmp: 18,
-		spinDeg: 320,
-		colorDark: '#E54454',
-		colorLight: '#D93444',
-		opacityDark: 0.56,
-		opacityLight: 0.5,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-2',
-		xRatio: 0.14,
-		size: 7.5,
-		durationMs: 12800,
-		delayMs: 2400,
-		swayAmp: 14,
-		spinDeg: -260,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.62,
-		opacityLight: 0.52,
-		kind: 'diamond',
-	},
-	{
-		id: 'ny-p-3',
-		xRatio: 0.22,
-		size: 10,
-		durationMs: 10500,
-		delayMs: 5200,
-		swayAmp: 22,
-		spinDeg: 390,
-		colorDark: '#FF926E',
-		colorLight: '#E86E48',
-		opacityDark: 0.48,
-		opacityLight: 0.44,
-		kind: 'ribbon',
-	},
-	{
-		id: 'ny-p-4',
-		xRatio: 0.3,
-		size: 7,
-		durationMs: 13600,
-		delayMs: 1200,
-		swayAmp: 16,
-		spinDeg: -310,
-		colorDark: '#FFF2D6',
-		colorLight: '#E6B242',
-		opacityDark: 0.52,
-		opacityLight: 0.44,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-5',
-		xRatio: 0.38,
-		size: 8.5,
-		durationMs: 11800,
-		delayMs: 6800,
-		swayAmp: 20,
-		spinDeg: 280,
-		colorDark: '#E54454',
-		colorLight: '#D93444',
-		opacityDark: 0.46,
-		opacityLight: 0.42,
-		kind: 'diamond',
-	},
-	{
-		id: 'ny-p-6',
-		xRatio: 0.45,
-		size: 8,
-		durationMs: 14200,
-		delayMs: 3600,
-		swayAmp: 15,
-		spinDeg: -340,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.54,
-		opacityLight: 0.46,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-7',
-		xRatio: 0.53,
-		size: 9.5,
-		durationMs: 10900,
-		delayMs: 7900,
-		swayAmp: 19,
-		spinDeg: 360,
-		colorDark: '#FF926E',
-		colorLight: '#E86E48',
-		opacityDark: 0.45,
-		opacityLight: 0.4,
-		kind: 'ribbon',
-	},
-	{
-		id: 'ny-p-8',
-		xRatio: 0.61,
-		size: 7.5,
-		durationMs: 13200,
-		delayMs: 800,
-		swayAmp: 17,
-		spinDeg: -290,
-		colorDark: '#E54454',
-		colorLight: '#D93444',
-		opacityDark: 0.5,
-		opacityLight: 0.45,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-9',
-		xRatio: 0.69,
-		size: 8,
-		durationMs: 11600,
-		delayMs: 4400,
-		swayAmp: 21,
-		spinDeg: 300,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.58,
-		opacityLight: 0.48,
-		kind: 'diamond',
-	},
-	{
-		id: 'ny-p-10',
-		xRatio: 0.77,
-		size: 9,
-		durationMs: 12400,
-		delayMs: 6100,
-		swayAmp: 16,
-		spinDeg: -350,
-		colorDark: '#FFF2D6',
-		colorLight: '#E6B242',
-		opacityDark: 0.48,
-		opacityLight: 0.4,
-		kind: 'ribbon',
-	},
-	{
-		id: 'ny-p-11',
-		xRatio: 0.85,
-		size: 7.5,
-		durationMs: 13900,
-		delayMs: 1900,
-		swayAmp: 18,
-		spinDeg: 270,
-		colorDark: '#E54454',
-		colorLight: '#D93444',
-		opacityDark: 0.52,
-		opacityLight: 0.46,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-12',
-		xRatio: 0.93,
-		size: 8.5,
-		durationMs: 11000,
-		delayMs: 5600,
-		swayAmp: 15,
-		spinDeg: -320,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.56,
-		opacityLight: 0.48,
-		kind: 'diamond',
-	},
-	{
-		id: 'ny-p-13',
-		xRatio: 0.1,
-		size: 6.5,
-		durationMs: 15000,
-		delayMs: 8800,
-		swayAmp: 12,
-		spinDeg: 240,
-		colorDark: '#FF926E',
-		colorLight: '#E86E48',
-		opacityDark: 0.42,
-		opacityLight: 0.36,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-14',
-		xRatio: 0.26,
-		size: 7,
-		durationMs: 14600,
-		delayMs: 10200,
-		swayAmp: 14,
-		spinDeg: -260,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.46,
-		opacityLight: 0.4,
-		kind: 'ribbon',
-	},
-	{
-		id: 'ny-p-15',
-		xRatio: 0.42,
-		size: 6.5,
-		durationMs: 15400,
-		delayMs: 9300,
-		swayAmp: 13,
-		spinDeg: 310,
-		colorDark: '#E54454',
-		colorLight: '#D93444',
-		opacityDark: 0.44,
-		opacityLight: 0.38,
-		kind: 'diamond',
-	},
-	{
-		id: 'ny-p-16',
-		xRatio: 0.58,
-		size: 7.5,
-		durationMs: 14800,
-		delayMs: 3100,
-		swayAmp: 15,
-		spinDeg: -290,
-		colorDark: '#FFF2D6',
-		colorLight: '#E6B242',
-		opacityDark: 0.46,
-		opacityLight: 0.38,
-		kind: 'petal',
-	},
-	{
-		id: 'ny-p-17',
-		xRatio: 0.74,
-		size: 6.5,
-		durationMs: 15200,
-		delayMs: 7400,
-		swayAmp: 12,
-		spinDeg: 250,
-		colorDark: '#FF926E',
-		colorLight: '#E86E48',
-		opacityDark: 0.4,
-		opacityLight: 0.36,
-		kind: 'ribbon',
-	},
-	{
-		id: 'ny-p-18',
-		xRatio: 0.89,
-		size: 7,
-		durationMs: 14100,
-		delayMs: 11100,
-		swayAmp: 16,
-		spinDeg: -330,
-		colorDark: '#F6C85F',
-		colorLight: '#D99E2B',
-		opacityDark: 0.48,
-		opacityLight: 0.42,
-		kind: 'petal',
-	},
-]
+const PLUM_BLOSSOM_PATH =
+	'M12 12 C9.5 7, 10.5 2.5, 12 2.5 C13.5 2.5, 14.5 7, 12 12 Z ' +
+	'M12 12 C16.5 8.5, 21 8.5, 21.3 10.2 C21.6 11.9, 17.5 13.8, 12 12 Z ' +
+	'M12 12 C16.8 14.6, 18.8 19.3, 17.2 20.4 C15.6 21.5, 12.6 17.8, 12 12 Z ' +
+	'M12 12 C11.4 17.8, 8.4 21.5, 6.8 20.4 C5.2 19.3, 7.2 14.6, 12 12 Z ' +
+	'M12 12 C6.5 13.8, 2.4 11.9, 2.7 10.2 C3 8.5, 7.5 8.5, 12 12 Z'
+
+const SINGLE_PETAL_PATH =
+	'M12 2.5 C18.5 5, 20 13.2, 12 21.5 C4 13.2, 5.5 5, 12 2.5 Z'
+
+const GOLD_FOIL_PATH = 'M5 3.5 L15.5 2 L20.5 11.5 L16 21 L4.5 18.5 L3 10 Z'
+
+const SILK_RIBBON_PATH =
+	'M2 7 C6.5 2.5, 10.5 10.5, 15.5 6.5 C18.5 4, 21 5.5, 22 8 L21.2 12.5 C17.5 9.5, 13.5 15.5, 9 11.5 C5.8 9, 3.6 11, 2 11.5 Z'
+
+function seededRand(seed: number): () => number {
+	let s = seed >>> 0
+	return () => {
+		s = (s * 1664525 + 1013904223) >>> 0
+		return s / 4294967296
+	}
+}
+
+function buildFallingSpecs(): FallingSpec[] {
+	const rand = seededRand(20270101)
+	const count = 24
+	const xs = Array.from(
+		{ length: count },
+		(_, i) => 0.03 + ((i + 0.15 + rand() * 0.7) / count) * 0.94,
+	)
+	for (let i = xs.length - 1; i > 0; i--) {
+		const j = Math.floor(rand() * (i + 1))
+		const tmp = xs[i]
+		xs[i] = xs[j]
+		xs[j] = tmp
+	}
+
+	const kinds: AmbientFallKind[] = [
+		'plum',
+		'petal',
+		'gold',
+		'petal',
+		'plum',
+		'gold',
+		'ribbon',
+		'petal',
+	]
+
+	return Array.from({ length: count }, (_, i) => {
+		const kind = kinds[i % kinds.length]
+		const isPlum = kind === 'plum'
+		const isGold = kind === 'gold'
+		const isRibbon = kind === 'ribbon'
+		const isLightPink = i % 5 === 0 && kind === 'petal'
+		return {
+			id: `ny-f-${i}`,
+			xRatio: xs[i] ?? 0.5,
+			size: isPlum
+				? 11 + rand() * 3.5
+				: isRibbon
+					? 10.5 + rand() * 3
+					: isGold
+						? 6 + rand() * 2.8
+						: 8.5 + rand() * 3,
+			durationMs: isPlum
+				? 11800 + rand() * 4800
+				: isGold
+					? 10200 + rand() * 4600
+					: 11200 + rand() * 5200,
+			phase: rand(),
+			swayAmp: isPlum ? 18 + rand() * 14 : 13 + rand() * 13,
+			swayFreq: 1.3 + rand() * 1.5,
+			swayPhase: rand(),
+			spinDir: rand() > 0.5 ? 1 : -1,
+			spinSpeed: isGold ? 1.1 + rand() * 0.9 : 0.65 + rand() * 0.85,
+			colorDark: isGold
+				? '#F6C95E'
+				: isRibbon
+					? '#E85A56'
+					: isLightPink
+						? '#F498A0'
+						: i % 2 === 0
+							? '#DF3446'
+							: '#E84D5C',
+			colorLight: isGold
+				? '#D89B22'
+				: isRibbon
+					? '#C93844'
+					: isLightPink
+						? '#DC6C7A'
+						: '#C82234',
+			opacityDark: isPlum ? 0.62 : isGold ? 0.58 : isRibbon ? 0.44 : 0.56,
+			opacityLight: isPlum ? 0.56 : isGold ? 0.5 : isRibbon ? 0.38 : 0.5,
+			kind,
+		}
+	})
+}
+
+const FALLING_SPECS = buildFallingSpecs()
 
 const STAR_MOTES: readonly StarMoteSpec[] = Array.from(
-	{ length: 14 },
+	{ length: 12 },
 	(_, i) => ({
 		id: `ny-s-${i}`,
-		xRatio: ((i * 0.6180339 + 0.09) % 0.92) + 0.04,
-		size: 7 + (i % 3) * 2.2,
-		durationMs: 12600 + (i % 5) * 1450,
+		xRatio: ((i * 0.6180339 + 0.08) % 0.92) + 0.04,
+		size: 6.5 + (i % 3) * 2.1,
+		durationMs: 13000 + (i % 5) * 1450,
 		delayMs: (i * 980) % 10500,
 		swayAmp: 10 + (i % 4) * 4,
 		twinkleFreq: 2 + (i % 3),
 		colorDark: i % 3 === 0 ? '#FFF6DF' : '#F8D476',
-		colorLight: i % 3 === 0 ? '#E8A534' : '#D98E20',
-		opacityDark: 0.42 + (i % 3) * 0.12,
-		opacityLight: 0.36 + (i % 3) * 0.08,
+		colorLight: i % 3 === 0 ? '#D99422' : '#C97E18',
+		opacityDark: 0.38 + (i % 3) * 0.11,
+		opacityLight: 0.32 + (i % 3) * 0.08,
 	}),
 )
 
 const FIREWORK_BLOOMS: readonly FireworkBloomSpec[] = [
 	{
 		id: 'ny-fw-left',
-		xRatio: 0.16,
-		yRatio: 0.15,
-		size: 62,
-		cycleMs: 7400,
-		delayMs: 400,
+		xRatio: 0.15,
+		yRatio: 0.14,
+		size: 74,
+		cycleMs: 7800,
+		delayMs: 300,
 		primaryColor: '#F8D374',
-		secondaryColor: '#EE5362',
+		secondaryColor: '#E84A5A',
 	},
 	{
 		id: 'ny-fw-right',
-		xRatio: 0.84,
-		yRatio: 0.19,
-		size: 54,
-		cycleMs: 8400,
-		delayMs: 3200,
-		primaryColor: '#FF8E6B',
+		xRatio: 0.85,
+		yRatio: 0.18,
+		size: 66,
+		cycleMs: 8600,
+		delayMs: 3100,
+		primaryColor: '#FF9A72',
 		secondaryColor: '#FFE8A8',
 	},
 	{
 		id: 'ny-fw-top',
-		xRatio: 0.64,
-		yRatio: 0.12,
-		size: 46,
-		cycleMs: 6800,
-		delayMs: 5600,
+		xRatio: 0.56,
+		yRatio: 0.11,
+		size: 56,
+		cycleMs: 7100,
+		delayMs: 5400,
 		primaryColor: '#FFF3D4',
-		secondaryColor: '#F0B64C',
+		secondaryColor: '#EFA848',
+	},
+	{
+		id: 'ny-fw-mid',
+		xRatio: 0.28,
+		yRatio: 0.24,
+		size: 50,
+		cycleMs: 9200,
+		delayMs: 1800,
+		primaryColor: '#F4C462',
+		secondaryColor: '#DC3B4C',
 	},
 ]
 
-const ConfettiPetalItem = memo(function ConfettiPetalItem({
+function computeFallCenterX(
+	xRatio: number,
+	cycleCount: number,
+	t: number,
+	swayFreq: number,
+	swayPhase: number,
+	swayAmp: number,
+	screenWidth: number,
+): number {
+	'worklet'
+	const uBase = (xRatio - 0.02) / 0.96
+	const shifted = uBase + cycleCount * 0.6180339887
+	const xRatioCycle = 0.02 + (shifted - Math.floor(shifted)) * 0.96
+	const sway =
+		Math.sin((t * swayFreq + swayPhase + cycleCount * 0.37) * Math.PI * 2) *
+		swayAmp
+	return xRatioCycle * screenWidth + sway
+}
+
+const FallingItem = memo(function FallingItem({
 	spec,
 	screenWidth,
 	screenHeight,
 	isDark,
 	active,
 	speedMultiplier,
+	barRectSv,
 }: {
-	spec: PetalSpec
+	spec: FallingSpec
 	screenWidth: number
 	screenHeight: number
 	isDark: boolean
 	active: boolean
 	speedMultiplier: number
+	barRectSv: SharedValue<NewYearBarRect>
 }) {
-	const progress = useSharedValue(0)
-	const duration = Math.max(4000, Math.round(spec.durationMs / speedMultiplier))
+	const progress: SharedValue<number> = useSharedValue(spec.phase)
+	const prevTSv = useSharedValue(spec.phase)
+	const cycleCountSv = useSharedValue(0)
+	const depositedInCycleSv = useSharedValue(false)
+	const skipCycleSv = useSharedValue(false)
+	const hasStartedSv = useSharedValue(false)
+
+	const canAccumulate = spec.kind !== 'ribbon'
+	const effectiveDurationMs = Math.max(
+		3000,
+		Math.round(spec.durationMs / speedMultiplier),
+	)
 
 	useEffect(() => {
-		cancelAnimation(progress)
-		if (!active) return
-		progress.set(0)
-		progress.set(
-			withDelay(
-				Math.round(spec.delayMs / speedMultiplier),
+		if (!active) {
+			cancelAnimation(progress)
+			hasStartedSv.set(false)
+			return
+		}
+
+		if (!hasStartedSv.get()) {
+			const initialY = -28 + spec.phase * (screenHeight + 56)
+			const initialBottom = initialY + spec.size * 0.72
+			const rect = barRectSv.get()
+			const startsBelow = rect.active && initialBottom > rect.top + 3
+
+			depositedInCycleSv.set(false)
+			skipCycleSv.set(startsBelow)
+			prevTSv.set(spec.phase)
+			progress.set(spec.phase)
+			hasStartedSv.set(true)
+			progress.set(
 				withRepeat(
-					withTiming(1, { duration, easing: Easing.linear }),
+					withTiming(spec.phase + 1, {
+						duration: effectiveDurationMs,
+						easing: Easing.linear,
+					}),
 					-1,
 					false,
 				),
-			),
-		)
-		return () => cancelAnimation(progress)
-	}, [active, duration, progress, spec.delayMs, speedMultiplier])
+			)
+		} else {
+			const cur = progress.get()
+			const curT = Number.isFinite(cur) ? cur - Math.floor(cur) : spec.phase
+			cancelAnimation(progress)
+			progress.set(curT)
+			prevTSv.set(curT)
+			progress.set(
+				withRepeat(
+					withTiming(curT + 1, {
+						duration: effectiveDurationMs,
+						easing: Easing.linear,
+					}),
+					-1,
+					false,
+				),
+			)
+		}
 
-	const baseLeft = spec.xRatio * screenWidth
+		return () => cancelAnimation(progress)
+	}, [
+		active,
+		barRectSv,
+		depositedInCycleSv,
+		effectiveDurationMs,
+		hasStartedSv,
+		prevTSv,
+		progress,
+		screenHeight,
+		skipCycleSv,
+		spec.phase,
+		spec.size,
+	])
+
+	useAnimatedReaction(
+		() => {
+			'worklet'
+			const raw = progress.value
+			return raw - Math.floor(raw)
+		},
+		(t) => {
+			'worklet'
+			const prevT = prevTSv.value
+			prevTSv.set(t)
+
+			if (t < prevT - 0.3) {
+				cycleCountSv.set(cycleCountSv.value + 1)
+				depositedInCycleSv.set(false)
+				skipCycleSv.set(false)
+				return
+			}
+
+			if (!canAccumulate || depositedInCycleSv.value || skipCycleSv.value) {
+				return
+			}
+
+			const rect = barRectSv.value
+			if (!rect.active || rect.right <= rect.left) return
+
+			const fallDistance = screenHeight + 56
+			const centerX = computeFallCenterX(
+				spec.xRatio,
+				cycleCountSv.value,
+				t,
+				spec.swayFreq,
+				spec.swayPhase,
+				spec.swayAmp,
+				screenWidth,
+			)
+			if (centerX < rect.left || centerX > rect.right) return
+
+			const u = (centerX - rect.left) / (rect.right - rect.left)
+			const contactY = rect.top
+			const bottom = -28 + t * fallDistance + spec.size * 0.72
+			const prevBottom = -28 + prevT * fallDistance + spec.size * 0.72
+
+			if (prevBottom < contactY - 1 && bottom >= contactY - 1) {
+				depositedInCycleSv.set(true)
+				scheduleOnRN(
+					depositNewYearPieceAt,
+					u,
+					spec.kind as NewYearPieceKind,
+					spec.size,
+				)
+			}
+		},
+		[
+			barRectSv,
+			canAccumulate,
+			cycleCountSv,
+			depositedInCycleSv,
+			prevTSv,
+			screenHeight,
+			screenWidth,
+			skipCycleSv,
+			spec.kind,
+			spec.size,
+			spec.swayAmp,
+			spec.swayFreq,
+			spec.swayPhase,
+			spec.xRatio,
+		],
+	)
+
 	const maxOpacity = isDark ? spec.opacityDark : spec.opacityLight
 	const fillColor = isDark ? spec.colorDark : spec.colorLight
 
 	const animStyle = useAnimatedStyle(() => {
-		const p = progress.value
-		const y = -28 + p * (screenHeight + 56)
-		const x = Math.sin(p * Math.PI * 3.5) * spec.swayAmp
-		const fadeIn = Math.min(1, p / 0.08)
-		const fadeOut = Math.min(1, (1 - p) / 0.14)
+		const raw = progress.value
+		const t = raw - Math.floor(raw)
+		const fallDistance = screenHeight + 56
+		const y = -28 + t * fallDistance
+		const centerX = computeFallCenterX(
+			spec.xRatio,
+			cycleCountSv.value,
+			t,
+			spec.swayFreq,
+			spec.swayPhase,
+			spec.swayAmp,
+			screenWidth,
+		)
+		const translateX = centerX - spec.size * 0.5
+		const fadeIn = Math.min(1, t / 0.08)
+		const fadeOut = Math.min(1, (1 - t) / 0.14)
+		let finalOpacity = maxOpacity * fadeIn * fadeOut
+		let drawY = y
+		let scale = 1
+
+		if (canAccumulate && !skipCycleSv.value) {
+			const rect = barRectSv.value
+			if (
+				rect.active &&
+				rect.right > rect.left &&
+				centerX >= rect.left &&
+				centerX <= rect.right
+			) {
+				const contactY = rect.top
+				const bottom = y + spec.size * 0.72
+				if (
+					bottom >= contactY + 2 ||
+					(depositedInCycleSv.value && bottom >= contactY - 1)
+				) {
+					return { opacity: 0 }
+				}
+				if (bottom > contactY - 6) {
+					const absorb = Math.max(0, Math.min(1, (bottom - (contactY - 6)) / 8))
+					drawY = Math.min(y, contactY - spec.size * 0.72 + 1)
+					finalOpacity *= 1 - absorb * absorb
+					scale = 1 - absorb * 0.16
+				}
+			}
+		}
+
 		return {
-			opacity: maxOpacity * fadeIn * fadeOut,
+			opacity: finalOpacity,
 			transform: [
-				{ translateY: y },
-				{ translateX: x },
-				{ rotate: `${p * spec.spinDeg}deg` },
+				{ translateX },
+				{ translateY: drawY },
+				{ rotate: `${t * 300 * spec.spinDir * spec.spinSpeed}deg` },
+				{ scale },
 			],
 		}
 	})
@@ -416,32 +469,44 @@ const ConfettiPetalItem = memo(function ConfettiPetalItem({
 		<Animated.View
 			style={[
 				styles.itemWrap,
-				{
-					left: baseLeft - spec.size / 2,
-					width: spec.size,
-					height: spec.size,
-				},
+				{ width: spec.size, height: spec.size },
 				animStyle,
 			]}
 		>
 			<Svg
 				width={spec.size}
 				height={spec.size}
-				viewBox='0 0 12 12'
+				viewBox='0 0 24 24'
 			>
-				{spec.kind === 'petal' ? (
+				{spec.kind === 'plum' ? (
+					<>
+						<Path
+							d={PLUM_BLOSSOM_PATH}
+							fill={fillColor}
+						/>
+						<Circle
+							cx={12}
+							cy={12}
+							r={2.1}
+							fill='#F8D476'
+						/>
+					</>
+				) : spec.kind === 'petal' ? (
 					<Path
-						d='M6 1 C9.5 2.5, 10.5 7, 6 11 C1.5 7, 2.5 2.5, 6 1 Z'
+						d={SINGLE_PETAL_PATH}
 						fill={fillColor}
 					/>
-				) : spec.kind === 'ribbon' ? (
+				) : spec.kind === 'gold' ? (
 					<Path
-						d='M2 3 C5 1, 7 5, 10 3 L10 6 C7 8, 5 4, 2 6 Z'
+						d={GOLD_FOIL_PATH}
 						fill={fillColor}
+						stroke='#FFF3C6'
+						strokeWidth={0.9}
+						strokeOpacity={0.7}
 					/>
 				) : (
 					<Path
-						d='M6 1 L10.5 6 L6 11 L1.5 6 Z'
+						d={SILK_RIBBON_PATH}
 						fill={fillColor}
 					/>
 				)}
@@ -533,7 +598,10 @@ const StarMoteItem = memo(function StarMoteItem({
 	)
 })
 
-const FIREWORK_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const
+const OUTER_CHRYS_ANGLES = [
+	0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330,
+] as const
+const INNER_CHRYS_ANGLES = [15, 75, 135, 195, 255, 315] as const
 
 const FireworkBloomItem = memo(function FireworkBloomItem({
 	spec,
@@ -551,7 +619,7 @@ const FireworkBloomItem = memo(function FireworkBloomItem({
 	speedMultiplier: number
 }) {
 	const cycle = useSharedValue(0)
-	const duration = Math.max(4200, Math.round(spec.cycleMs / speedMultiplier))
+	const duration = Math.max(4400, Math.round(spec.cycleMs / speedMultiplier))
 
 	useEffect(() => {
 		cancelAnimation(cycle)
@@ -570,19 +638,18 @@ const FireworkBloomItem = memo(function FireworkBloomItem({
 		return () => cancelAnimation(cycle)
 	}, [active, cycle, duration, spec.delayMs, speedMultiplier])
 
-	const maxOpacity = isDark ? 0.42 : 0.32
+	const maxOpacity = isDark ? 0.38 : 0.28
 	const animStyle = useAnimatedStyle(() => {
 		const t = cycle.value
-		// Burst occupies the first 34% of each cycle; remaining 66% stays quiet.
-		if (t > 0.34) {
+		if (t > 0.36) {
 			return { opacity: 0, transform: [{ scale: 0.2 }] }
 		}
-		const b = t / 0.34
-		const easeOut = 1 - (1 - b) ** 2.4
+		const b = t / 0.36
+		const easeOut = 1 - (1 - b) ** 2.3
 		const fade = b < 0.16 ? b / 0.16 : 1 - (b - 0.16) / 0.84
 		return {
 			opacity: Math.max(0, maxOpacity * fade),
-			transform: [{ scale: 0.15 + 0.85 * easeOut }],
+			transform: [{ translateY: b * 6 }, { scale: 0.16 + 0.84 * easeOut }],
 		}
 	})
 
@@ -603,44 +670,67 @@ const FireworkBloomItem = memo(function FireworkBloomItem({
 			<Svg
 				width={spec.size}
 				height={spec.size}
-				viewBox='0 0 64 64'
+				viewBox='0 0 72 72'
 			>
 				<G>
-					{FIREWORK_ANGLES.map((deg, idx) => {
+					{OUTER_CHRYS_ANGLES.map((deg, idx) => {
 						const rad = (deg * Math.PI) / 180
-						const rInner = idx % 2 === 0 ? 9 : 7
-						const rOuter = idx % 2 === 0 ? 26 : 19
-						const x1 = 32 + Math.cos(rad) * rInner
-						const y1 = 32 + Math.sin(rad) * rInner
-						const x2 = 32 + Math.cos(rad) * rOuter
-						const y2 = 32 + Math.sin(rad) * rOuter
+						const r1 = idx % 2 === 0 ? 11 : 13
+						const r2 = idx % 2 === 0 ? 30 : 24
+						const x1 = 36 + Math.cos(rad) * r1
+						const y1 = 36 + Math.sin(rad) * r1
+						const mx = 36 + Math.cos(rad) * ((r1 + r2) * 0.56)
+						const my = 36 + Math.sin(rad) * ((r1 + r2) * 0.56) - 0.8
+						const x2 = 36 + Math.cos(rad) * r2
+						const y2 = 36 + Math.sin(rad) * r2 + 2.6
 						const color =
 							idx % 2 === 0 ? spec.primaryColor : spec.secondaryColor
 						return (
-							<G key={deg}>
-								<Line
-									x1={x1}
-									y1={y1}
-									x2={x2}
-									y2={y2}
+							<G key={`o-${deg}`}>
+								<Path
+									d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`}
 									stroke={color}
-									strokeWidth={idx % 2 === 0 ? 1.5 : 1.15}
+									strokeWidth={idx % 2 === 0 ? 1.45 : 1.1}
 									strokeLinecap='round'
+									fill='none'
 								/>
 								<Circle
 									cx={x2}
 									cy={y2}
-									r={idx % 2 === 0 ? 1.6 : 1.25}
+									r={idx % 2 === 0 ? 1.65 : 1.25}
 									fill={color}
 								/>
 							</G>
 						)
 					})}
+					{INNER_CHRYS_ANGLES.map((deg) => {
+						const rad = (deg * Math.PI) / 180
+						const x1 = 36 + Math.cos(rad) * 5
+						const y1 = 36 + Math.sin(rad) * 5
+						const x2 = 36 + Math.cos(rad) * 14
+						const y2 = 36 + Math.sin(rad) * 14 + 0.8
+						return (
+							<G key={`i-${deg}`}>
+								<Path
+									d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`}
+									stroke='#FFF5DC'
+									strokeWidth={1}
+									strokeLinecap='round'
+								/>
+								<Circle
+									cx={x2}
+									cy={y2}
+									r={1.05}
+									fill='#FFF5DC'
+								/>
+							</G>
+						)
+					})}
 					<Circle
-						cx={32}
-						cy={32}
-						r={2}
-						fill='#FFF9E8'
+						cx={36}
+						cy={36}
+						r={2.2}
+						fill='#FFF9EA'
 					/>
 				</G>
 			</Svg>
@@ -654,13 +744,14 @@ interface NewYearAmbientOverlayProps {
 	isDark: boolean
 	active: boolean
 	speedMultiplier: number
+	barRectSv: SharedValue<NewYearBarRect>
 }
 
 /**
- * 元旦主题全局氛围层（纯 UI 线程 Reanimated，零 Skia 开销）：
- * - 18 片赤金彩瓣/缎带飘落
- * - 14 枚闪烁暖金四角星屑
- * - 3 处克制的角落远景微光烟花绽放
+ * 元旦中国风全局氛围层（纯 UI 线程 Reanimated）：
+ * - 24 枚红梅花/梅瓣/鎏金箔片/朱砂丝带飘落，并实时沉积于底栏播放器顶缘
+ * - 12 枚闪烁暖金四角星屑
+ * - 4 处克制的国风双层菊花微光烟花绽放
  */
 export const NewYearAmbientOverlay = memo(function NewYearAmbientOverlay({
 	screenWidth,
@@ -668,6 +759,7 @@ export const NewYearAmbientOverlay = memo(function NewYearAmbientOverlay({
 	isDark,
 	active,
 	speedMultiplier,
+	barRectSv,
 }: NewYearAmbientOverlayProps) {
 	return (
 		<View
@@ -696,8 +788,8 @@ export const NewYearAmbientOverlay = memo(function NewYearAmbientOverlay({
 					speedMultiplier={speedMultiplier}
 				/>
 			))}
-			{PETAL_SPECS.map((spec) => (
-				<ConfettiPetalItem
+			{FALLING_SPECS.map((spec) => (
+				<FallingItem
 					key={spec.id}
 					spec={spec}
 					screenWidth={screenWidth}
@@ -705,6 +797,7 @@ export const NewYearAmbientOverlay = memo(function NewYearAmbientOverlay({
 					isDark={isDark}
 					active={active}
 					speedMultiplier={speedMultiplier}
+					barRectSv={barRectSv}
 				/>
 			))}
 		</View>

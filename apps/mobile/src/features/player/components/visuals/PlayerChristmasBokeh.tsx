@@ -1,12 +1,14 @@
 import {
 	Canvas,
 	Circle,
+	Group,
 	LinearGradient,
+	Path,
 	RadialGradient,
 	Rect,
 	vec,
 } from '@shopify/react-native-skia'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { AppState, StyleSheet } from 'react-native'
 import {
 	useDerivedValue,
@@ -129,6 +131,14 @@ const UPDATE_INTERVAL_MS = 45
 const TWO_PI = Math.PI * 2
 const CLOCK_WRAP_SEC = 3600
 
+const PLUM_BLOSSOM_UNIT = [
+	{ id: 'n', ux: 0, uy: -1 },
+	{ id: 'ne', ux: 0.95, uy: -0.31 },
+	{ id: 'se', ux: 0.59, uy: 0.81 },
+	{ id: 'sw', ux: -0.59, uy: 0.81 },
+	{ id: 'nw', ux: -0.95, uy: -0.31 },
+] as const
+
 interface BokehOrbProps {
 	spec: BokehOrbSpec
 	width: number
@@ -175,6 +185,178 @@ const BokehOrb = memo(function BokehOrb({
 				positions={[0, 0.48, 1]}
 			/>
 		</Circle>
+	)
+})
+
+const NewYearInkWashBackdrop = memo(function NewYearInkWashBackdrop({
+	width,
+	height,
+	isDark,
+}: {
+	width: number
+	height: number
+	isDark: boolean
+}) {
+	const art = useMemo(() => {
+		const w = width
+		const h = height
+		const m1 = `M 0 ${(h * 0.82).toFixed(1)} C ${(w * 0.14).toFixed(1)} ${(h * 0.72).toFixed(1)}, ${(w * 0.28).toFixed(1)} ${(h * 0.78).toFixed(1)}, ${(w * 0.44).toFixed(1)} ${(h * 0.74).toFixed(1)} C ${(w * 0.62).toFixed(1)} ${(h * 0.69).toFixed(1)}, ${(w * 0.82).toFixed(1)} ${(h * 0.76).toFixed(1)}, ${w.toFixed(1)} ${(h * 0.71).toFixed(1)} L ${w.toFixed(1)} ${h.toFixed(1)} L 0 ${h.toFixed(1)} Z`
+		const m2 = `M 0 ${(h * 0.87).toFixed(1)} C ${(w * 0.18).toFixed(1)} ${(h * 0.78).toFixed(1)}, ${(w * 0.34).toFixed(1)} ${(h * 0.84).toFixed(1)}, ${(w * 0.56).toFixed(1)} ${(h * 0.79).toFixed(1)} C ${(w * 0.74).toFixed(1)} ${(h * 0.75).toFixed(1)}, ${(w * 0.88).toFixed(1)} ${(h * 0.83).toFixed(1)}, ${w.toFixed(1)} ${(h * 0.79).toFixed(1)} L ${w.toFixed(1)} ${h.toFixed(1)} L 0 ${h.toFixed(1)} Z`
+		const m3 = `M 0 ${(h * 0.92).toFixed(1)} C ${(w * 0.2).toFixed(1)} ${(h * 0.86).toFixed(1)}, ${(w * 0.42).toFixed(1)} ${(h * 0.91).toFixed(1)}, ${(w * 0.66).toFixed(1)} ${(h * 0.86).toFixed(1)} C ${(w * 0.82).toFixed(1)} ${(h * 0.83).toFixed(1)}, ${(w * 0.94).toFixed(1)} ${(h * 0.88).toFixed(1)}, ${w.toFixed(1)} ${(h * 0.86).toFixed(1)} L ${w.toFixed(1)} ${h.toFixed(1)} L 0 ${h.toFixed(1)} Z`
+
+		const bx0 = w + 8
+		const by0 = h * 0.08
+		const mainBranch = `M ${bx0.toFixed(1)} ${by0.toFixed(1)} C ${(w * 0.84).toFixed(1)} ${(h * 0.11).toFixed(1)}, ${(w * 0.74).toFixed(1)} ${(h * 0.17).toFixed(1)}, ${(w * 0.63).toFixed(1)} ${(h * 0.19).toFixed(1)}`
+		const twig1 = `M ${(w * 0.86).toFixed(1)} ${(h * 0.12).toFixed(1)} C ${(w * 0.81).toFixed(1)} ${(h * 0.17).toFixed(1)}, ${(w * 0.77).toFixed(1)} ${(h * 0.21).toFixed(1)}, ${(w * 0.74).toFixed(1)} ${(h * 0.24).toFixed(1)}`
+		const twig2 = `M ${(w * 0.75).toFixed(1)} ${(h * 0.165).toFixed(1)} C ${(w * 0.72).toFixed(1)} ${(h * 0.13).toFixed(1)}, ${(w * 0.68).toFixed(1)} ${(h * 0.115).toFixed(1)}, ${(w * 0.65).toFixed(1)} ${(h * 0.105).toFixed(1)}`
+
+		const cloudLeft = `M ${(w * 0.02).toFixed(1)} ${(h * 0.16).toFixed(1)} C ${(w * 0.08).toFixed(1)} ${(h * 0.135).toFixed(1)}, ${(w * 0.15).toFixed(1)} ${(h * 0.14).toFixed(1)}, ${(w * 0.19).toFixed(1)} ${(h * 0.158).toFixed(1)} C ${(w * 0.24).toFixed(1)} ${(h * 0.138).toFixed(1)}, ${(w * 0.3).toFixed(1)} ${(h * 0.148).toFixed(1)}, ${(w * 0.34).toFixed(1)} ${(h * 0.165).toFixed(1)}`
+
+		const blossoms = [
+			{ id: 'tip', x: w * 0.64, y: h * 0.188, r: 6.2 },
+			{ id: 'low', x: w * 0.74, y: h * 0.236, r: 5.4 },
+			{ id: 'high', x: w * 0.66, y: h * 0.112, r: 4.8 },
+			{ id: 'mid', x: w * 0.81, y: h * 0.136, r: 5.6 },
+		]
+
+		const sealX = w * 0.885
+		const sealY = h * 0.745
+		const sealSize = 18
+
+		return {
+			m1,
+			m2,
+			m3,
+			mainBranch,
+			twig1,
+			twig2,
+			cloudLeft,
+			blossoms,
+			sealX,
+			sealY,
+			sealSize,
+		}
+	}, [height, width])
+
+	const inkTop1 = isDark ? 'rgba(18, 12, 14, 0.26)' : 'rgba(66, 56, 54, 0.085)'
+	const inkTop2 = isDark ? 'rgba(14, 10, 12, 0.32)' : 'rgba(54, 46, 44, 0.115)'
+	const inkTop3 = isDark ? 'rgba(10, 8, 10, 0.38)' : 'rgba(42, 36, 36, 0.14)'
+	const ridgeGlow = isDark
+		? 'rgba(240, 188, 92, 0.08)'
+		: 'rgba(216, 74, 82, 0.08)'
+	const branchColor = isDark
+		? 'rgba(26, 18, 20, 0.56)'
+		: 'rgba(46, 38, 36, 0.26)'
+	const plumColor = isDark
+		? 'rgba(222, 54, 68, 0.34)'
+		: 'rgba(198, 40, 56, 0.28)'
+	const stamenColor = isDark
+		? 'rgba(248, 212, 124, 0.48)'
+		: 'rgba(216, 152, 42, 0.45)'
+	const cloudColor = isDark
+		? 'rgba(248, 216, 142, 0.16)'
+		: 'rgba(92, 74, 68, 0.14)'
+	const sealColor = isDark
+		? 'rgba(218, 52, 66, 0.26)'
+		: 'rgba(194, 38, 52, 0.24)'
+
+	return (
+		<Group>
+			{/* 三叠水墨远山与极淡暖金雾晕 */}
+			<Path path={art.m1}>
+				<LinearGradient
+					start={vec(0, height * 0.7)}
+					end={vec(0, height)}
+					colors={[ridgeGlow, inkTop1, 'rgba(0,0,0,0)']}
+					positions={[0, 0.22, 1]}
+				/>
+			</Path>
+			<Path path={art.m2}>
+				<LinearGradient
+					start={vec(0, height * 0.75)}
+					end={vec(0, height)}
+					colors={[inkTop2, 'rgba(0,0,0,0.06)']}
+				/>
+			</Path>
+			<Path path={art.m3}>
+				<LinearGradient
+					start={vec(0, height * 0.84)}
+					end={vec(0, height)}
+					colors={[inkTop3, 'rgba(0,0,0,0.12)']}
+				/>
+			</Path>
+
+			{/* 左上水墨祥云微迹 */}
+			<Path
+				path={art.cloudLeft}
+				style='stroke'
+				strokeWidth={1.3}
+				strokeCap='round'
+				color={cloudColor}
+			/>
+
+			{/* 右上角水墨红梅斜枝 */}
+			<Path
+				path={art.mainBranch}
+				style='stroke'
+				strokeWidth={3.1}
+				strokeCap='round'
+				color={branchColor}
+			/>
+			<Path
+				path={art.twig1}
+				style='stroke'
+				strokeWidth={1.7}
+				strokeCap='round'
+				color={branchColor}
+			/>
+			<Path
+				path={art.twig2}
+				style='stroke'
+				strokeWidth={1.4}
+				strokeCap='round'
+				color={branchColor}
+			/>
+			{art.blossoms.map((b) => (
+				<Group key={`ny-ink-b-${b.id}`}>
+					{PLUM_BLOSSOM_UNIT.map((petal) => (
+						<Circle
+							key={`p-${b.id}-${petal.id}`}
+							cx={b.x + petal.ux * b.r * 0.62}
+							cy={b.y + petal.uy * b.r * 0.62}
+							r={b.r * 0.48}
+							color={plumColor}
+						/>
+					))}
+					<Circle
+						cx={b.x}
+						cy={b.y}
+						r={b.r * 0.24}
+						color={stamenColor}
+					/>
+				</Group>
+			))}
+
+			{/* 山雾右隅极克制朱砂方印轮廓 */}
+			<Rect
+				x={art.sealX}
+				y={art.sealY}
+				width={art.sealSize}
+				height={art.sealSize}
+				style='stroke'
+				strokeWidth={1.2}
+				color={sealColor}
+			/>
+			<Rect
+				x={art.sealX + 4}
+				y={art.sealY + 4}
+				width={art.sealSize - 8}
+				height={art.sealSize - 8}
+				style='stroke'
+				strokeWidth={0.9}
+				color={sealColor}
+			/>
+		</Group>
 	)
 })
 
@@ -234,15 +416,15 @@ const PlayerChristmasBokeh = memo(function PlayerChristmasBokeh({
 	}
 
 	const shortSide = Math.min(width, height)
-	const orbs = festivalTheme === 'newyear' ? NEWYEAR_BOKEH_ORBS : BOKEH_ORBS
-	const topWashStart =
-		festivalTheme === 'newyear'
-			? isDark
-				? 'rgba(226, 72, 82, 0.035)'
-				: 'rgba(226, 72, 82, 0.022)'
-			: isDark
-				? 'rgba(246, 220, 168, 0.035)'
-				: 'rgba(246, 220, 168, 0.02)'
+	const isNewYear = festivalTheme === 'newyear'
+	const orbs = isNewYear ? NEWYEAR_BOKEH_ORBS : BOKEH_ORBS
+	const topWashStart = isNewYear
+		? isDark
+			? 'rgba(226, 72, 82, 0.038)'
+			: 'rgba(226, 72, 82, 0.024)'
+		: isDark
+			? 'rgba(246, 220, 168, 0.035)'
+			: 'rgba(246, 220, 168, 0.02)'
 
 	return (
 		<Canvas
@@ -260,6 +442,13 @@ const PlayerChristmasBokeh = memo(function PlayerChristmasBokeh({
 					clockSec={clockSec}
 				/>
 			))}
+			{isNewYear && (
+				<NewYearInkWashBackdrop
+					width={width}
+					height={height}
+					isDark={isDark}
+				/>
+			)}
 			<Rect
 				x={0}
 				y={0}

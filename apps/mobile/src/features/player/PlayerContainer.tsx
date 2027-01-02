@@ -53,11 +53,21 @@ import {
 import {
 	NowPlayingBarChristmasOrnaments,
 	NowPlayingBarNewYearOrnaments,
+	NowPlayingBarNewYearPetalsCap,
+	NowPlayingBarNewYearShedOverlay,
 	NowPlayingBarSnowCap,
 	NowPlayingBarSnowShedOverlay,
+	type NewYearShedBurstTrigger,
 	type SnowShedBurstTrigger,
 } from '@/components/christmas/NowPlayingBarSnow'
 import ActivityIndicator from '@/components/common/ActivityIndicator'
+import {
+	clearNewYearPieces,
+	getNewYearPieces,
+	hasAccumulatedNewYearPieces,
+	trimNewYearPieces,
+	updateNewYearBarRect,
+} from '@/components/festival/newYearBarBridge'
 import { SPRING_SMOOTH, SPRING_SNAPPY } from '@/constants/motion'
 import { PlayerMorphPreview } from '@/features/player/components/main/PlayerMorphPreview'
 import {
@@ -346,14 +356,23 @@ const PlayerContent = memo(function PlayerContent() {
 	)
 	const isChristmasSnowActive =
 		activeFestivalTheme === 'christmas' && isAmbientEnabled
+	const isNewYearAmbientActive =
+		activeFestivalTheme === 'newyear' && isAmbientEnabled
 	const reduceMotion = useReducedMotion()
 
 	const [shedBurst, setShedBurst] = useState<SnowShedBurstTrigger | null>(null)
+	const [newYearShedBurst, setNewYearShedBurst] =
+		useState<NewYearShedBurstTrigger | null>(null)
 	const burstIdRef = useRef(0)
+	const newYearBurstIdRef = useRef(0)
 	const prevBarVisibleRef = useRef(false)
 
 	const handleShedFinished = useCallback((id: number) => {
 		setShedBurst((prev) => (prev?.id === id ? null : prev))
+	}, [])
+
+	const handleNewYearShedFinished = useCallback((id: number) => {
+		setNewYearShedBurst((prev) => (prev?.id === id ? null : prev))
 	}, [])
 
 	const barGeometryRef = useRef({
@@ -363,17 +382,28 @@ const PlayerContent = memo(function PlayerContent() {
 	})
 
 	const triggerSwipeSnowShake = useCallback(() => {
-		if (!isChristmasSnowActive || !hasAccumulatedSnow()) return
 		const geom = barGeometryRef.current
-		setShedBurst({
-			id: ++burstIdRef.current,
-			bins: getSnowBins(),
-			bottomOffset: geom.bottomOffset,
-			snowLeft: geom.snowLeft,
-			snowWidth: geom.snowWidth,
-		})
-		scaleSnowBins(0.55)
-	}, [isChristmasSnowActive])
+		if (isChristmasSnowActive && hasAccumulatedSnow()) {
+			setShedBurst({
+				id: ++burstIdRef.current,
+				bins: getSnowBins(),
+				bottomOffset: geom.bottomOffset,
+				snowLeft: geom.snowLeft,
+				snowWidth: geom.snowWidth,
+			})
+			scaleSnowBins(0.55)
+		}
+		if (isNewYearAmbientActive && hasAccumulatedNewYearPieces()) {
+			setNewYearShedBurst({
+				id: ++newYearBurstIdRef.current,
+				pieces: getNewYearPieces(),
+				bottomOffset: geom.bottomOffset,
+				leftOffset: geom.snowLeft,
+				width: geom.snowWidth,
+			})
+			trimNewYearPieces(0.55)
+		}
+	}, [isChristmasSnowActive, isNewYearAmbientActive])
 
 	const secondSegment = (segments as readonly string[])[1]
 	const currentHomeTab = isOnTabsRoute
@@ -1064,10 +1094,18 @@ const PlayerContent = memo(function PlayerContent() {
 			right: snowLeft + snowWidth,
 			top: snowTopFromTop,
 		})
+		updateNewYearBarRect({
+			active:
+				isNewYearAmbientActive && barVisible && !reduceMotion && snowWidth > 0,
+			left: snowLeft,
+			right: snowLeft + snowWidth,
+			top: snowTopFromTop,
+		})
 	}, [
 		barVisible,
 		reduceMotion,
 		isChristmasSnowActive,
+		isNewYearAmbientActive,
 		snowBottomOffset,
 		snowLeft,
 		snowTopFromTop,
@@ -1077,6 +1115,7 @@ const PlayerContent = memo(function PlayerContent() {
 	useEffect(() => {
 		return () => {
 			updateSnowBarRect({ active: false, left: 0, right: 0, top: 0 })
+			updateNewYearBarRect({ active: false, left: 0, right: 0, top: 0 })
 		}
 	}, [])
 
@@ -1087,10 +1126,7 @@ const PlayerContent = memo(function PlayerContent() {
 		if (!isChristmasSnowActive) {
 			clearSnowBins()
 			setShedBurst(null)
-			return
-		}
-
-		if (wasVisible && !barVisible) {
+		} else if (wasVisible && !barVisible) {
 			if (hasAccumulatedSnow()) {
 				setShedBurst({
 					id: ++burstIdRef.current,
@@ -1101,13 +1137,28 @@ const PlayerContent = memo(function PlayerContent() {
 				})
 			}
 			clearSnowBins()
-			return
-		}
-
-		if (!wasVisible && barVisible) {
+		} else if (!wasVisible && barVisible) {
 			clearSnowBins()
 		}
-	}, [barVisible, isChristmasSnowActive])
+
+		if (!isNewYearAmbientActive) {
+			clearNewYearPieces()
+			setNewYearShedBurst(null)
+		} else if (wasVisible && !barVisible) {
+			if (hasAccumulatedNewYearPieces()) {
+				setNewYearShedBurst({
+					id: ++newYearBurstIdRef.current,
+					pieces: getNewYearPieces(),
+					bottomOffset: barGeometryRef.current.bottomOffset,
+					leftOffset: barGeometryRef.current.snowLeft,
+					width: barGeometryRef.current.snowWidth,
+				})
+			}
+			clearNewYearPieces()
+		} else if (!wasVisible && barVisible) {
+			clearNewYearPieces()
+		}
+	}, [barVisible, isChristmasSnowActive, isNewYearAmbientActive])
 
 	const miniBarOffset = useAnimatedStyle(() => {
 		if (morphSurfaceOpacity.value > 0 && transitionMode.value === 1) {
@@ -1428,11 +1479,18 @@ const PlayerContent = memo(function PlayerContent() {
 										{isChristmasSnowActive && (
 											<NowPlayingBarSnowCap isDark={effectiveTheme.dark} />
 										)}
+										{isNewYearAmbientActive && (
+											<NowPlayingBarNewYearPetalsCap
+												isDark={effectiveTheme.dark}
+											/>
+										)}
 										{activeFestivalTheme === 'christmas' && (
 											<NowPlayingBarChristmasOrnaments />
 										)}
 										{activeFestivalTheme === 'newyear' && (
-											<NowPlayingBarNewYearOrnaments />
+											<NowPlayingBarNewYearOrnaments
+												isDark={effectiveTheme.dark}
+											/>
 										)}
 									</View>
 
@@ -1816,6 +1874,11 @@ const PlayerContent = memo(function PlayerContent() {
 				burstTrigger={shedBurst}
 				isDark={effectiveTheme.dark}
 				onFinished={handleShedFinished}
+			/>
+			<NowPlayingBarNewYearShedOverlay
+				burstTrigger={newYearShedBurst}
+				isDark={effectiveTheme.dark}
+				onFinished={handleNewYearShedFinished}
 			/>
 		</>
 	)
